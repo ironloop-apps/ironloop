@@ -155,7 +155,13 @@ private struct GoalCard: View {
                 IconBadge(symbol: goal.kind.symbol, tint: fraction >= 1 ? .green : .orange, size: 44)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(goal.title).font(.headline).foregroundStyle(.primary)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                    Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                    if let deadline = goal.deadline, fraction < 1 {
+                        let days = CountdownLogic.days(to: deadline)
+                        Text(days >= 0 ? "\(days) days left" : "Past deadline")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(days >= 0 ? Color.secondary : Color.red)
+                    }
                 }
                 Spacer()
                 Text("\(Int((fraction * 100).rounded()))%")
@@ -189,10 +195,6 @@ private struct GoalCard: View {
             } else {
                 s = "\(Self.grouped(value)) of \(Self.grouped(goal.target))" + (goal.unit.isEmpty ? "" : " \(goal.unit)")
             }
-        }
-        if let deadline = goal.deadline, fraction < 1 {
-            let days = CountdownLogic.days(to: deadline)
-            s += days >= 0 ? " · \(days) days left" : " · past deadline"
         }
         return s
     }

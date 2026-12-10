@@ -68,16 +68,16 @@ struct HabitEntity: AppEntity {
 }
 
 struct HabitQuery: EntityQuery {
-    @MainActor
     func entities(for identifiers: [UUID]) async throws -> [HabitEntity] {
-        try all().filter { identifiers.contains($0.id) }
+        try await MainActor.run { try Self.all() }.filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [HabitEntity] {
+        try await MainActor.run { try Self.all() }
     }
 
     @MainActor
-    func suggestedEntities() async throws -> [HabitEntity] { try all() }
-
-    @MainActor
-    private func all() throws -> [HabitEntity] {
+    private static func all() throws -> [HabitEntity] {
         try IntentStore.container.mainContext.fetch(FetchDescriptor<Habit>())
             .filter { !$0.archived }
             .map { HabitEntity(id: $0.id, name: $0.name) }

@@ -67,7 +67,14 @@ struct WorkoutView: View {
             }
             .animation(.snappy, value: restEnds)
             .sheet(item: $guide) { ex in
-                NavigationStack { ExerciseDetailView(exercise: ex) }
+                NavigationStack {
+                    ExerciseDetailView(exercise: ex)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { guide = nil }.fontWeight(.semibold)
+                            }
+                        }
+                }
             }
             .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
                 Button("Finish and save") { finish() }

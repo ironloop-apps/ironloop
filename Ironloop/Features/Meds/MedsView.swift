@@ -125,7 +125,8 @@ struct MedsView: View {
                 } else if taken == items.count {
                     Text("All done").font(.title2.bold())
                 } else if let next {
-                    Text("Next at \(next.time.formatted(date: .omitted, time: .shortened))").font(.title2.bold())
+                    Text(next.state(now: now) == .due ? "Due now" : "Next at \(next.time.formatted(date: .omitted, time: .shortened))")
+                        .font(.title2.bold())
                     Text(next.med.name).font(.subheadline).opacity(0.85)
                 } else {
                     Text("\(items.count - taken) not taken").font(.title2.bold())

@@ -1,0 +1,106 @@
+import SwiftData
+import SwiftUI
+
+/// "Ask the coach": a question plus a compact summary of recent workouts goes to the
+/// user's own server, which asks Claude. Nothing else leaves the phone.
+struct CoachView: View {
+    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @State private var question = ""
+    @State private var answer: String?
+    @State private var error: String?
+    @State private var asking = false
+    @FocusState private var focused: Bool
+
+    private let tint = Module.gym.tint
+    private let suggestions = [
+        "Should I add weight on squats next time?",
+        "My lower back felt tight after deadlifts. What should I change?",
+        "I only have 30 minutes today. What should I do?",
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        TextField("Ask about your training…", text: $question, axis: .vertical)
+                            .lineLimit(2...5)
+                            .focused($focused)
+                            .accessibilityIdentifier("coach.field")
+                        HStack {
+                            Text("Shares your last 6 workouts with your server.").font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button {
+                                Task { await ask() }
+                            } label: {
+                                if asking { ProgressView() } else { Text("Ask").fontWeight(.semibold) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || asking)
+                        }
+                    }
+                }
+                if answer == nil && error == nil {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Try").font(.headline).padding(.leading, 4)
+                        ForEach(suggestions, id: \.self) { s in
+                            Button { question = s } label: {
+                                Text(s).frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(14)
+                                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if let answer {
+                    Card {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Coach", systemImage: "sparkles").font(.headline).foregroundStyle(tint)
+                            Text(answer)
+                        }
+                    }
+                }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 4)
+                }
+                Text("Advice is general. For pain beyond normal soreness, stop the exercise and see a doctor or physio.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .moduleBackground()
+        .navigationTitle("Ask the coach")
+        .tint(tint)
+    }
+
+    private func ask() async {
+        asking = true
+        error = nil
+        defer { asking = false }
+        do {
+            answer = try await ServerAPI.gymAdvice(question: question, history: summary()).answer
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Compact text summary of the last few finished sessions.
+    private func summary() -> [[String: String]] {
+        GymHistory(sessions).sessions.prefix(6).map { s in
+            let lines = Dictionary(grouping: s.sets.filter(\.done), by: \.exerciseID).map { id, sets in
+                let name = ExerciseLibrary.exercise(id)?.name ?? id
+                let parts = sets.sorted { $0.index < $1.index }.map { "\(TargetFormat.weight($0.weight))×\($0.reps)" }
+                return "\(name): \(parts.joined(separator: ", "))"
+            }
+            return ["date": s.startedAt.formatted(date: .abbreviated, time: .omitted), "sets": lines.sorted().joined(separator: "; ")]
+        }
+    }
+}

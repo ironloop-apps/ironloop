@@ -178,6 +178,17 @@ struct CaptureView: View {
         try? context.save()
         draft = ""
         withAnimation { filed = item.bucket }
+        guard ServerConfig.isConfigured else { return }
+        Task {
+            // Better sorting from Claude when available; the local guess stays if this fails.
+            guard let sorted = try? await ServerAPI.sortCapture(text),
+                  let bucket = CaptureBucket(rawValue: sorted.bucket) else { return }
+            item.bucket = bucket
+            if !sorted.title.isEmpty { item.text = sorted.title }
+            if let r = sorted.remind_at, let date = try? Date(r, strategy: .iso8601) { item.remindAt = date }
+            try? context.save()
+            withAnimation { filed = bucket }
+        }
     }
 }
 

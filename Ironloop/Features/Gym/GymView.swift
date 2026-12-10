@@ -28,6 +28,21 @@ struct GymView: View {
                     .accessibilityIdentifier("gym.progress")
                 }
                 .buttonStyle(.plain)
+                NavigationLink { CoachView() } label: {
+                    HStack(spacing: 14) {
+                        IconBadge(symbol: "sparkles", tint: tint, size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ask the coach").font(.headline)
+                            Text("Advice based on your workouts").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(16)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("gym.coach")
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)

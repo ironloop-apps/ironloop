@@ -32,6 +32,10 @@ final class ScreenshotTests: XCTestCase {
         snap("06-progress")
         back()
 
+        tap("gym.coach")
+        snap("06b-coach")
+        back()
+
         tap("gym.start")
         XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5), "workout did not open")
         snap("07-workout")

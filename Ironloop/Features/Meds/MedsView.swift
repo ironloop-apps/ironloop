@@ -28,7 +28,8 @@ struct MedsView: View {
         let start = Calendar.current.startOfDay(for: .now)
         let todays = logs.filter { Calendar.current.isDate($0.scheduledFor, inSameDayAs: start) }
         return active.flatMap { med in
-            med.schedule.doses(on: start).map { t in
+            // Doses scheduled before the medicine was added never count as missed.
+            med.schedule.doses(on: start).filter { $0 >= med.createdAt.addingTimeInterval(-60) }.map { t in
                 DoseItem(med: med, time: t, log: todays.first { $0.medicationID == med.id && $0.scheduledFor == t })
             }
         }
@@ -252,13 +253,15 @@ private struct DoseRow: View {
     var body: some View {
         HStack(spacing: 14) {
             VStack(spacing: 2) {
-                Text(item.time.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))
+                Text(Self.clock.string(from: item.time))
                     .font(.headline.monospacedDigit())
-                Text(item.time.formatted(.dateTime.hour(.defaultDigits(amPM: .abbreviated))).filter(\.isLetter))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(Self.ampm.string(from: item.time))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            .frame(width: 48)
+            .frame(width: 58)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.med.name).font(.body.weight(.semibold))
                 Text(detail).font(.footnote).foregroundStyle(statusColor)
@@ -294,6 +297,20 @@ private struct DoseRow: View {
     }
 
     private var isTaken: Bool { if case .taken = state { return true }; return false }
+
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("hmm")
+        f.amSymbol = ""
+        f.pmSymbol = ""
+        return f
+    }()
+
+    private static let ampm: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "a"
+        return f
+    }()
 
     private var detail: String {
         let base = [item.med.dose, item.med.instructions].filter { !$0.isEmpty }.joined(separator: " · ")

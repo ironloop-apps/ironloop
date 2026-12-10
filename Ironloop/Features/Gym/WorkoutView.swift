@@ -61,6 +61,7 @@ struct WorkoutView: View {
             .safeAreaInset(edge: .bottom) {
                 if let restEnds {
                     RestBanner(ends: restEnds, tint: tint) { self.restEnds = nil }
+                        .tint(tint)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }

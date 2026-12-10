@@ -65,7 +65,7 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// Modules that are built. Others stay hidden so Home never shows placeholders.
-    var isLive: Bool { [.gym, .habits, .meds, .medCabinet, .homeCabinet, .dues].contains(self) }
+    var isLive: Bool { [.gym, .habits, .meds, .medCabinet, .homeCabinet, .dues, .countdowns, .emergency, .goals, .air, .vault].contains(self) }
 
     static var live: [Module] { allCases.filter(\.isLive) }
 }

@@ -1,0 +1,135 @@
+import AppIntents
+import SwiftData
+import SwiftUI
+
+/// Shared store for intents (same database as the app).
+@MainActor
+enum IntentStore {
+    static let container: ModelContainer = AppStore.makeContainer(uiTesting: false)
+}
+
+struct CaptureIntent: AppIntent {
+    static let title: LocalizedStringResource = "Capture a thought"
+    static let description = IntentDescription("Drop a note into Ironloop's capture inbox.")
+
+    @Parameter(title: "Text", requestValueDialog: "What should I capture?")
+    var text: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if CaptureRules.looksLikeCardNumber(t) {
+            return .result(dialog: "That looks like a card number, so I didn't save it. Use the Vault's hidden section.")
+        }
+        let ctx = IntentStore.container.mainContext
+        let bucket = CaptureRules.guess(t)
+        ctx.insert(CaptureItem(text: t, bucket: bucket))
+        try ctx.save()
+        return .result(dialog: "Saved to \(bucket.title).")
+    }
+}
+
+struct TookMedsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Took my meds"
+    static let description = IntentDescription("Marks every dose due now or earlier today as taken.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let ctx = IntentStore.container.mainContext
+        let meds = try ctx.fetch(FetchDescriptor<Medication>()).filter(\.isActive)
+        let logs = try ctx.fetch(FetchDescriptor<DoseLog>())
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+        var marked: [String] = []
+        for med in meds {
+            for t in med.schedule.doses(on: today) where t <= now.addingTimeInterval(30 * 60) {
+                let existing = logs.first { $0.medicationID == med.id && $0.scheduledFor == t }
+                if existing?.takenAt != nil { continue }
+                let log = existing ?? DoseLog(medicationID: med.id, scheduledFor: t)
+                if existing == nil { ctx.insert(log) }
+                log.takenAt = now
+                log.skipped = false
+                if let s = med.stock { med.stock = max(0, s - med.unitsPerDose) }
+                marked.append(med.name)
+            }
+        }
+        try ctx.save()
+        if marked.isEmpty { return .result(dialog: "Nothing was due. You're up to date.") }
+        return .result(dialog: "Marked \(ListFormatter.localizedString(byJoining: Array(Set(marked)).sorted())) as taken.")
+    }
+}
+
+struct HabitEntity: AppEntity {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Habit"
+    static let defaultQuery = HabitQuery()
+    let id: UUID
+    let name: String
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct HabitQuery: EntityQuery {
+    @MainActor
+    func entities(for identifiers: [UUID]) async throws -> [HabitEntity] {
+        try all().filter { identifiers.contains($0.id) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [HabitEntity] { try all() }
+
+    @MainActor
+    private func all() throws -> [HabitEntity] {
+        try IntentStore.container.mainContext.fetch(FetchDescriptor<Habit>())
+            .filter { !$0.archived }
+            .map { HabitEntity(id: $0.id, name: $0.name) }
+    }
+}
+
+struct HabitDoneIntent: AppIntent {
+    static let title: LocalizedStringResource = "Mark habit done"
+
+    @Parameter(title: "Habit")
+    var habit: HabitEntity
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let ctx = IntentStore.container.mainContext
+        let today = Calendar.current.startOfDay(for: .now)
+        let id = habit.id
+        let checks = try ctx.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.habitID == id }))
+        if !checks.contains(where: { $0.day == today }) {
+            ctx.insert(HabitCheck(habitID: id, day: today))
+            try ctx.save()
+        }
+        return .result(dialog: "\(habit.name): done for today.")
+    }
+}
+
+struct OpenGymIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open today's workout"
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        DeepLink.pending = .gym
+        return .result()
+    }
+}
+
+/// Where an intent asked the app to open.
+@MainActor
+enum DeepLink {
+    static var pending: Module?
+}
+
+struct IronloopShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: TookMedsIntent(), phrases: ["Took my meds in \(.applicationName)", "I took my medicines in \(.applicationName)"],
+                    shortTitle: "Took my meds", systemImageName: "pills.fill")
+        AppShortcut(intent: CaptureIntent(), phrases: ["Capture in \(.applicationName)", "Note in \(.applicationName)"],
+                    shortTitle: "Capture", systemImageName: "tray.and.arrow.down.fill")
+        AppShortcut(intent: HabitDoneIntent(), phrases: ["Mark \(\.$habit) done in \(.applicationName)"],
+                    shortTitle: "Habit done", systemImageName: "checkmark.seal.fill")
+        AppShortcut(intent: OpenGymIntent(), phrases: ["Start my workout in \(.applicationName)", "Open gym in \(.applicationName)"],
+                    shortTitle: "Workout", systemImageName: "dumbbell.fill")
+    }
+}

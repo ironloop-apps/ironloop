@@ -1,0 +1,266 @@
+import SwiftData
+import SwiftUI
+
+/// The single emergency profile. Lives only on the device (and its encrypted backup).
+@Model
+final class EmergencyInfo {
+    var id: UUID = UUID()
+    var fullName: String = ""
+    var bloodGroup: String = ""
+    var allergies: String = ""
+    var conditions: String = ""
+    var doctor: String = ""
+    var insurance: String = ""
+    var notes: String = ""
+    var contacts: [EmergencyContact] = []
+
+    init() {}
+
+    var isEmpty: Bool {
+        [fullName, bloodGroup, allergies, conditions, doctor, insurance, notes].allSatisfy(\.isEmpty) && contacts.isEmpty
+    }
+}
+
+struct EmergencyContact: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var relation: String
+    var phone: String
+}
+
+struct EmergencyView: View {
+    @Environment(\.modelContext) private var context
+    @Query private var infos: [EmergencyInfo]
+    @Query(filter: #Predicate<Medication> { $0.isActive }, sort: \Medication.name) private var meds: [Medication]
+    @State private var editing = false
+
+    private let tint = Module.emergency.tint
+    private var info: EmergencyInfo? { infos.first }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if let info, !info.isEmpty {
+                    header(info)
+                    if !info.allergies.isEmpty { field("Allergies", info.allergies, symbol: "allergens", highlight: true) }
+                    if !info.conditions.isEmpty { field("Conditions", info.conditions, symbol: "heart.text.square.fill") }
+                    medsCard
+                    if !info.contacts.isEmpty { contactsCard(info.contacts) }
+                    if !info.doctor.isEmpty { field("Doctor", info.doctor, symbol: "stethoscope") }
+                    if !info.insurance.isEmpty { field("Insurance", info.insurance, symbol: "doc.text.fill") }
+                    if !info.notes.isEmpty { field("Notes", info.notes, symbol: "note.text") }
+                } else {
+                    emptyState
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .moduleBackground()
+        .navigationTitle("Emergency")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Edit") { editing = true }
+                    .accessibilityIdentifier("emergency.edit")
+            }
+        }
+        .sheet(isPresented: $editing) { EmergencyEditView(info: info) }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            IconBadge(symbol: Module.emergency.symbol, tint: tint, size: 72)
+            Text("Your emergency card").font(.title2.bold())
+            Text("Blood group, allergies, conditions and who to call — one screen to show a doctor. Your current medicines are added automatically from Meds.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button { editing = true } label: {
+                Text("Fill it in").font(.headline).padding(.horizontal, 24).padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+        }
+        .padding(.top, 60)
+    }
+
+    private func header(_ info: EmergencyInfo) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("EMERGENCY INFO").font(.caption.weight(.heavy)).opacity(0.85)
+                Text(info.fullName.isEmpty ? "—" : info.fullName).font(.title.bold()).lineLimit(2)
+            }
+            Spacer()
+            if !info.bloodGroup.isEmpty {
+                VStack(spacing: 0) {
+                    Text(info.bloodGroup).font(.system(size: 34, weight: .heavy, design: .rounded))
+                    Text("BLOOD").font(.caption2.weight(.bold)).opacity(0.85)
+                }
+                .padding(12)
+                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(22)
+        .background(
+            LinearGradient(colors: [tint, .pink.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+    }
+
+    private func field(_ title: String, _ value: String, symbol: String, highlight: Bool = false) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(title, systemImage: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(highlight ? tint : .secondary)
+                Text(value).font(highlight ? .title3.weight(.semibold) : .body)
+            }
+        }
+    }
+
+    private var medsCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Current medicines", systemImage: "pills.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if meds.isEmpty {
+                    Text("None listed").foregroundStyle(.secondary)
+                } else {
+                    ForEach(meds) { m in
+                        HStack {
+                            Text(m.name).font(.body.weight(.medium))
+                            Spacer()
+                            Text(m.dose).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func contactsCard(_ contacts: [EmergencyContact]) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Call", systemImage: "phone.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(contacts) { c in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.name).font(.body.weight(.semibold))
+                            Text([c.relation, c.phone].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if let url = URL(string: "tel:\(c.phone.filter { $0.isNumber || $0 == "+" })"), !c.phone.isEmpty {
+                            Link(destination: url) {
+                                Image(systemName: "phone.fill")
+                                    .frame(width: 40, height: 40)
+                                    .background(Color.green, in: Circle())
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct EmergencyEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    let info: EmergencyInfo?
+
+    @State private var fullName = ""
+    @State private var bloodGroup = ""
+    @State private var allergies = ""
+    @State private var conditions = ""
+    @State private var doctor = ""
+    @State private var insurance = ""
+    @State private var notes = ""
+    @State private var contacts: [EmergencyContact] = []
+
+    private let groups = ["", "A+", "A−", "B+", "B−", "AB+", "AB−", "O+", "O−"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Full name", text: $fullName).accessibilityIdentifier("emergency.name")
+                    Picker("Blood group", selection: $bloodGroup) {
+                        ForEach(groups, id: \.self) { Text($0.isEmpty ? "Not set" : $0).tag($0) }
+                    }
+                }
+                Section("Health") {
+                    TextField("Allergies (medicines, food)", text: $allergies, axis: .vertical)
+                    TextField("Conditions, e.g. asthma", text: $conditions, axis: .vertical)
+                }
+                Section("Emergency contacts") {
+                    ForEach($contacts) { $c in
+                        VStack(spacing: 6) {
+                            TextField("Name", text: $c.name)
+                            TextField("Relation", text: $c.relation)
+                            TextField("Phone", text: $c.phone).keyboardType(.phonePad)
+                        }
+                    }
+                    .onDelete { contacts.remove(atOffsets: $0) }
+                    Button("Add contact", systemImage: "plus.circle.fill") {
+                        contacts.append(EmergencyContact(name: "", relation: "", phone: ""))
+                    }
+                }
+                Section("Other") {
+                    TextField("Doctor & phone", text: $doctor, axis: .vertical)
+                    TextField("Health insurance (company, policy no.)", text: $insurance, axis: .vertical)
+                    TextField("Notes", text: $notes, axis: .vertical)
+                }
+                Section {
+                    Text("Medicines are filled in automatically from Meds.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .tint(Module.emergency.tint)
+            .navigationTitle("Emergency card")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }.fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                guard let info else { return }
+                fullName = info.fullName
+                bloodGroup = info.bloodGroup
+                allergies = info.allergies
+                conditions = info.conditions
+                doctor = info.doctor
+                insurance = info.insurance
+                notes = info.notes
+                contacts = info.contacts
+            }
+        }
+    }
+
+    private func save() {
+        let target = info ?? {
+            let i = EmergencyInfo()
+            context.insert(i)
+            return i
+        }()
+        let t = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        target.fullName = t(fullName)
+        target.bloodGroup = bloodGroup
+        target.allergies = t(allergies)
+        target.conditions = t(conditions)
+        target.doctor = t(doctor)
+        target.insurance = t(insurance)
+        target.notes = t(notes)
+        target.contacts = contacts.filter { !t($0.name).isEmpty || !t($0.phone).isEmpty }
+        try? context.save()
+        dismiss()
+    }
+}

@@ -6,7 +6,8 @@ struct IronloopApp: App {
     let container: ModelContainer
 
     init() {
-        container = AppStore.makeContainer(uiTesting: ProcessInfo.processInfo.arguments.contains("-uiTesting"))
+        let testing = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+        container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
     }
 
     var body: some Scene {
@@ -19,7 +20,7 @@ struct IronloopApp: App {
 
 @MainActor
 enum AppStore {
-    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self]
+    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self]
 
     static func makeContainer(uiTesting: Bool) -> ModelContainer {
         let schema = Schema(models)

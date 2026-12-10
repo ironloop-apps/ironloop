@@ -101,6 +101,61 @@ final class ScreenshotTests: XCTestCase {
         snap("51-habit-new")
     }
 
+    func testCountdownsTour() {
+        app.swipeUp()
+        tap("home.countdowns")
+        snap("60-countdowns")
+    }
+
+    func testEmergencyTour() {
+        tap("home.emergency")
+        snap("70-emergency")
+    }
+
+    func testGoalsTour() {
+        app.swipeUp()
+        tap("home.goals")
+        snap("80-goals")
+    }
+
+    func testAirTour() {
+        app.swipeUp()
+        tap("home.air")
+        _ = app.otherElements["air.hero"].waitForExistence(timeout: 5)
+        snap("90-air")
+    }
+
+    func testVaultTour() {
+        app.swipeUp()
+        tap("home.vault")
+        snap("95-vault-locked")
+        tap("vault.unlock")
+        snap("96-vault")
+        let header = app.descendants(matching: .any).matching(identifier: "vault.header").firstMatch
+        if header.waitForExistence(timeout: 3) {
+            header.press(forDuration: 1.6)
+            let field = app.secureTextFields["vault.passcode"]
+            if field.waitForExistence(timeout: 3) {
+                field.typeText("0000")
+                tap("vault.passcode.submit")
+                snap("97-vault-hidden")
+            }
+        }
+    }
+
+    func testCaptureTour() {
+        tap("home.capture")
+        let field = app.textFields["capture.field"]
+        if field.waitForExistence(timeout: 3) {
+            field.tap()
+            field.typeText("buy whey protein")
+            tap("capture.send")
+            field.typeText("call the bank about the card fee")
+            tap("capture.send")
+        }
+        snap("98-capture")
+    }
+
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let el = app.descendants(matching: .any).matching(identifier: id).firstMatch
         XCTAssertTrue(el.waitForExistence(timeout: 5), "missing \(id)", file: file, line: line)
@@ -113,6 +168,8 @@ final class ScreenshotTests: XCTestCase {
     }
 
     private func snap(_ name: String) {
+        // Let navigation and sheet animations finish before capturing.
+        Thread.sleep(forTimeInterval: 1.2)
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         a.name = name
         a.lifetime = .keepAlways

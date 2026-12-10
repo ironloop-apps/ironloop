@@ -35,6 +35,7 @@ targets:
         NSPhotoLibraryUsageDescription: Import documents and cards into your vault.
         NSMicrophoneUsageDescription: Dictate quick-capture notes.
         NSSpeechRecognitionUsageDescription: Turn quick-capture dictation into text.
+        NSLocationWhenInUseUsageDescription: Show air quality and weather for your area. Your location is rounded to about 10 km before it is used.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ironloop.Ironloop

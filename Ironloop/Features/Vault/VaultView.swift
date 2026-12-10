@@ -1,0 +1,470 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+struct VaultView: View {
+    @StateObject private var store = VaultStore()
+    @Environment(\.scenePhase) private var phase
+    @State private var askPasscode = false
+    @State private var adding: VaultTier?
+    @State private var opened: (VaultEntry, VaultTier)?
+    @State private var captured = UIScreen.main.isCaptured
+
+    private let tint = Module.vault.tint
+
+    var body: some View {
+        ZStack {
+            if store.isUnlocked {
+                content
+            } else {
+                locked
+            }
+            if phase != .active || captured {
+                PrivacyCover()
+            }
+        }
+        .moduleBackground()
+        .navigationTitle("Vault")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .toolbar {
+            if store.isUnlocked {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Add to vault", systemImage: "plus") { adding = .normal }
+                        if store.hiddenUnlocked {
+                            Button("Add to hidden section", systemImage: "eye.slash") { adding = .hidden }
+                        }
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityIdentifier("vault.add")
+                }
+            }
+        }
+        .onChange(of: phase) { _, new in
+            if new == .background { store.lock() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+            captured = UIScreen.main.isCaptured
+        }
+        .onDisappear { store.lockHidden() }
+        .sheet(isPresented: $askPasscode) {
+            PasscodeSheet(firstTime: !store.hasHiddenSection) { code in store.unlockHidden(passcode: code) }
+                .presentationDetents([.medium])
+        }
+        .sheet(item: $adding) { tier in
+            VaultEditView(store: store, tier: tier, entry: nil)
+        }
+        .sheet(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
+            if let o = opened {
+                VaultDetailView(store: store, entry: o.0, tier: o.1)
+            }
+        }
+    }
+
+    private var locked: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Image(systemName: "lock.shield.fill")
+                .font(.system(size: 72))
+                .foregroundStyle(tint.gradient)
+            Text("Vault is locked").font(.title2.bold())
+            Text("Documents and cards are encrypted on this phone. Only you can open them.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 30)
+            Button {
+                store.unlock()
+            } label: {
+                Label("Unlock", systemImage: "faceid").font(.headline).padding(.horizontal, 28).padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .accessibilityIdentifier("vault.unlock")
+            if let error = store.error {
+                Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center).padding(.horizontal)
+            }
+            Spacer()
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                if store.normal.isEmpty {
+                    Card { Text("Nothing here yet. Tap + to add a document or secure note.").foregroundStyle(.secondary) }
+                } else {
+                    grid(store.normal, tier: .normal)
+                }
+                if store.hiddenUnlocked {
+                    HStack {
+                        Label("Hidden", systemImage: "eye.slash.fill").font(.title3.bold())
+                        Spacer()
+                        Button("Lock") { store.lockHidden() }.font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.top, 8)
+                    if store.hidden.isEmpty {
+                        Card { Text("Hidden section is empty. Use + → Add to hidden section.").foregroundStyle(.secondary) }
+                    } else {
+                        grid(store.hidden, tier: .hidden)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+    }
+
+    /// Long-pressing the header opens the hidden section. Nothing on screen says it exists.
+    private var header: some View {
+        HStack(spacing: 12) {
+            IconBadge(symbol: "lock.open.fill", tint: tint, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Unlocked").font(.headline)
+                Text("Locks when you leave the app").font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Lock") { store.lock() }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onLongPressGesture(minimumDuration: 1.2) {
+            if !store.hiddenUnlocked { askPasscode = true }
+        }
+        .accessibilityIdentifier("vault.header")
+    }
+
+    private func grid(_ entries: [VaultEntry], tier: VaultTier) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+            ForEach(entries) { e in
+                Button { opened = (e, tier) } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        IconBadge(symbol: e.kind.symbol, tint: tier == .hidden ? .purple : tint, size: 40)
+                        Text(e.title).font(.headline).foregroundStyle(.primary).lineLimit(2)
+                        Text(subtitle(e)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func subtitle(_ e: VaultEntry) -> String {
+        switch e.kind {
+        case .card: return "•••• " + String((e.fields["number"] ?? "").filter(\.isNumber).suffix(4))
+        case .document: return e.fields["expiry"].map { "Expires \($0)" } ?? e.kind.title
+        case .note: return "Secure note"
+        }
+    }
+}
+
+extension VaultTier: Identifiable { var id: String { rawValue } }
+
+/// Covers the vault in the app switcher and while the screen is being recorded or mirrored.
+private struct PrivacyCover: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThickMaterial).ignoresSafeArea()
+            Image(systemName: "lock.fill").font(.system(size: 48)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct PasscodeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let firstTime: Bool
+    let submit: (String) -> Bool
+    @State private var code = ""
+    @State private var confirm = ""
+    @State private var failed = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Image(systemName: "eye.slash.fill").font(.system(size: 40)).foregroundStyle(.purple)
+                Text(firstTime ? "Create a passcode for the hidden section" : "Hidden section")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                SecureField("Passcode", text: $code)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .focused($focused)
+                    .padding(12)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityIdentifier("vault.passcode")
+                if firstTime {
+                    SecureField("Repeat passcode", text: $confirm)
+                        .keyboardType(.numberPad)
+                        .padding(12)
+                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                    Text("Different from your phone's passcode. It can't be recovered — if you forget it, the hidden section is gone.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                if failed {
+                    Text(firstTime ? "Passcodes don't match (use at least 6 digits)." : "Wrong passcode.")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                Button(firstTime ? "Create" : "Open") {
+                    if firstTime && (code != confirm || code.count < 6) { failed = true; return }
+                    if submit(code) { dismiss() } else { failed = true; code = "" }
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(.purple)
+                .disabled(code.isEmpty)
+                .accessibilityIdentifier("vault.passcode.submit")
+            }
+            .padding(24)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .onAppear { focused = true }
+        }
+    }
+}
+
+struct VaultDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: VaultStore
+    let entry: VaultEntry
+    let tier: VaultTier
+    @State private var editing = false
+    @State private var copied: String?
+    @State private var reveal = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if entry.kind == .card {
+                    Section {
+                        CardFace(entry: entry, reveal: reveal).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    }
+                }
+                Section {
+                    ForEach(fieldOrder.filter { entry.fields[$0.0]?.isEmpty == false }, id: \.0) { key, label in
+                        let value = entry.fields[key] ?? ""
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(label).font(.caption).foregroundStyle(.secondary)
+                                Text(masked(key, value)).font(.body.monospacedDigit())
+                            }
+                            Spacer()
+                            Button {
+                                SecureClipboard.copy(value)
+                                copied = label
+                            } label: {
+                                Image(systemName: copied == label ? "checkmark" : "doc.on.doc")
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                if !entry.files.isEmpty {
+                    Section("Scans") {
+                        ForEach(entry.files, id: \.self) { id in
+                            if let data = store.readFile(id, tier: tier), let img = UIImage(data: data) {
+                                Image(uiImage: img).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                    }
+                }
+                if copied != nil {
+                    Text("Copied. The clipboard clears itself in 30 seconds.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Button("Edit") { editing = true }
+                    Button("Delete", role: .destructive) { confirmDelete = true }
+                }
+            }
+            .navigationTitle(entry.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                if entry.kind == .card {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(reveal ? "Hide" : "Show") { reveal.toggle() }
+                    }
+                }
+            }
+            .sheet(isPresented: $editing) { VaultEditView(store: store, tier: tier, entry: entry) }
+            .confirmationDialog("Delete \(entry.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    store.delete(entry, tier: tier)
+                    dismiss()
+                }
+            }
+        }
+    }
+
+    private var fieldOrder: [(String, String)] {
+        switch entry.kind {
+        case .card: [("number", "Card number"), ("name", "Name on card"), ("expiry", "Expiry"), ("cvv", "CVV"), ("bank", "Bank"), ("notes", "Notes")]
+        case .document: [("number", "Number"), ("expiry", "Expiry"), ("notes", "Notes")]
+        case .note: [("text", "Note")]
+        }
+    }
+
+    private func masked(_ key: String, _ value: String) -> String {
+        guard !reveal, entry.kind == .card else { return value }
+        switch key {
+        case "number": return "•••• •••• •••• " + String(value.filter(\.isNumber).suffix(4))
+        case "cvv": return "•••"
+        default: return value
+        }
+    }
+}
+
+private struct CardFace: View {
+    let entry: VaultEntry
+    let reveal: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text(entry.fields["bank"] ?? entry.title).font(.headline)
+                Spacer()
+                Image(systemName: "wave.3.right").font(.title3)
+            }
+            Text(reveal ? (entry.fields["number"] ?? "") : "•••• •••• •••• " + String((entry.fields["number"] ?? "").filter(\.isNumber).suffix(4)))
+                .font(.title2.monospacedDigit().weight(.semibold))
+            HStack {
+                Text(entry.fields["name"] ?? "").font(.footnote.weight(.semibold))
+                Spacer()
+                Text(entry.fields["expiry"] ?? "").font(.footnote.monospacedDigit())
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(22)
+        .frame(maxWidth: .infinity, minHeight: 190, alignment: .leading)
+        .background(LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.vertical, 6)
+    }
+}
+
+/// Copies to this device only and expires after 30 seconds.
+enum SecureClipboard {
+    static func copy(_ s: String) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: s]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(30)])
+    }
+}
+
+struct VaultEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: VaultStore
+    let tier: VaultTier
+    let entry: VaultEntry?
+
+    @State private var kind: VaultEntry.Kind = .document
+    @State private var title = ""
+    @State private var fields: [String: String] = [:]
+    @State private var files: [UUID] = []
+    @State private var picks: [PhotosPickerItem] = []
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if entry == nil {
+                    Picker("Type", selection: $kind) {
+                        ForEach(VaultEntry.Kind.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section {
+                    TextField(kind == .card ? "e.g. Bank credit card" : (kind == .note ? "Title" : "e.g. Passport"), text: $title)
+                        .font(.title3.weight(.semibold))
+                        .accessibilityIdentifier("vault.title")
+                }
+                switch kind {
+                case .card:
+                    Section("Card") {
+                        field("number", "Card number", keyboard: .numberPad)
+                        field("name", "Name on card")
+                        field("expiry", "Expiry (MM/YY)", keyboard: .numbersAndPunctuation)
+                        field("cvv", "CVV (optional)", keyboard: .numberPad)
+                        field("bank", "Bank")
+                    }
+                case .document:
+                    Section("Details") {
+                        field("number", "Document number")
+                        field("expiry", "Expiry date (optional)")
+                    }
+                case .note:
+                    Section {
+                        TextField("Note", text: binding("text"), axis: .vertical).lineLimit(4...12)
+                    }
+                }
+                if kind != .note {
+                    Section("Scans") {
+                        PhotosPicker(selection: $picks, matching: .images) {
+                            Label(files.isEmpty ? "Add photos" : "\(files.count) attached · add more", systemImage: "photo.on.rectangle")
+                        }
+                    }
+                }
+                Section {
+                    TextField("Notes", text: binding("notes"), axis: .vertical)
+                } footer: {
+                    Text(tier == .hidden ? "Saved to the hidden section, encrypted with its own key." : "Encrypted on this phone.")
+                }
+            }
+            .navigationTitle(entry == nil ? "Add to \(tier == .hidden ? "hidden" : "vault")" : "Edit")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onChange(of: picks) { _, items in
+                Task {
+                    for item in items {
+                        if let data = try? await item.loadTransferable(type: Data.self), let id = store.addFile(data, tier: tier) {
+                            files.append(id)
+                        }
+                    }
+                    picks = []
+                }
+            }
+            .onAppear {
+                guard let entry else { return }
+                kind = entry.kind
+                title = entry.title
+                fields = entry.fields
+                files = entry.files
+            }
+        }
+    }
+
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { fields[key] ?? "" }, set: { fields[key] = $0 })
+    }
+
+    private func field(_ key: String, _ label: String, keyboard: UIKeyboardType = .default) -> some View {
+        TextField(label, text: binding(key)).keyboardType(keyboard).autocorrectionDisabled()
+    }
+
+    private func save() {
+        var e = entry ?? VaultEntry(kind: kind, title: title)
+        e.kind = kind
+        e.title = title.trimmingCharacters(in: .whitespaces)
+        e.fields = fields.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        e.files = files
+        store.save(e, tier: tier)
+        dismiss()
+    }
+}

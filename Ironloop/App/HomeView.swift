@@ -10,21 +10,24 @@ struct HomeView: View {
     @Query private var dues: [DueItem]
     @Query private var habits: [Habit]
     @Query private var habitChecks: [HabitCheck]
+    @Query(sort: \Countdown.date) private var countdowns: [Countdown]
+    @Query private var emergency: [EmergencyInfo]
+    @Query private var goals: [Goal]
+
+    @Environment(\.scenePhase) private var phase
+    @State private var path: [Module] = []
 
     private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
-                        Text(greeting).font(.largeTitle.bold())
-                    }
-                    .padding(.top, 8)
+                    Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                        .padding(.leading, 4)
 
                     ForEach(HomeSection.allCases) { section in
                         let modules = Module.live.filter { $0.section == section }
@@ -47,9 +50,33 @@ struct HomeView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 32)
+                .padding(.bottom, 100)
             }
             .moduleBackground()
+            .navigationTitle(greeting)
+            .navigationBarTitleDisplayMode(.large)
+            .overlay(alignment: .bottomTrailing) {
+                NavigationLink {
+                    CaptureView()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.title2.weight(.semibold))
+                        .frame(width: 60, height: 60)
+                        .background(Color.pink.gradient, in: Circle())
+                        .foregroundStyle(.white)
+                        .shadow(color: .pink.opacity(0.35), radius: 12, y: 6)
+                }
+                .accessibilityLabel("Quick capture")
+                .accessibilityIdentifier("home.capture")
+                .padding(.trailing, 22)
+                .padding(.bottom, 16)
+            }
+            .onChange(of: phase) { _, new in
+                if new == .active, let m = DeepLink.pending {
+                    DeepLink.pending = nil
+                    path = [m]
+                }
+            }
             .navigationDestination(for: Module.self) { module in
                 switch module {
                 case .gym: GymView()
@@ -58,6 +85,11 @@ struct HomeView: View {
                 case .homeCabinet: CabinetView(kind: .home)
                 case .dues: DuesView()
                 case .habits: HabitsView()
+                case .countdowns: CountdownsView()
+                case .emergency: EmergencyView()
+                case .goals: GoalsView()
+                case .air: AirView()
+                case .vault: VaultView()
                 default: EmptyView()
                 }
             }
@@ -82,7 +114,9 @@ struct HomeView: View {
             let day = Calendar.current.startOfDay(for: .now)
             let active = meds.filter(\.isActive)
             if active.isEmpty { return "Add your medicines" }
-            let doses = active.flatMap { m in m.schedule.doses(on: day).map { (m.id, $0) } }
+            let doses = active.flatMap { m in
+                m.schedule.doses(on: day).filter { $0 >= m.createdAt.addingTimeInterval(-60) }.map { (m.id, $0) }
+            }
             let taken = doses.filter { id, t in doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
             return doses.isEmpty ? "Nothing due today" : "\(taken) of \(doses.count) taken today"
         case .medCabinet, .homeCabinet:
@@ -111,6 +145,26 @@ struct HomeView: View {
             if habits.isEmpty { return "Start a habit" }
             let done = due.filter { h in habitChecks.contains { $0.habitID == h.id && $0.day == today } }.count
             return done == due.count ? "All done today" : "\(done) of \(due.count) done today"
+        case .countdowns:
+            if let next = countdowns.first(where: { !$0.since && CountdownLogic.days(to: $0.date) >= 0 }) {
+                let d = CountdownLogic.days(to: next.date)
+                return d == 0 ? "\(next.title) is today" : "\(next.title) in \(d) day\(d == 1 ? "" : "s")"
+            }
+            return countdowns.isEmpty ? "Add something to look forward to" : "\(countdowns.count) tracked"
+        case .emergency:
+            guard let e = emergency.first, !e.isEmpty else { return "Set up your card" }
+            return e.bloodGroup.isEmpty ? "Ready to show" : "Blood group \(e.bloodGroup)"
+        case .goals:
+            if goals.isEmpty { return "Set your first goal" }
+            let p = GoalProgress(sessions: sessions, habits: habits, checks: habitChecks)
+            let done = goals.filter { p.fraction($0) >= 1 }.count
+            return "\(goals.count - done) in progress" + (done > 0 ? " · \(done) done" : "")
+        case .air:
+            guard let r = AirService.cached() else { return "Air quality & weather" }
+            let aqi = r.aqi.map { "AQI \($0)" } ?? "AQI —"
+            return "\(aqi) · \(Int(r.temperature.rounded()))°"
+        case .vault:
+            return "Encrypted · Face ID"
         default:
             return ""
         }

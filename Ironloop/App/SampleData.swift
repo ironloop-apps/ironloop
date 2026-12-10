@@ -30,6 +30,27 @@ enum SampleData {
         seedCabinet(context, today: today)
         seedDues(context, today: today)
         seedHabits(context, today: today)
+        let g1 = Goal(title: "Goblet Squat 20 kg", kind: .lift, target: 20)
+        g1.ref = "goblet-squat"
+        let g2 = Goal(title: "12 workouts", kind: .workouts, target: 12)
+        g2.createdAt = cal.date(byAdding: .day, value: -20, to: today)!
+        let g3 = Goal(title: "Save for a new phone", kind: .manual, target: 60000)
+        g3.current = 22000
+        g3.unit = "₹"
+        g3.deadline = cal.date(byAdding: .month, value: 4, to: today)
+        for g in [g1, g2, g3] { context.insert(g) }
+        let e = EmergencyInfo()
+        e.fullName = "Sample Person"
+        e.bloodGroup = "B+"
+        e.allergies = "Penicillin"
+        e.conditions = "Mild asthma"
+        e.contacts = [EmergencyContact(name: "Contact One", relation: "Parent", phone: "+91 90000 00000")]
+        context.insert(e)
+        context.insert(Countdown(title: "Goa trip", date: cal.date(byAdding: .day, value: 23, to: today)!, symbol: "airplane"))
+        context.insert(Countdown(title: "Friend's wedding", date: cal.date(byAdding: .day, value: 61, to: today)!, symbol: "heart.fill"))
+        context.insert(Countdown(title: "New year", date: cal.date(byAdding: .day, value: 95, to: today)!, symbol: "party.popper.fill"))
+        context.insert(Countdown(title: "Last haircut", date: cal.date(byAdding: .day, value: -26, to: today)!, since: true, symbol: "scissors"))
+        context.insert(Countdown(title: "Started gym", date: cal.date(byAdding: .day, value: -15, to: today)!, since: true, symbol: "dumbbell.fill"))
         try? context.save()
     }
 
@@ -43,6 +64,7 @@ enum SampleData {
         allergy.weekdays = [2, 4, 6]
         for m in [d3, omega, allergy] {
             m.startDate = Calendar.current.date(byAdding: .day, value: -30, to: today)!
+            m.createdAt = m.startDate
             context.insert(m)
         }
         let morning = Calendar.current.date(byAdding: .minute, value: 9 * 60, to: today)!

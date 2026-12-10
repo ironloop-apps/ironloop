@@ -146,7 +146,7 @@ struct DuesView: View {
     static func relative(_ s: DueStatus) -> String {
         switch s {
         case .paid: "paid"
-        case .overdue(let d): "overdue by \(d) day\(d == 1 ? "" : "s")"
+        case .overdue(let d): "\(d) day\(d == 1 ? "" : "s") overdue"
         case .dueToday: "due today"
         case .dueSoon(let d), .later(let d): d == 1 ? "tomorrow" : "in \(d) days"
         case .expired: "ended"
@@ -171,14 +171,21 @@ private struct DueRow: View {
                         Text(due.formatted(.dateTime.month(.abbreviated)).uppercased())
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(color)
+                        if !Calendar.current.isDate(due, equalTo: .now, toGranularity: .year) {
+                            Text(due.formatted(.dateTime.year()))
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    .frame(width: 50, height: 54)
+                    .frame(width: 54, height: 60)
                     .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
                         HStack(spacing: 6) {
                             Text(DuesView.relative(status).capitalizedFirst)
                                 .foregroundStyle(color)
+                                .lineLimit(1)
+                                .fixedSize()
                             if let amount = item.amount, item.kind != .warranty {
                                 Text("· ₹\(Int(amount).formatted())").foregroundStyle(.secondary)
                             }

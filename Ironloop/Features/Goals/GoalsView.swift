@@ -1,0 +1,330 @@
+import SwiftData
+import SwiftUI
+
+enum GoalKind: String, Codable, CaseIterable, Identifiable {
+    /// Lift a target weight on an exercise (from Gym history).
+    case lift
+    /// Complete a number of workouts.
+    case workouts
+    /// Reach a streak on a habit.
+    case streak
+    /// Anything else, progress entered by hand.
+    case manual
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .lift: "Lift a weight"
+        case .workouts: "Workouts done"
+        case .streak: "Habit streak"
+        case .manual: "Custom"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .lift: "dumbbell.fill"
+        case .workouts: "figure.strengthtraining.traditional"
+        case .streak: "flame.fill"
+        case .manual: "flag.fill"
+        }
+    }
+}
+
+@Model
+final class Goal {
+    var id: UUID = UUID()
+    var title: String = ""
+    var kindRaw: String = GoalKind.manual.rawValue
+    var target: Double = 1
+    /// Manual goals: current value.
+    var current: Double = 0
+    var unit: String = ""
+    /// Lift goals: exercise id. Streak goals: habit id string.
+    var ref: String = ""
+    var deadline: Date?
+    var createdAt: Date = Date()
+    var completedAt: Date?
+
+    init(title: String, kind: GoalKind, target: Double) {
+        self.title = title
+        self.kindRaw = kind.rawValue
+        self.target = target
+    }
+
+    var kind: GoalKind { GoalKind(rawValue: kindRaw) ?? .manual }
+}
+
+/// Computes a goal's current value from the other modules' data.
+struct GoalProgress {
+    let sessions: [WorkoutSession]
+    let habits: [Habit]
+    let checks: [HabitCheck]
+
+    func value(_ g: Goal) -> Double {
+        switch g.kind {
+        case .manual:
+            return g.current
+        case .lift:
+            return GymHistory(sessions).bestWeight(of: g.ref) ?? 0
+        case .workouts:
+            return Double(GymHistory(sessions).sessions.filter { $0.startedAt >= g.createdAt }.count)
+        case .streak:
+            guard let habit = habits.first(where: { $0.id.uuidString == g.ref }) else { return 0 }
+            let done = Set(checks.filter { $0.habitID == habit.id }.map(\.day))
+            return Double(HabitLogic.streak(done: done, weekdays: habit.weekdays, created: habit.createdAt))
+        }
+    }
+
+    func fraction(_ g: Goal) -> Double {
+        guard g.target > 0 else { return 0 }
+        return min(1, max(0, value(g) / g.target))
+    }
+}
+
+struct GoalsView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Goal.createdAt) private var goals: [Goal]
+    @Query private var sessions: [WorkoutSession]
+    @Query private var habits: [Habit]
+    @Query private var checks: [HabitCheck]
+    @State private var adding = false
+    @State private var editing: Goal?
+
+    private let tint = Module.goals.tint
+    private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks) }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                if goals.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(goals) { g in
+                        Button { editing = g } label: { GoalCard(goal: g, value: progress.value(g), fraction: progress.fraction(g)) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .moduleBackground()
+        .navigationTitle("Goals")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { adding = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add goal")
+                    .accessibilityIdentifier("goals.add")
+            }
+        }
+        .sheet(isPresented: $adding) { GoalEditView(goal: nil) }
+        .sheet(item: $editing) { GoalEditView(goal: $0) }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            IconBadge(symbol: Module.goals.symbol, tint: tint, size: 72)
+            Text("Set a goal").font(.title2.bold())
+            Text("Bench 40 kg, 30 workouts, a 21-day streak — progress fills in by itself from Gym and Habits. Anything else you can update by hand.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button { adding = true } label: {
+                Text("Add a goal").font(.headline).padding(.horizontal, 24).padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+        }
+        .padding(.top, 60)
+    }
+}
+
+private struct GoalCard: View {
+    let goal: Goal
+    let value: Double
+    let fraction: Double
+
+    private var tint: Color { Module.goals.tint }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                IconBadge(symbol: goal.kind.symbol, tint: fraction >= 1 ? .green : .orange, size: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(goal.title).font(.headline).foregroundStyle(.primary)
+                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("\(Int((fraction * 100).rounded()))%")
+                    .font(.title2.bold().monospacedDigit())
+                    .foregroundStyle(fraction >= 1 ? .green : .primary)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color(.tertiarySystemFill))
+                    Capsule()
+                        .fill(LinearGradient(colors: fraction >= 1 ? [.green, .mint] : [.orange, tint], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(10, geo.size.width * fraction))
+                }
+            }
+            .frame(height: 10)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var detail: String {
+        let v = Self.fmt(value), t = Self.fmt(goal.target)
+        var s: String
+        switch goal.kind {
+        case .lift: s = "\(v) of \(t) kg"
+        case .workouts: s = "\(v) of \(t) workouts"
+        case .streak: s = "\(v) of \(t) days"
+        case .manual: s = "\(v) of \(t)" + (goal.unit.isEmpty ? "" : " \(goal.unit)")
+        }
+        if let deadline = goal.deadline, fraction < 1 {
+            let days = CountdownLogic.days(to: deadline)
+            s += days >= 0 ? " · \(days) days left" : " · past deadline"
+        }
+        return s
+    }
+
+    static func fmt(_ v: Double) -> String {
+        v.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(v))" : String(format: "%.1f", v)
+    }
+}
+
+struct GoalEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @Query(filter: #Predicate<Habit> { !$0.archived }) private var habits: [Habit]
+    let goal: Goal?
+
+    @State private var kind: GoalKind = .lift
+    @State private var title = ""
+    @State private var target = 40.0
+    @State private var current = 0.0
+    @State private var unit = ""
+    @State private var exerciseID = "db-bench-press"
+    @State private var habitID = ""
+    @State private var hasDeadline = false
+    @State private var deadline = Calendar.current.date(byAdding: .month, value: 3, to: .now) ?? .now
+    @State private var confirmDelete = false
+
+    private var liftable: [Exercise] { ExerciseLibrary.all.filter { $0.measure == .weightReps } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if goal == nil {
+                    Section {
+                        Picker("Type", selection: $kind) {
+                            ForEach(GoalKind.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                        }
+                    }
+                }
+                Section {
+                    switch kind {
+                    case .lift:
+                        Picker("Exercise", selection: $exerciseID) {
+                            ForEach(liftable) { Text($0.name).tag($0.id) }
+                        }
+                        Stepper("Target: \(GoalCard.fmt(target)) kg", value: $target, in: 1...300, step: 2.5)
+                    case .workouts:
+                        Stepper("Target: \(Int(target)) workouts", value: $target, in: 1...365, step: 1)
+                    case .streak:
+                        Picker("Habit", selection: $habitID) {
+                            Text("Choose…").tag("")
+                            ForEach(habits) { Text($0.name).tag($0.id.uuidString) }
+                        }
+                        Stepper("Target: \(Int(target)) days", value: $target, in: 2...365, step: 1)
+                    case .manual:
+                        TextField("Goal, e.g. Save for a laptop", text: $title)
+                        TextField("Unit, e.g. ₹, km, books", text: $unit)
+                        HStack {
+                            Text("Target")
+                            TextField("Target", value: $target, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        }
+                        HStack {
+                            Text("Now at")
+                            TextField("Current", value: $current, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        }
+                    }
+                } footer: {
+                    if kind != .manual { Text("Progress updates automatically.") }
+                }
+                Section {
+                    Toggle("Deadline", isOn: $hasDeadline)
+                    if hasDeadline { DatePicker("By", selection: $deadline, displayedComponents: .date) }
+                }
+                if goal != nil {
+                    Section { Button("Delete goal", role: .destructive) { confirmDelete = true } }
+                }
+            }
+            .tint(Module.goals.tint)
+            .navigationTitle(goal == nil ? "New goal" : "Edit goal")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .disabled((kind == .manual && title.trimmingCharacters(in: .whitespaces).isEmpty) || (kind == .streak && habitID.isEmpty))
+                        .accessibilityIdentifier("goal.save")
+                }
+            }
+            .confirmationDialog("Delete this goal?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let goal { context.delete(goal) }
+                    try? context.save()
+                    dismiss()
+                }
+            }
+            .onAppear {
+                guard let goal else { return }
+                kind = goal.kind
+                title = goal.title
+                target = goal.target
+                current = goal.current
+                unit = goal.unit
+                if goal.kind == .lift { exerciseID = goal.ref }
+                if goal.kind == .streak { habitID = goal.ref }
+                hasDeadline = goal.deadline != nil
+                deadline = goal.deadline ?? deadline
+            }
+        }
+    }
+
+    private func save() {
+        let target = goal ?? {
+            let g = Goal(title: "", kind: kind, target: self.target)
+            context.insert(g)
+            return g
+        }()
+        target.kindRaw = kind.rawValue
+        target.target = self.target
+        target.current = current
+        target.unit = unit.trimmingCharacters(in: .whitespaces)
+        target.deadline = hasDeadline ? deadline : nil
+        switch kind {
+        case .lift:
+            target.ref = exerciseID
+            target.title = "\(ExerciseLibrary.exercise(exerciseID)?.name ?? "Lift") \(GoalCard.fmt(self.target)) kg"
+        case .workouts:
+            target.ref = ""
+            target.title = "\(Int(self.target)) workouts"
+        case .streak:
+            target.ref = habitID
+            let name = habits.first { $0.id.uuidString == habitID }?.name ?? "Habit"
+            target.title = "\(Int(self.target))-day streak: \(name)"
+        case .manual:
+            target.ref = ""
+            target.title = title.trimmingCharacters(in: .whitespaces)
+        }
+        try? context.save()
+        dismiss()
+    }
+}

@@ -159,9 +159,8 @@ private struct ItemRow: View {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.name).font(.body.weight(.medium)).foregroundStyle(.primary)
-                    HStack(spacing: 6) {
-                        if !item.usedFor.isEmpty { Text(item.usedFor) }
-                        if !item.location.isEmpty { Text(item.location) }
+                    if !(item.usedFor + item.location).isEmpty {
+                        Text([item.usedFor, item.location].filter { !$0.isEmpty }.joined(separator: " · "))
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)

@@ -72,7 +72,6 @@ final class ScreenshotTests: XCTestCase {
         tap("home.medCabinet")
         snap("31-medicine-cabinet")
         back()
-        app.swipeUp()
         tap("home.homeCabinet")
         snap("32-home-cabinet")
         tap("cabinet.add")
@@ -80,7 +79,6 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testDuesTour() {
-        app.swipeUp()
         tap("home.dues")
         snap("40-dues")
         app.swipeUp()
@@ -102,7 +100,6 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testCountdownsTour() {
-        app.swipeUp()
         tap("home.countdowns")
         snap("60-countdowns")
     }
@@ -113,20 +110,17 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testGoalsTour() {
-        app.swipeUp()
         tap("home.goals")
         snap("80-goals")
     }
 
     func testAirTour() {
-        app.swipeUp()
         tap("home.air")
         _ = app.otherElements["air.hero"].waitForExistence(timeout: 5)
         snap("90-air")
     }
 
     func testVaultTour() {
-        app.swipeUp()
         tap("home.vault")
         snap("95-vault-locked")
         tap("vault.unlock")
@@ -156,10 +150,19 @@ final class ScreenshotTests: XCTestCase {
         snap("98-capture")
     }
 
+    /// Taps an element, scrolling the screen until it is on screen and tappable.
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let el = app.descendants(matching: .any).matching(identifier: id).firstMatch
         XCTAssertTrue(el.waitForExistence(timeout: 5), "missing \(id)", file: file, line: line)
-        if el.exists { el.tap() }
+        guard el.exists else { return }
+        var tries = 0
+        while !el.isHittable && tries < 6 {
+            // Scroll toward the element: up if it is below the window, down if above.
+            if el.frame.minY > app.windows.firstMatch.frame.midY { app.swipeUp() } else { app.swipeDown() }
+            tries += 1
+        }
+        XCTAssertTrue(el.isHittable, "not tappable: \(id)", file: file, line: line)
+        if el.isHittable { el.tap() }
     }
 
     private func back() {

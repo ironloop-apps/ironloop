@@ -15,7 +15,13 @@ for test in json.load(open(os.path.join(out, "manifest.json"))):
         src = os.path.join(out, a["exportedFileName"])
         name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
         if os.path.exists(src):
-            os.replace(src, os.path.join(out, name.replace("/", "_")))
+            safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in name)
+            os.replace(src, os.path.join(out, safe))
+# Anything else exported with unsafe characters (failure descriptions) gets a safe name too.
+for f in os.listdir(out):
+    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in f)
+    if safe != f:
+        os.replace(os.path.join(out, f), os.path.join(out, safe))
 PY
 fi
 ls -la "$OUT"

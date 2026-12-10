@@ -40,11 +40,14 @@ jobs:
       - name: Test (unit + UI screenshots)
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild test \
             -project Ironloop.xcodeproj -scheme Ironloop \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath build/Test.xcresult \
-            CURRENT_PROJECT_VERSION=$BUILD_NUMBER | tail -n 80
+            CURRENT_PROJECT_VERSION=$BUILD_NUMBER > build/test.log 2>&1 \
+            || { grep -E "error:|failed|Failing|XCTAssert" build/test.log | head -80; tail -n 40 build/test.log; exit 1; }
+          grep -E "Executed|passed|failed" build/test.log | tail -n 30
 
       - name: Export screenshots
         if: always()

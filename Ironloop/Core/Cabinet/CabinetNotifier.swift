@@ -36,7 +36,7 @@ enum CabinetNotifier {
             guard granted else { return }
             center.getPendingNotificationRequests { pending in
                 center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
-                // Meds use up to 50 of iOS's 64 slots; expiry gets the soonest 12.
+                // iOS's 64-slot budget: meds 40, expiry 12 (soonest first), habits 8, rest timer 1.
                 for r in requests.prefix(12) { center.add(r) }
             }
         }

@@ -1,0 +1,141 @@
+import SwiftData
+import SwiftUI
+
+struct DueEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    let kind: DueKind
+    let item: DueItem?
+
+    @State private var name = ""
+    @State private var dueDay = 5
+    @State private var date = Calendar.current.date(byAdding: .month, value: 1, to: .now) ?? .now
+    @State private var repeatRule: Repeat = .yearly
+    @State private var amountText = ""
+    @State private var notes = ""
+    @State private var confirmDelete = false
+
+    private var tint: Color { Module.dues.tint }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(placeholder, text: $name)
+                        .font(.title3.weight(.semibold))
+                        .accessibilityIdentifier("due.name")
+                }
+                Section {
+                    switch kind {
+                    case .bill:
+                        Picker("Due on", selection: $dueDay) {
+                            ForEach(1...31, id: \.self) { Text(Self.ordinal($0)).tag($0) }
+                        }
+                    case .renewal:
+                        DatePicker("Next renewal", selection: $date, displayedComponents: .date)
+                        Picker("Repeats", selection: $repeatRule) {
+                            ForEach(Repeat.allCases) { Text($0.title).tag($0) }
+                        }
+                    case .warranty:
+                        DatePicker("Warranty ends", selection: $date, displayedComponents: .date)
+                    }
+                    if kind != .warranty {
+                        HStack {
+                            Text("₹")
+                            TextField("Usual amount (optional)", text: $amountText)
+                                .keyboardType(.decimalPad)
+                        }
+                    }
+                } footer: {
+                    Text(footer)
+                }
+                Section("Notes") {
+                    TextField(kind == .warranty ? "e.g. where the bill is, service centre" : "e.g. autopay from savings", text: $notes, axis: .vertical)
+                }
+                if item != nil {
+                    Section {
+                        Button("Delete", role: .destructive) { confirmDelete = true }
+                    }
+                }
+            }
+            .tint(tint)
+            .navigationTitle(item == nil ? "New \(kind.title.lowercased())" : "Edit \(kind.title.lowercased())")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityIdentifier("due.save")
+                }
+            }
+            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { delete() }
+            } message: {
+                Text("Its calendar reminder is removed too.")
+            }
+            .onAppear(perform: load)
+        }
+    }
+
+    private var placeholder: String {
+        switch kind {
+        case .bill: "Card name, e.g. HDFC Millennia"
+        case .renewal: "e.g. Bike insurance, Netflix, domain"
+        case .warranty: "e.g. Laptop, washing machine"
+        }
+    }
+
+    private var footer: String {
+        switch kind {
+        case .bill: "Added to your calendar with reminders 5 days before, 2 days before and on the day. Marking it paid removes this month's reminder."
+        case .renewal: "Added to your calendar with reminders 5 days before, 2 days before and on the day."
+        case .warranty: "Reminder a month before it ends and on the day."
+        }
+    }
+
+    private func load() {
+        guard let item else { return }
+        name = item.name
+        dueDay = item.dueDay
+        date = item.date
+        repeatRule = item.repeatRule
+        amountText = item.amount.map { String(Int($0)) } ?? ""
+        notes = item.notes
+    }
+
+    private func save() {
+        let target = item ?? {
+            let i = DueItem(kind: kind, name: name)
+            context.insert(i)
+            return i
+        }()
+        target.name = name.trimmingCharacters(in: .whitespaces)
+        target.dueDay = dueDay
+        target.date = date
+        target.repeatRule = kind == .renewal ? repeatRule : .none
+        target.amount = Double(amountText.replacingOccurrences(of: ",", with: ""))
+        target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? context.save()
+        Task { await DueCalendar.sync(context: context) }
+        dismiss()
+    }
+
+    private func delete() {
+        guard let item else { return }
+        Task {
+            // Clear its calendar event first, then delete.
+            await DueCalendar.remove(item)
+            context.delete(item)
+            try? context.save()
+        }
+        dismiss()
+    }
+
+    static func ordinal(_ n: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .ordinal
+        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+}

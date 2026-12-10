@@ -1,0 +1,224 @@
+import SwiftData
+import SwiftUI
+
+struct DuesView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \DueItem.name) private var items: [DueItem]
+    @State private var adding: DueKind?
+    @State private var editing: DueItem?
+
+    private let tint = Module.dues.tint
+
+    private struct Row: Identifiable {
+        let item: DueItem
+        let due: Date
+        let status: DueStatus
+        var id: UUID { item.id }
+    }
+
+    private var rows: [Row] {
+        items.map { item in
+            let due = item.rule.currentDue(now: .now, paidFor: item.paidCycle)
+            return Row(item: item, due: due, status: DueStatus.of(kind: item.kind, due: due, paidFor: item.paidCycle))
+        }
+        .sorted { $0.due < $1.due }
+    }
+
+    private var needsAction: [Row] {
+        rows.filter {
+            switch $0.status {
+            case .overdue, .dueToday, .dueSoon: $0.item.kind != .warranty
+            default: false
+            }
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                if items.isEmpty {
+                    emptyState
+                } else {
+                    summary
+                    ForEach(DueKind.allCases) { kind in
+                        let list = rows.filter { $0.item.kind == kind }
+                        if !list.isEmpty { section(kind, list) }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .moduleBackground()
+        .navigationTitle("Dues")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    ForEach(DueKind.allCases) { kind in
+                        Button(kind.title, systemImage: kind.symbol) { adding = kind }
+                    }
+                } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Add")
+                .accessibilityIdentifier("dues.add")
+            }
+        }
+        .sheet(item: $adding) { DueEditView(kind: $0, item: nil) }
+        .sheet(item: $editing) { DueEditView(kind: $0.kind, item: $0) }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            IconBadge(symbol: Module.dues.symbol, tint: tint, size: 72)
+            Text("Nothing due yet").font(.title2.bold())
+            Text("Add card bills, renewals and warranties. Each one goes into your calendar with reminders, and disappears once you mark it paid.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button { adding = .bill } label: {
+                Text("Add a card bill").font(.headline).padding(.horizontal, 24).padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+        }
+        .padding(.top, 60)
+    }
+
+    private var summary: some View {
+        let overdue = needsAction.filter { if case .overdue = $0.status { return true }; return false }
+        let next = needsAction.first
+        let total = needsAction.compactMap(\.item.amount).reduce(0, +)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("NEXT 7 DAYS").font(.caption.weight(.bold)).opacity(0.8)
+            if needsAction.isEmpty {
+                Text("All clear").font(.largeTitle.bold())
+                Text("Nothing due this week.").font(.subheadline).opacity(0.85)
+            } else {
+                Text("\(needsAction.count) due" + (overdue.isEmpty ? "" : " · \(overdue.count) overdue"))
+                    .font(.largeTitle.bold())
+                if let next {
+                    Text("Next: \(next.item.name), \(Self.relative(next.status))")
+                        .font(.subheadline)
+                        .opacity(0.9)
+                }
+                if total > 0 {
+                    Text("About ₹\(Int(total).formatted())").font(.subheadline.weight(.semibold)).opacity(0.9)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: overdueTint(overdue.isEmpty), startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .accessibilityIdentifier("dues.summary")
+    }
+
+    private func overdueTint(_ fine: Bool) -> [Color] {
+        fine ? [tint, .purple.opacity(0.85)] : [.red, .orange.opacity(0.85)]
+    }
+
+    private func section(_ kind: DueKind, _ list: [Row]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(kind.plural).font(.title3.bold()).padding(.leading, 4)
+            ForEach(list) { row in
+                DueRow(item: row.item, due: row.due, status: row.status, tint: tint,
+                       onOpen: { editing = row.item },
+                       onPaid: { markPaid(row) })
+            }
+        }
+    }
+
+    private func markPaid(_ row: Row) {
+        if row.status == .paid {
+            row.item.paidCycle = nil
+            row.item.paidAt = nil
+        } else {
+            row.item.paidCycle = row.due
+            row.item.paidAt = .now
+        }
+        try? context.save()
+        Task { await DueCalendar.sync(context: context) }
+    }
+
+    static func relative(_ s: DueStatus) -> String {
+        switch s {
+        case .paid: "paid"
+        case .overdue(let d): "overdue by \(d) day\(d == 1 ? "" : "s")"
+        case .dueToday: "due today"
+        case .dueSoon(let d), .later(let d): d == 1 ? "tomorrow" : "in \(d) days"
+        case .expired: "ended"
+        }
+    }
+}
+
+private struct DueRow: View {
+    let item: DueItem
+    let due: Date
+    let status: DueStatus
+    let tint: Color
+    let onOpen: () -> Void
+    let onPaid: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Button(action: onOpen) {
+                HStack(spacing: 14) {
+                    VStack(spacing: 0) {
+                        Text(due.formatted(.dateTime.day())).font(.title2.bold().monospacedDigit())
+                        Text(due.formatted(.dateTime.month(.abbreviated)).uppercased())
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(color)
+                    }
+                    .frame(width: 50, height: 54)
+                    .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        HStack(spacing: 6) {
+                            Text(DuesView.relative(status).capitalizedFirst)
+                                .foregroundStyle(color)
+                            if let amount = item.amount, item.kind != .warranty {
+                                Text("· ₹\(Int(amount).formatted())").foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.footnote.weight(.medium))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if item.kind != .warranty {
+                Button(action: onPaid) {
+                    Text(status == .paid ? "Paid" : "Mark paid")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(status == .paid ? Color.green.opacity(0.15) : tint, in: Capsule())
+                        .foregroundStyle(status == .paid ? .green : .white)
+                }
+                .buttonStyle(.plain)
+                .sensoryFeedback(.success, trigger: status == .paid)
+                .accessibilityIdentifier("due.paid.\(item.name)")
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var color: Color {
+        switch status {
+        case .paid: .green
+        case .overdue, .expired: .red
+        case .dueToday: .orange
+        case .dueSoon: item.kind == .warranty ? .orange : .orange
+        case .later: .secondary
+        }
+    }
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}

@@ -16,8 +16,8 @@ enum MedNotifier {
             center.getPendingNotificationRequests { pending in
                 let old = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
                 center.removePendingNotificationRequests(withIdentifiers: old)
-                // iOS keeps at most 64 pending requests; meds get the first 50.
-                for r in requests.prefix(50) { center.add(r) }
+                // iOS keeps at most 64 pending requests: meds 40, cabinet 12, habits 8, rest timer 1.
+                for r in requests.prefix(40) { center.add(r) }
             }
         }
     }

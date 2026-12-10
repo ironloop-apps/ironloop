@@ -7,6 +7,9 @@ struct HomeView: View {
     @Query private var meds: [Medication]
     @Query private var doseLogs: [DoseLog]
     @Query private var cabinet: [CabinetItem]
+    @Query private var dues: [DueItem]
+    @Query private var habits: [Habit]
+    @Query private var habitChecks: [HabitCheck]
 
     private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
 
@@ -53,6 +56,8 @@ struct HomeView: View {
                 case .meds: MedsView()
                 case .medCabinet: CabinetView(kind: .medical)
                 case .homeCabinet: CabinetView(kind: .home)
+                case .dues: DuesView()
+                case .habits: HabitsView()
                 default: EmptyView()
                 }
             }
@@ -89,6 +94,23 @@ struct HomeView: View {
             if expired > 0 { return "\(expired) expired" }
             if low > 0 { return "\(low) running low" }
             return "\(items.count) item\(items.count == 1 ? "" : "s")"
+        case .dues:
+            if dues.isEmpty { return "Add card bills & renewals" }
+            let statuses = dues.filter { $0.kind != .warranty }.map { d -> DueStatus in
+                let due = d.rule.currentDue(now: .now, paidFor: d.paidCycle)
+                return DueStatus.of(kind: d.kind, due: due, paidFor: d.paidCycle)
+            }
+            let overdue = statuses.filter { if case .overdue = $0 { return true }; return false }.count
+            let soon = statuses.filter { if case .dueSoon = $0 { return true }; return $0 == .dueToday }.count
+            if overdue > 0 { return "\(overdue) overdue" }
+            if soon > 0 { return "\(soon) due this week" }
+            return "All clear this week"
+        case .habits:
+            let today = Calendar.current.startOfDay(for: .now)
+            let due = habits.filter { !$0.archived && HabitLogic.isScheduled($0.weekdays, on: today) }
+            if habits.isEmpty { return "Start a habit" }
+            let done = due.filter { h in habitChecks.contains { $0.habitID == h.id && $0.day == today } }.count
+            return done == due.count ? "All done today" : "\(done) of \(due.count) done today"
         default:
             return ""
         }

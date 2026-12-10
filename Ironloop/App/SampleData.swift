@@ -28,6 +28,8 @@ enum SampleData {
         }
         seedMeds(context, today: today)
         seedCabinet(context, today: today)
+        seedDues(context, today: today)
+        seedHabits(context, today: today)
         try? context.save()
     }
 
@@ -68,6 +70,50 @@ enum SampleData {
         add(.home, "Shampoo", "Toiletries", qty: 2, unit: "bottles", lowAt: 1, location: "Bathroom cabinet")
         add(.home, "Toothpaste", "Toiletries", qty: 3, unit: "tubes", lowAt: 1)
         add(.home, "Detergent", "Laundry", qty: 1, unit: "pack", lowAt: 1)
+    }
+
+    private static func seedDues(_ context: ModelContext, today: Date) {
+        let cal = Calendar.current
+        let dayNum = cal.component(.day, from: today)
+        let card1 = DueItem(kind: .bill, name: "Card A")
+        card1.dueDay = min(28, dayNum + 3)
+        card1.amount = 18450
+        let card2 = DueItem(kind: .bill, name: "Card B")
+        card2.dueDay = max(1, dayNum - 2)
+        card2.amount = 6200
+        let card3 = DueItem(kind: .bill, name: "Card C")
+        card3.dueDay = min(28, dayNum + 12)
+        let insurance = DueItem(kind: .renewal, name: "Bike insurance")
+        insurance.date = cal.date(byAdding: .day, value: 40, to: today)!
+        insurance.repeatRule = .yearly
+        insurance.amount = 2300
+        let stream = DueItem(kind: .renewal, name: "Streaming")
+        stream.date = cal.date(byAdding: .day, value: 5, to: today)!
+        stream.repeatRule = .monthly
+        stream.amount = 149
+        let laptop = DueItem(kind: .warranty, name: "Laptop")
+        laptop.date = cal.date(byAdding: .day, value: 220, to: today)!
+        let hdd = DueItem(kind: .warranty, name: "External HDD")
+        hdd.date = cal.date(byAdding: .year, value: 3, to: today)!
+        for i in [card1, card2, card3, insurance, stream, laptop, hdd] { context.insert(i) }
+    }
+
+    private static func seedHabits(_ context: ModelContext, today: Date) {
+        let cal = Calendar.current
+        let specs: [(String, String, [Int], Set<Int>)] = [
+            ("Drink 3 L water", "drop.fill", [], [1, 2, 3, 4, 5, 6, 8, 9]),
+            ("Stretch 10 min", "figure.cooldown", [], [0, 1, 2, 4, 5]),
+            ("Read 10 pages", "book.fill", [2, 4, 6], [1, 3, 6, 8, 10, 13]),
+        ]
+        for (name, symbol, days, doneAgo) in specs {
+            let h = Habit(name: name, symbol: symbol)
+            h.weekdays = days
+            h.createdAt = cal.date(byAdding: .day, value: -20, to: today)!
+            context.insert(h)
+            for ago in doneAgo {
+                context.insert(HabitCheck(habitID: h.id, day: cal.date(byAdding: .day, value: -ago, to: today)!))
+            }
+        }
     }
 
     private static let baseWeight: [String: Double] = [

@@ -79,6 +79,28 @@ final class ScreenshotTests: XCTestCase {
         snap("33-cabinet-new")
     }
 
+    func testDuesTour() {
+        app.swipeUp()
+        tap("home.dues")
+        snap("40-dues")
+        app.swipeUp()
+        snap("41-dues-scrolled")
+        app.swipeDown()
+        tap("dues.add")
+        let bill = app.buttons["Bill"]
+        if bill.waitForExistence(timeout: 3) {
+            bill.tap()
+            snap("42-due-new-bill")
+        }
+    }
+
+    func testHabitsTour() {
+        tap("home.habits")
+        snap("50-habits")
+        tap("habits.add")
+        snap("51-habit-new")
+    }
+
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let el = app.descendants(matching: .any).matching(identifier: id).firstMatch
         XCTAssertTrue(el.waitForExistence(timeout: 5), "missing \(id)", file: file, line: line)

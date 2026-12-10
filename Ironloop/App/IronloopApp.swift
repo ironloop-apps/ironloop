@@ -1,28 +1,40 @@
+import SwiftData
 import SwiftUI
 
 @main
 struct IronloopApp: App {
+    let container: ModelContainer
+
+    init() {
+        container = AppStore.makeContainer(uiTesting: ProcessInfo.processInfo.arguments.contains("-uiTesting"))
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
+        }
+        .modelContainer(container)
+    }
+}
+
+enum AppStore {
+    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self]
+
+    static func makeContainer(uiTesting: Bool) -> ModelContainer {
+        let schema = Schema(models)
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: uiTesting)
+        do {
+            let container = try ModelContainer(for: schema, configurations: config)
+            if uiTesting { SampleData.seed(container.mainContext) }
+            return container
+        } catch {
+            fatalError("Could not open the data store: \(error)")
         }
     }
 }
 
 struct RootView: View {
     var body: some View {
-        TabView {
-            TodayView()
-                .tabItem { Label("Today", systemImage: "sun.max") }
-                .accessibilityIdentifier("tab.today")
-            GymView()
-                .tabItem { Label("Gym", systemImage: "dumbbell") }
-            MedsView()
-                .tabItem { Label("Meds", systemImage: "pills") }
-            DuesView()
-                .tabItem { Label("Dues", systemImage: "calendar.badge.clock") }
-            VaultView()
-                .tabItem { Label("Vault", systemImage: "lock.shield") }
-        }
+        HomeView()
     }
 }

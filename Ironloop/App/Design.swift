@@ -1,0 +1,105 @@
+import SwiftUI
+
+/// Every module the app can show on Home. Only `isLive` modules appear.
+enum Module: String, CaseIterable, Identifiable, Hashable {
+    case gym, meds, dues, vault, habits, countdowns, goals, emergency, air
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .gym: "Gym"
+        case .meds: "Meds"
+        case .dues: "Dues"
+        case .vault: "Vault"
+        case .habits: "Habits"
+        case .countdowns: "Countdowns"
+        case .goals: "Goals"
+        case .emergency: "Emergency"
+        case .air: "Air"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .gym: "dumbbell.fill"
+        case .meds: "pills.fill"
+        case .dues: "creditcard.fill"
+        case .vault: "lock.shield.fill"
+        case .habits: "checkmark.seal.fill"
+        case .countdowns: "hourglass"
+        case .goals: "flag.checkered"
+        case .emergency: "cross.case.fill"
+        case .air: "aqi.medium"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .gym: .orange
+        case .meds: .teal
+        case .dues: .indigo
+        case .vault: .gray
+        case .habits: .green
+        case .countdowns: .purple
+        case .goals: .yellow
+        case .emergency: .red
+        case .air: .cyan
+        }
+    }
+
+    /// Modules that are built. Others stay hidden so Home never shows placeholders.
+    var isLive: Bool { self == .gym }
+
+    static var live: [Module] { allCases.filter(\.isLive) }
+}
+
+/// Rounded card surface used across modules.
+struct Card<Content: View>: View {
+    var padding: CGFloat = 16
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// Small rounded icon tile tinted with a module colour.
+struct IconBadge: View {
+    let symbol: String
+    let tint: Color
+    var size: CGFloat = 40
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.45, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+    }
+}
+
+/// Capsule chip for short labels such as muscles.
+struct Chip: View {
+    let text: String
+    var tint: Color = .secondary
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(tint.opacity(0.14), in: Capsule())
+            .foregroundStyle(tint == .secondary ? Color.primary : tint)
+    }
+}
+
+extension View {
+    /// Standard background for module screens.
+    func moduleBackground() -> some View {
+        background(Color(.systemGroupedBackground).ignoresSafeArea())
+    }
+}

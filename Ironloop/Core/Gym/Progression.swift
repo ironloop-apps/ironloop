@@ -1,0 +1,80 @@
+import Foundation
+
+/// A rep range target such as 3 x 8-12.
+struct Prescription: Codable, Hashable {
+    let sets: Int
+    let low: Int
+    let high: Int
+
+    var label: String { low == high ? "\(sets) × \(low)" : "\(sets) × \(low)–\(high)" }
+}
+
+/// What actually happened in one set.
+struct SetResult: Hashable {
+    let weight: Double
+    let reps: Int
+}
+
+/// The suggestion for the next time an exercise is done.
+struct Target: Hashable {
+    enum Reason: String {
+        case firstTime, addWeight, addReps, repeatWeight, deload
+    }
+
+    let weight: Double
+    let reps: Int
+    let reason: Reason
+
+    var note: String {
+        switch reason {
+        case .firstTime: "Pick a weight you can lift with clean form for the top of the range."
+        case .addWeight: "You hit every rep last time. Weight goes up."
+        case .addReps: "Same weight, aim for one more rep per set."
+        case .repeatWeight: "Same weight as last time. Own every rep."
+        case .deload: "Two tough sessions in a row. Lighter today, then build back."
+        }
+    }
+}
+
+/// Double progression for beginners: add reps inside the range, then add weight.
+enum Progression {
+    /// - Parameters:
+    ///   - last: sets from the most recent session of this exercise (empty if never done).
+    ///   - previousMissed: whether the session before `last` also fell below the range.
+    static func next(for p: Prescription, increment: Double, last: [SetResult], previousMissed: Bool) -> Target {
+        guard let top = last.map(\.weight).max(), !last.isEmpty else {
+            return Target(weight: 0, reps: p.high, reason: .firstTime)
+        }
+        let working = last.filter { $0.weight == top }
+        let completeSets = working.count >= p.sets
+        let minReps = working.map(\.reps).min() ?? 0
+
+        if completeSets && minReps >= p.high {
+            return Target(weight: round(top + increment, to: increment), reps: p.low, reason: .addWeight)
+        }
+        if minReps < p.low {
+            if previousMissed && top > 0 {
+                return Target(weight: round(top * 0.9, to: increment), reps: p.low, reason: .deload)
+            }
+            return Target(weight: top, reps: p.low, reason: .repeatWeight)
+        }
+        return Target(weight: top, reps: min(minReps + 1, p.high), reason: .addReps)
+    }
+
+    /// Whether a session's sets fell below the bottom of the range.
+    static func missed(_ sets: [SetResult], _ p: Prescription) -> Bool {
+        guard let top = sets.map(\.weight).max() else { return false }
+        return (sets.filter { $0.weight == top }.map(\.reps).min() ?? 0) < p.low
+    }
+
+    /// Epley estimate of a one-rep max; nil when reps are too high to be meaningful.
+    static func estimatedOneRepMax(weight: Double, reps: Int) -> Double? {
+        guard weight > 0, reps > 0, reps <= 12 else { return nil }
+        return reps == 1 ? weight : weight * (1 + Double(reps) / 30)
+    }
+
+    static func round(_ value: Double, to step: Double) -> Double {
+        guard step > 0 else { return value }
+        return (value / step).rounded() * step
+    }
+}

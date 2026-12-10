@@ -161,10 +161,10 @@ private struct ItemRow: View {
                     Text(item.name).font(.body.weight(.medium)).foregroundStyle(.primary)
                     if !(item.usedFor + item.location).isEmpty {
                         Text([item.usedFor, item.location].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
                     StatusPill(item: item)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

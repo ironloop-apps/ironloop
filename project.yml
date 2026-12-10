@@ -1,0 +1,71 @@
+name: Ironloop
+options:
+  bundleIdPrefix: app.ironloop
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+targets:
+  Ironloop:
+    type: application
+    platform: iOS
+    sources:
+      - path: Ironloop
+    info:
+      path: Ironloop/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Ironloop
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSFaceIDUsageDescription: Unlock your document vault.
+        NSCalendarsFullAccessUsageDescription: Add bill and renewal reminders to your calendar.
+        NSCalendarsWriteOnlyAccessUsageDescription: Add bill and renewal reminders to your calendar.
+        NSCameraUsageDescription: Scan documents into your vault.
+        NSPhotoLibraryUsageDescription: Import documents and cards into your vault.
+        NSMicrophoneUsageDescription: Dictate quick-capture notes.
+        NSSpeechRecognitionUsageDescription: Turn quick-capture dictation into text.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ironloop.Ironloop
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  IronloopTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [IronloopTests]
+    dependencies:
+      - target: Ironloop
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+  IronloopUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [IronloopUITests]
+    dependencies:
+      - target: Ironloop
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: Ironloop
+schemes:
+  Ironloop:
+    build:
+      targets:
+        Ironloop: all
+    test:
+      targets:
+        - IronloopTests
+        - IronloopUITests
+      gatherCoverageData: false

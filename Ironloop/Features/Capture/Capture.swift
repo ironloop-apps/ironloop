@@ -71,6 +71,7 @@ struct CaptureView: View {
     @State private var bucket: CaptureBucket = .inbox
     @State private var draft = ""
     @State private var warning: String?
+    @State private var filed: CaptureBucket?
     @FocusState private var typing: Bool
 
     private let tint = Color.pink
@@ -132,6 +133,14 @@ struct CaptureView: View {
         VStack(spacing: 6) {
             if let warning {
                 Text(warning).font(.footnote).foregroundStyle(.orange).padding(.horizontal)
+            } else if let filed, filed != bucket {
+                Button {
+                    bucket = filed
+                } label: {
+                    Label("Added to \(filed.title) — show", systemImage: filed.symbol)
+                        .font(.footnote.weight(.semibold))
+                }
+                .transition(.opacity)
             }
             HStack(spacing: 10) {
                 TextField("Dump a thought…", text: $draft, axis: .vertical)
@@ -168,6 +177,7 @@ struct CaptureView: View {
         context.insert(item)
         try? context.save()
         draft = ""
+        withAnimation { filed = item.bucket }
     }
 }
 

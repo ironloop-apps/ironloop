@@ -153,7 +153,12 @@ final class ScreenshotTests: XCTestCase {
     /// Taps an element, scrolling the screen until it is on screen and tappable.
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let el = app.descendants(matching: .any).matching(identifier: id).firstMatch
-        XCTAssertTrue(el.waitForExistence(timeout: 5), "missing \(id)", file: file, line: line)
+        var looks = 0
+        while !el.waitForExistence(timeout: 2) && looks < 5 {
+            app.swipeUp()
+            looks += 1
+        }
+        XCTAssertTrue(el.exists, "missing \(id)", file: file, line: line)
         guard el.exists else { return }
         var tries = 0
         while !el.isHittable && tries < 6 {
@@ -165,9 +170,14 @@ final class ScreenshotTests: XCTestCase {
         if el.isHittable { el.tap() }
     }
 
+    /// Taps the navigation back button only (never another toolbar button such as Settings).
     private func back() {
-        let b = app.navigationBars.buttons.element(boundBy: 0)
-        if b.waitForExistence(timeout: 3) { b.tap() }
+        let b = app.navigationBars.buttons["BackButton"]
+        if b.waitForExistence(timeout: 3) {
+            b.tap()
+        } else {
+            app.swipeRight()  // edge-swipe fallback
+        }
     }
 
     private func snap(_ name: String) {

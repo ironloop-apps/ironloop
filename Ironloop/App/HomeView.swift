@@ -17,7 +17,6 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var phase
     @State private var path: [Module] = []
 
-    private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -36,13 +35,19 @@ struct HomeView: View {
                                 Text(section.title)
                                     .font(.title3.bold())
                                     .padding(.leading, 4)
-                                LazyVGrid(columns: columns, spacing: 14) {
-                                    ForEach(modules) { module in
-                                        NavigationLink(value: module) {
-                                            ModuleTile(module: module, status: status(for: module))
+                                // Plain rows (not lazy) so every tile always exists; a lone tile spans the row.
+                                VStack(spacing: 14) {
+                                    ForEach(Array(stride(from: 0, to: modules.count, by: 2)), id: \.self) { i in
+                                        HStack(spacing: 14) {
+                                            ForEach(modules[i..<min(i + 2, modules.count)]) { module in
+                                                NavigationLink(value: module) {
+                                                    ModuleTile(module: module, status: status(for: module),
+                                                               wide: i + 1 >= modules.count)
+                                                }
+                                                .buttonStyle(.plain)
+                                                .accessibilityIdentifier("home.\(module.rawValue)")
+                                            }
                                         }
-                                        .buttonStyle(.plain)
-                                        .accessibilityIdentifier("home.\(module.rawValue)")
                                     }
                                 }
                             }
@@ -182,8 +187,31 @@ struct HomeView: View {
 private struct ModuleTile: View {
     let module: Module
     let status: String
+    var wide = false
 
     var body: some View {
+        if wide { wideBody } else { squareBody }
+    }
+
+    /// Full-width tile: icon beside the text, used when a section has one module left over.
+    private var wideBody: some View {
+        HStack(spacing: 16) {
+            IconBadge(symbol: module.symbol, tint: module.tint, size: 52)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(module.title).font(.title3.bold())
+                if !status.isEmpty {
+                    Text(status).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var squareBody: some View {
         VStack(alignment: .leading, spacing: 14) {
             IconBadge(symbol: module.symbol, tint: module.tint, size: 44)
             Spacer(minLength: 0)

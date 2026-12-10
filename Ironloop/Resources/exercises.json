@@ -5,8 +5,15 @@
     "category": "legs",
     "equipment": "Dumbbell or kettlebell",
     "measure": "weightReps",
-    "primaryMuscles": ["Quads", "Glutes"],
-    "secondaryMuscles": ["Adductors", "Core", "Upper back"],
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Adductors",
+      "Core",
+      "Upper back"
+    ],
     "setup": [
       "Hold one dumbbell vertically against your chest, both hands cupping the top end.",
       "Feet a little wider than hip width, toes turned out 15–30°.",
@@ -27,7 +34,7 @@
     ],
     "safety": "If your heels lift, put small plates under them or reduce depth until mobility improves.",
     "easier": "bodyweight-squat",
-    "harder": "leg-press",
+    "harder": "barbell-back-squat",
     "increment": 2
   },
   {
@@ -36,8 +43,14 @@
     "category": "legs",
     "equipment": "None",
     "measure": "reps",
-    "primaryMuscles": ["Quads", "Glutes"],
-    "secondaryMuscles": ["Adductors", "Core"],
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Adductors",
+      "Core"
+    ],
     "setup": [
       "Feet a little wider than hip width, toes slightly out.",
       "Arms straight out in front for balance."
@@ -64,8 +77,14 @@
     "category": "legs",
     "equipment": "Leg press machine",
     "measure": "weightReps",
-    "primaryMuscles": ["Quads", "Glutes"],
-    "secondaryMuscles": ["Hamstrings", "Adductors"],
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Adductors"
+    ],
     "setup": [
       "Sit with your back and hips flat against the pad.",
       "Feet hip-width apart in the middle of the platform.",
@@ -94,8 +113,14 @@
     "category": "legs",
     "equipment": "Pair of dumbbells",
     "measure": "weightReps",
-    "primaryMuscles": ["Hamstrings", "Glutes"],
-    "secondaryMuscles": ["Lower back", "Grip"],
+    "primaryMuscles": [
+      "Hamstrings",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Lower back",
+      "Grip"
+    ],
     "setup": [
       "Stand tall with a dumbbell in each hand in front of your thighs.",
       "Feet hip-width apart, knees slightly bent and staying that way."
@@ -115,7 +140,7 @@
     ],
     "safety": "Range is set by your hamstrings, not the floor. Stop where your back would start to round.",
     "easier": "glute-bridge",
-    "harder": null,
+    "harder": "barbell-deadlift",
     "increment": 2
   },
   {
@@ -124,8 +149,13 @@
     "category": "legs",
     "equipment": "Mat; dumbbell optional",
     "measure": "weightReps",
-    "primaryMuscles": ["Glutes"],
-    "secondaryMuscles": ["Hamstrings", "Core"],
+    "primaryMuscles": [
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Core"
+    ],
     "setup": [
       "Lie on your back, knees bent, feet flat and hip-width apart.",
       "Heels about a hand's length from your butt.",
@@ -153,8 +183,13 @@
     "category": "push",
     "equipment": "Flat bench, pair of dumbbells",
     "measure": "weightReps",
-    "primaryMuscles": ["Chest"],
-    "secondaryMuscles": ["Front shoulders", "Triceps"],
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders",
+      "Triceps"
+    ],
     "setup": [
       "Sit on the end of the bench with the dumbbells on your thighs.",
       "Lie back and use your knees to help kick the dumbbells up.",
@@ -174,7 +209,7 @@
     ],
     "safety": "To finish, bring the dumbbells to your chest and sit up with them on your thighs rather than dropping them out wide.",
     "easier": "push-up",
-    "harder": null,
+    "harder": "barbell-bench-press",
     "increment": 2
   },
   {
@@ -183,8 +218,14 @@
     "category": "push",
     "equipment": "None",
     "measure": "reps",
-    "primaryMuscles": ["Chest"],
-    "secondaryMuscles": ["Triceps", "Front shoulders", "Core"],
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Triceps",
+      "Front shoulders",
+      "Core"
+    ],
     "setup": [
       "Hands just wider than shoulders, fingers forward.",
       "Body in a straight line from head to heels, glutes squeezed."
@@ -210,8 +251,13 @@
     "category": "push",
     "equipment": "Bench with upright back, pair of dumbbells",
     "measure": "weightReps",
-    "primaryMuscles": ["Shoulders"],
-    "secondaryMuscles": ["Triceps", "Upper chest"],
+    "primaryMuscles": [
+      "Shoulders"
+    ],
+    "secondaryMuscles": [
+      "Triceps",
+      "Upper chest"
+    ],
     "setup": [
       "Set the bench upright (or one notch back) and sit with your back against it.",
       "Bring the dumbbells to shoulder height, palms forward, elbows slightly in front of your body."
@@ -228,7 +274,7 @@
     ],
     "safety": "Any sharp shoulder pain: stop, go lighter, and bring the elbows further forward.",
     "easier": null,
-    "harder": null,
+    "harder": "overhead-press",
     "increment": 1
   },
   {
@@ -237,8 +283,14 @@
     "category": "pull",
     "equipment": "Cable pulldown machine",
     "measure": "weightReps",
-    "primaryMuscles": ["Lats"],
-    "secondaryMuscles": ["Biceps", "Rear shoulders", "Mid back"],
+    "primaryMuscles": [
+      "Lats"
+    ],
+    "secondaryMuscles": [
+      "Biceps",
+      "Rear shoulders",
+      "Mid back"
+    ],
     "setup": [
       "Set the thigh pad so your legs are locked in snugly.",
       "Grip the bar just wider than shoulder width, palms facing away."
@@ -257,7 +309,7 @@
     ],
     "safety": null,
     "easier": null,
-    "harder": null,
+    "harder": "pull-up",
     "increment": 2.5
   },
   {
@@ -266,8 +318,14 @@
     "category": "pull",
     "equipment": "Cable row machine, V-handle",
     "measure": "weightReps",
-    "primaryMuscles": ["Mid back", "Lats"],
-    "secondaryMuscles": ["Biceps", "Rear shoulders"],
+    "primaryMuscles": [
+      "Mid back",
+      "Lats"
+    ],
+    "secondaryMuscles": [
+      "Biceps",
+      "Rear shoulders"
+    ],
     "setup": [
       "Sit with feet on the platform and knees slightly bent.",
       "Grab the handle and sit tall with arms straight, torso upright."
@@ -285,7 +343,7 @@
     ],
     "safety": null,
     "easier": null,
-    "harder": null,
+    "harder": "barbell-row",
     "increment": 2.5
   },
   {
@@ -294,8 +352,14 @@
     "category": "core",
     "equipment": "Mat",
     "measure": "seconds",
-    "primaryMuscles": ["Abs", "Deep core"],
-    "secondaryMuscles": ["Shoulders", "Glutes"],
+    "primaryMuscles": [
+      "Abs",
+      "Deep core"
+    ],
+    "secondaryMuscles": [
+      "Shoulders",
+      "Glutes"
+    ],
     "setup": [
       "Forearms on the floor, elbows under your shoulders.",
       "Legs straight, toes on the floor, feet hip-width apart."
@@ -322,8 +386,13 @@
     "category": "core",
     "equipment": "Mat",
     "measure": "reps",
-    "primaryMuscles": ["Deep core", "Abs"],
-    "secondaryMuscles": ["Hip flexors"],
+    "primaryMuscles": [
+      "Deep core",
+      "Abs"
+    ],
+    "secondaryMuscles": [
+      "Hip flexors"
+    ],
     "setup": [
       "Lie on your back with arms pointing straight up at the ceiling.",
       "Lift your legs so hips and knees are both at 90°."
@@ -343,5 +412,399 @@
     "easier": null,
     "harder": "plank",
     "increment": 0
+  },
+  {
+    "id": "barbell-back-squat",
+    "name": "Barbell Back Squat",
+    "category": "legs",
+    "equipment": "Squat rack, barbell",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Adductors",
+      "Lower back",
+      "Core"
+    ],
+    "setup": [
+      "Set the bar in the rack at mid-chest height.",
+      "Step under it and rest it on your upper back, just below the bony top of your shoulders — not on your neck.",
+      "Grip the bar a little wider than your shoulders, squeeze your shoulder blades together, stand up to unrack, take two steps back.",
+      "Feet about shoulder width, toes turned out slightly."
+    ],
+    "cues": [
+      "Big breath into your stomach and brace before each rep.",
+      "Bend hips and knees together and sit down between your heels.",
+      "Knees track over your toes; let them travel forward naturally.",
+      "Go down until your hip crease is at or just below knee level, back flat.",
+      "Drive up through the whole foot, chest and hips rising together."
+    ],
+    "mistakes": [
+      "Bar on the neck instead of the upper back.",
+      "Knees caving in on the way up.",
+      "Hips shooting up first so it turns into a good-morning.",
+      "Heels lifting off the floor.",
+      "Losing the brace and rounding at the bottom."
+    ],
+    "safety": "Set the rack's safety bars just below your bottom position before your first set. Learn it with the goblet squat first.",
+    "easier": "goblet-squat",
+    "harder": null,
+    "increment": 2.5
+  },
+  {
+    "id": "barbell-deadlift",
+    "name": "Deadlift",
+    "category": "legs",
+    "equipment": "Barbell, plates",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Glutes",
+      "Hamstrings",
+      "Lower back"
+    ],
+    "secondaryMuscles": [
+      "Quads",
+      "Upper back",
+      "Grip"
+    ],
+    "setup": [
+      "Stand with the bar over the middle of your feet, feet hip-width apart.",
+      "Bend down and grip just outside your legs, arms straight.",
+      "Bring your shins to the bar, chest up, back flat, shoulders slightly in front of the bar."
+    ],
+    "cues": [
+      "Brace hard and pull the slack out of the bar before it leaves the floor.",
+      "Push the floor away with your legs; keep the bar touching your legs all the way up.",
+      "Stand tall by driving your hips forward — don't lean back.",
+      "Lower by pushing your hips back first, then bend the knees once the bar passes them."
+    ],
+    "mistakes": [
+      "Rounding the lower back.",
+      "Bar drifting away from the legs.",
+      "Jerking the bar off the floor.",
+      "Squatting the hips too low or starting with straight legs.",
+      "Over-arching backwards at the top."
+    ],
+    "safety": "Every rep starts from a dead stop with a flat back. If your back rounds, the weight is too heavy.",
+    "easier": "db-romanian-deadlift",
+    "harder": null,
+    "increment": 5
+  },
+  {
+    "id": "barbell-bench-press",
+    "name": "Barbell Bench Press",
+    "category": "push",
+    "equipment": "Bench, barbell, rack",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders",
+      "Triceps"
+    ],
+    "setup": [
+      "Lie down with your eyes under the bar.",
+      "Grip a little wider than shoulder width, wrists straight over elbows.",
+      "Pull your shoulder blades back and down, feet flat on the floor, slight arch in the upper back."
+    ],
+    "cues": [
+      "Unrack and hold the bar over your shoulders with straight arms.",
+      "Lower under control to your lower chest, elbows about 45° from your body.",
+      "Touch lightly — no bounce — and press back up and slightly back toward your face.",
+      "Keep your butt on the bench and shoulder blades pinned."
+    ],
+    "mistakes": [
+      "Bouncing the bar off the chest.",
+      "Elbows flared straight out.",
+      "Butt lifting off the bench.",
+      "Wrists bent back."
+    ],
+    "safety": "Use a spotter or set the rack's safety arms. Never use a thumbless grip.",
+    "easier": "db-bench-press",
+    "harder": null,
+    "increment": 2.5
+  },
+  {
+    "id": "overhead-press",
+    "name": "Standing Overhead Press",
+    "category": "push",
+    "equipment": "Barbell or dumbbells",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Shoulders"
+    ],
+    "secondaryMuscles": [
+      "Triceps",
+      "Upper chest",
+      "Core"
+    ],
+    "setup": [
+      "Bar at the front of your shoulders, hands just wider than shoulders.",
+      "Feet hip-width, glutes squeezed, ribs down."
+    ],
+    "cues": [
+      "Brace your stomach and glutes so your lower back stays neutral.",
+      "Press straight up, moving your head back slightly to let the bar pass.",
+      "Once it passes your forehead, push your head through so the bar finishes over your mid-foot.",
+      "Lower under control to the front of your shoulders."
+    ],
+    "mistakes": [
+      "Leaning back into a big arch.",
+      "Pressing the bar forward instead of straight up.",
+      "Using the legs to push it (that's a push press)."
+    ],
+    "safety": "If your lower back arches, lighten the weight and squeeze your glutes harder.",
+    "easier": "db-shoulder-press",
+    "harder": null,
+    "increment": 2.5
+  },
+  {
+    "id": "barbell-row",
+    "name": "Barbell Row",
+    "category": "pull",
+    "equipment": "Barbell",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Mid back",
+      "Lats"
+    ],
+    "secondaryMuscles": [
+      "Rear shoulders",
+      "Biceps",
+      "Lower back"
+    ],
+    "setup": [
+      "Hold the bar with an overhand grip just wider than your knees.",
+      "Hinge at the hips until your torso is about 30–45° above the floor, knees slightly bent, back flat."
+    ],
+    "cues": [
+      "Pull the bar to your lower ribs/upper stomach.",
+      "Lead with your elbows and squeeze your shoulder blades together at the top.",
+      "Lower with control until your arms are straight.",
+      "Keep your torso angle the same every rep."
+    ],
+    "mistakes": [
+      "Standing up as you pull (turning it into a shrug).",
+      "Rounding the back.",
+      "Yanking with momentum."
+    ],
+    "safety": "Your lower back holds the position the whole set; stop when it starts to round.",
+    "easier": "seated-cable-row",
+    "harder": null,
+    "increment": 2.5
+  },
+  {
+    "id": "pull-up",
+    "name": "Pull-up",
+    "category": "pull",
+    "equipment": "Pull-up bar",
+    "measure": "reps",
+    "primaryMuscles": [
+      "Lats"
+    ],
+    "secondaryMuscles": [
+      "Biceps",
+      "Mid back",
+      "Core"
+    ],
+    "setup": [
+      "Hang from the bar with hands just wider than your shoulders, palms facing away.",
+      "Arms straight, legs together or crossed."
+    ],
+    "cues": [
+      "Start by pulling your shoulders down away from your ears.",
+      "Drive your elbows down toward your ribs until your chin clears the bar.",
+      "Lower slowly all the way to straight arms."
+    ],
+    "mistakes": [
+      "Half reps that never reach straight arms.",
+      "Kicking or swinging.",
+      "Shrugging shoulders up at the bottom."
+    ],
+    "safety": "Can't do one yet? Use the lat pulldown or a resistance band, or do slow 5-second lowering-only reps.",
+    "easier": "lat-pulldown",
+    "harder": null,
+    "increment": 0
+  },
+  {
+    "id": "walking-lunge",
+    "name": "Walking Lunge",
+    "category": "legs",
+    "equipment": "Bodyweight or dumbbells",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Adductors",
+      "Hamstrings",
+      "Calves"
+    ],
+    "setup": [
+      "Stand tall, dumbbells at your sides if using them."
+    ],
+    "cues": [
+      "Take a long step forward.",
+      "Lower until both knees are about 90°, back knee just above the floor.",
+      "Front knee tracks over the toes; torso stays upright.",
+      "Push through the front heel and step through into the next lunge.",
+      "Each leg counts as one rep."
+    ],
+    "mistakes": [
+      "Front knee caving inward.",
+      "Steps so short the front heel lifts.",
+      "Slamming the back knee into the floor."
+    ],
+    "safety": "Hold onto something for balance at first if you wobble.",
+    "easier": "bodyweight-squat",
+    "harder": null,
+    "increment": 2
+  },
+  {
+    "id": "leg-curl",
+    "name": "Lying or Seated Leg Curl",
+    "category": "legs",
+    "equipment": "Leg curl machine",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Hamstrings"
+    ],
+    "secondaryMuscles": [
+      "Calves"
+    ],
+    "setup": [
+      "Adjust the machine so your knees line up with its pivot.",
+      "The pad sits just above your heels."
+    ],
+    "cues": [
+      "Curl your heels toward your butt in a smooth motion.",
+      "Squeeze at the end for a moment.",
+      "Lower slowly until your legs are almost straight."
+    ],
+    "mistakes": [
+      "Lifting the hips off the pad.",
+      "Dropping the weight on the way down."
+    ],
+    "safety": null,
+    "easier": null,
+    "harder": null,
+    "increment": 2.5
+  },
+  {
+    "id": "leg-extension",
+    "name": "Leg Extension",
+    "category": "legs",
+    "equipment": "Leg extension machine",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Quads"
+    ],
+    "secondaryMuscles": [],
+    "setup": [
+      "Line your knees up with the machine's pivot.",
+      "Pad on the front of your lower shins, back against the seat."
+    ],
+    "cues": [
+      "Straighten your legs fully and squeeze the front of your thighs.",
+      "Lower under control — don't let the stack crash."
+    ],
+    "mistakes": [
+      "Swinging the weight up.",
+      "Lifting your butt off the seat."
+    ],
+    "safety": "Stop if you feel sharp pain at the kneecap; use a lighter weight or a shorter range.",
+    "easier": null,
+    "harder": null,
+    "increment": 2.5
+  },
+  {
+    "id": "standing-calf-raise",
+    "name": "Standing Calf Raise",
+    "category": "legs",
+    "equipment": "Step, machine or dumbbell",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Calves"
+    ],
+    "secondaryMuscles": [],
+    "setup": [
+      "Balls of your feet on the edge of a step, heels hanging off.",
+      "Hold a rail for balance."
+    ],
+    "cues": [
+      "Rise as high as you can onto your toes and pause for a second.",
+      "Lower slowly until you feel a stretch in your calves.",
+      "Keep your knees straight but not locked."
+    ],
+    "mistakes": [
+      "Bouncing at the bottom.",
+      "Short, fast reps that skip the stretch."
+    ],
+    "safety": null,
+    "easier": null,
+    "harder": null,
+    "increment": 2.5
+  },
+  {
+    "id": "db-curl",
+    "name": "Dumbbell Biceps Curl",
+    "category": "pull",
+    "equipment": "Pair of dumbbells",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Biceps"
+    ],
+    "secondaryMuscles": [
+      "Forearms"
+    ],
+    "setup": [
+      "Stand tall with a dumbbell in each hand, palms facing forward, arms straight."
+    ],
+    "cues": [
+      "Keep your elbows pinned at your sides.",
+      "Curl the weight up until your biceps are fully squeezed.",
+      "Lower slowly to straight arms."
+    ],
+    "mistakes": [
+      "Swinging the body to lift the weight.",
+      "Elbows drifting forward.",
+      "Cutting the range short at the bottom."
+    ],
+    "safety": null,
+    "easier": null,
+    "harder": null,
+    "increment": 1
+  },
+  {
+    "id": "triceps-pushdown",
+    "name": "Cable Triceps Pushdown",
+    "category": "push",
+    "equipment": "Cable machine, rope or bar",
+    "measure": "weightReps",
+    "primaryMuscles": [
+      "Triceps"
+    ],
+    "secondaryMuscles": [],
+    "setup": [
+      "Stand facing the cable with the handle at chest height.",
+      "Elbows tucked at your sides, slight forward lean."
+    ],
+    "cues": [
+      "Push the handle down until your arms are straight.",
+      "Squeeze the back of your arms, then let the handle rise back to chest height.",
+      "Elbows stay still the whole time."
+    ],
+    "mistakes": [
+      "Elbows flaring out or moving forward.",
+      "Leaning over the handle to push with your body weight."
+    ],
+    "safety": null,
+    "easier": null,
+    "harder": null,
+    "increment": 2.5
   }
 ]

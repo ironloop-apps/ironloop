@@ -7,6 +7,7 @@ struct IronloopApp: App {
 
     init() {
         let testing = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+        if !testing { BackupManager.applyPendingRestore() }
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
     }
 

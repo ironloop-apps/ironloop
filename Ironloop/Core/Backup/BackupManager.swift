@@ -1,0 +1,197 @@
+import CryptoKit
+import Foundation
+import SQLite3
+import UIKit
+
+/// Small Keychain helper for secrets that background work may read (no Face ID prompt).
+enum PlainKeychain {
+    private static let service = "ironloop.app"
+
+    static func get(_ account: String) -> Data? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: account, kSecReturnData as String: true]
+        var out: AnyObject?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    static func set(_ data: Data?, _ account: String) {
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                   kSecAttrAccount as String: account]
+        SecItemDelete(base as CFDictionary)
+        guard let data else { return }
+        var add = base
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
+
+/// Where the phone talks to ironloop-server (over Tailscale).
+enum ServerConfig {
+    static var url: URL? {
+        get { UserDefaults.standard.string(forKey: "server.url").flatMap(URL.init(string:)) }
+        set { UserDefaults.standard.set(newValue?.absoluteString, forKey: "server.url") }
+    }
+
+    static var token: String? {
+        get { PlainKeychain.get("server.token").flatMap { String(data: $0, encoding: .utf8) } }
+        set { PlainKeychain.set(newValue.map { Data($0.utf8) }, "server.token") }
+    }
+
+    static var isConfigured: Bool { url != nil && !(token ?? "").isEmpty }
+
+    static func request(_ path: String, method: String = "GET") -> URLRequest? {
+        guard let url, let token else { return nil }
+        var r = URLRequest(url: url.appendingPathComponent(path))
+        r.httpMethod = method
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        r.timeoutInterval = 120
+        return r
+    }
+}
+
+@MainActor
+final class BackupManager: ObservableObject {
+    static let shared = BackupManager()
+
+    @Published private(set) var lastBackup: Date? = UserDefaults.standard.object(forKey: "backup.last") as? Date
+    @Published private(set) var running = false
+    @Published var message: String?
+
+    private static let slot = "app"
+    private var appSupport: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    private var pendingDir: URL { appSupport.appendingPathComponent("PendingRestore", isDirectory: true) }
+
+    /// The backup key, created on first use. Shown to the user once as a recovery code.
+    var key: SymmetricKey {
+        if let d = PlainKeychain.get("backup.key") { return SymmetricKey(data: d) }
+        let k = SymmetricKey(size: .bits256)
+        PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key")
+        return k
+    }
+
+    var recoveryCode: String { BackupArchive.recoveryCode(for: key) }
+
+    // MARK: Back up
+
+    func backUpIfDue() {
+        guard ServerConfig.isConfigured, !running else { return }
+        if let last = lastBackup, Date().timeIntervalSince(last) < 20 * 3600 { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "backup")
+        Task {
+            await backUp()
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    func backUp() async {
+        guard var req = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else {
+            message = "Set the server address first."
+            return
+        }
+        running = true
+        defer { running = false }
+        do {
+            let sealed = try VaultCrypto.seal(BackupArchive.pack(try collect()), key: key)
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            let (_, resp) = try await URLSession.shared.upload(for: req, from: sealed)
+            guard (resp as? HTTPURLResponse)?.statusCode == 201 else { throw URLError(.badServerResponse) }
+            lastBackup = .now
+            UserDefaults.standard.set(lastBackup, forKey: "backup.last")
+            message = "Backed up \(ByteCountFormatter.string(fromByteCount: Int64(sealed.count), countStyle: .file))."
+        } catch {
+            message = "Backup failed. It retries next time you leave the app."
+        }
+    }
+
+    private func collect() throws -> [(path: String, data: Data)] {
+        var files: [(String, Data)] = []
+        if let db = try snapshotDatabase() { files.append(("db/default.store", db)) }
+        let vault = appSupport.appendingPathComponent("Vault", isDirectory: true)
+        if let e = FileManager.default.enumerator(at: vault, includingPropertiesForKeys: [.isRegularFileKey]) {
+            for case let url as URL in e where (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                let rel = "vault/" + url.path.replacingOccurrences(of: vault.path + "/", with: "")
+                files.append((rel, try Data(contentsOf: url)))
+            }
+        }
+        return files
+    }
+
+    /// Consistent copy of the SwiftData SQLite store via SQLite's online backup API.
+    private func snapshotDatabase() throws -> Data? {
+        let src = appSupport.appendingPathComponent("default.store")
+        guard FileManager.default.fileExists(atPath: src.path) else { return nil }
+        let dst = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: dst) }
+        var from: OpaquePointer?, to: OpaquePointer?
+        guard sqlite3_open_v2(src.path, &from, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+              sqlite3_open(dst.path, &to) == SQLITE_OK else { throw URLError(.cannotOpenFile) }
+        defer { sqlite3_close(from); sqlite3_close(to) }
+        guard let b = sqlite3_backup_init(to, "main", from, "main") else { throw URLError(.cannotOpenFile) }
+        sqlite3_backup_step(b, -1)
+        sqlite3_backup_finish(b)
+        return try Data(contentsOf: dst)
+    }
+
+    // MARK: Restore
+
+    /// Downloads and decrypts the latest backup, then stages it to be applied on next launch.
+    func restore(code: String) async -> Bool {
+        guard let k = BackupArchive.key(fromRecoveryCode: code) else {
+            message = "That recovery code isn't valid."
+            return false
+        }
+        guard let req = ServerConfig.request("v1/backup/\(Self.slot)") else {
+            message = "Set the server address first."
+            return false
+        }
+        running = true
+        defer { running = false }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
+                message = "No backup found on the server."
+                return false
+            }
+            guard let plain = try? VaultCrypto.open(data, key: k) else {
+                message = "That recovery code doesn't match the backup."
+                return false
+            }
+            let files = try BackupArchive.unpack(plain)
+            try? FileManager.default.removeItem(at: pendingDir)
+            for f in files {
+                let url = pendingDir.appendingPathComponent(f.path)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try f.data.write(to: url, options: .completeFileProtection)
+            }
+            PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key")
+            message = "Restored. Close and reopen Ironloop to finish."
+            return true
+        } catch {
+            message = "Restore failed: couldn't reach the server."
+            return false
+        }
+    }
+
+    /// Called at launch before the database opens: moves a staged restore into place.
+    nonisolated static func applyPendingRestore() {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let pending = support.appendingPathComponent("PendingRestore", isDirectory: true)
+        guard fm.fileExists(atPath: pending.path) else { return }
+        let db = pending.appendingPathComponent("db/default.store")
+        if fm.fileExists(atPath: db.path) {
+            for suffix in ["", "-wal", "-shm"] {
+                try? fm.removeItem(at: support.appendingPathComponent("default.store" + suffix))
+            }
+            try? fm.moveItem(at: db, to: support.appendingPathComponent("default.store"))
+        }
+        let vault = pending.appendingPathComponent("vault")
+        if fm.fileExists(atPath: vault.path) {
+            let dest = support.appendingPathComponent("Vault")
+            try? fm.removeItem(at: dest)
+            try? fm.moveItem(at: vault, to: dest)
+        }
+        try? fm.removeItem(at: pending)
+    }
+}

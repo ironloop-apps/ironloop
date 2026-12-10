@@ -55,6 +55,13 @@ struct HomeView: View {
             .moduleBackground()
             .navigationTitle(greeting)
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("home.settings")
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 NavigationLink {
                     CaptureView()
@@ -72,6 +79,7 @@ struct HomeView: View {
                 .padding(.bottom, 16)
             }
             .onChange(of: phase) { _, new in
+                if new == .background { BackupManager.shared.backUpIfDue() }
                 if new == .active, let m = DeepLink.pending {
                     DeepLink.pending = nil
                     path = [m]

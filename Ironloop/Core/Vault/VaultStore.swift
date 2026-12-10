@@ -41,11 +41,12 @@ enum VaultTier: String { case normal, hidden }
 enum VaultKeychain {
     private static let service = "ironloop.vault"
 
-    static func loadOrCreateNormalKey(reason: String) throws -> SymmetricKey {
-        if let k = try read(account: "normal", reason: reason) { return k }
-        let key = VaultCrypto.newKey()
+    static func readNormal(reason: String) throws -> SymmetricKey? {
+        try read(account: "normal", reason: reason)
+    }
+
+    static func writeNormal(_ key: SymmetricKey) throws {
         try write(key, account: "normal")
-        return key
     }
 
     private static func read(account: String, reason: String) throws -> SymmetricKey? {
@@ -121,7 +122,7 @@ final class VaultStore: ObservableObject {
             return
         }
         do {
-            let key = try VaultKeychain.loadOrCreateNormalKey(reason: "Open your vault")
+            let key = try normalKeyForUnlock()
             normalKey = key
             normal = try loadIndex(.normal, key: key)
             isUnlocked = true
@@ -129,6 +130,30 @@ final class VaultStore: ObservableObject {
         } catch {
             self.error = "Couldn't unlock. Your iPhone needs a passcode set for the vault to work."
         }
+    }
+
+    /// The vault's normal key: from the Keychain, or (after a restore on a new phone) from the copy
+    /// wrapped with the backup key, or a new one. A wrapped copy is always kept so backups can restore it.
+    private func normalKeyForUnlock() throws -> SymmetricKey {
+        let wrappedURL = dir(.normal).appendingPathComponent("key.wrapped")
+        let backupKey = BackupManager.shared.key
+        if let key = try VaultKeychain.readNormal(reason: "Open your vault") {
+            if !FileManager.default.fileExists(atPath: wrappedURL.path) {
+                try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
+                    .write(to: wrappedURL, options: [.atomic, .completeFileProtection])
+            }
+            return key
+        }
+        if let sealed = try? Data(contentsOf: wrappedURL), let raw = try? VaultCrypto.open(sealed, key: backupKey) {
+            let key = SymmetricKey(data: raw)
+            try VaultKeychain.writeNormal(key)
+            return key
+        }
+        let key = VaultCrypto.newKey()
+        try VaultKeychain.writeNormal(key)
+        try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
+            .write(to: wrappedURL, options: [.atomic, .completeFileProtection])
+        return key
     }
 
     /// Sets up the hidden section the first time, or unlocks it.

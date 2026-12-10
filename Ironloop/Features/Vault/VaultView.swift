@@ -160,7 +160,7 @@ struct VaultView: View {
     private func subtitle(_ e: VaultEntry) -> String {
         switch e.kind {
         case .card: return "•••• " + String((e.fields["number"] ?? "").filter(\.isNumber).suffix(4))
-        case .document: return e.fields["expiry"].map { "Expires \($0)" } ?? e.kind.title
+        case .document: return e.fields["expiry"].map { "Expires \(VaultDates.pretty($0))" } ?? e.kind.title
         case .note: return "Secure note"
         }
     }
@@ -257,7 +257,8 @@ struct VaultDetailView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(label).font(.caption).foregroundStyle(.secondary)
-                                Text(masked(key, value)).font(.body.monospacedDigit())
+                                Text(entry.kind == .document && key == "expiry" ? VaultDates.pretty(value) : masked(key, value))
+                                    .font(.body.monospacedDigit())
                             }
                             Spacer()
                             Button {
@@ -353,6 +354,23 @@ private struct CardFace: View {
     }
 }
 
+/// Document expiry dates are stored as yyyy-MM-dd and shown as "May 2031".
+enum VaultDates {
+    private static let isoFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func iso(_ d: Date) -> String { isoFormat.string(from: d) }
+    static func date(_ s: String) -> Date? { isoFormat.date(from: s) }
+    static func pretty(_ s: String) -> String {
+        date(s).map { $0.formatted(.dateTime.day().month(.abbreviated).year()) } ?? s
+    }
+}
+
 /// Copies to this device only and expires after 30 seconds.
 enum SecureClipboard {
     static func copy(_ s: String) {
@@ -400,7 +418,14 @@ struct VaultEditView: View {
                 case .document:
                     Section("Details") {
                         field("number", "Document number")
-                        field("expiry", "Expiry date (optional)")
+                        Toggle("Has an expiry date", isOn: Binding(
+                            get: { fields["expiry"] != nil },
+                            set: { fields["expiry"] = $0 ? VaultDates.iso(Calendar.current.date(byAdding: .year, value: 5, to: .now)!) : nil }))
+                        if let iso = fields["expiry"] {
+                            DatePicker("Expires", selection: Binding(
+                                get: { VaultDates.date(iso) ?? .now },
+                                set: { fields["expiry"] = VaultDates.iso($0) }), displayedComponents: .date)
+                        }
                     }
                 case .note:
                     Section {

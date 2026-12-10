@@ -53,7 +53,7 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .gym: .orange
         case .meds: .teal
         case .dues: .indigo
-        case .vault: .gray
+        case .vault: Color(red: 0.2, green: 0.38, blue: 0.68)
         case .habits: .green
         case .countdowns: .purple
         case .goals: .yellow

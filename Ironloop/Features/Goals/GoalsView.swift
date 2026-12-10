@@ -183,13 +183,23 @@ private struct GoalCard: View {
         case .lift: s = "\(v) of \(t) kg"
         case .workouts: s = "\(v) of \(t) workouts"
         case .streak: s = "\(v) of \(t) days"
-        case .manual: s = "\(v) of \(t)" + (goal.unit.isEmpty ? "" : " \(goal.unit)")
+        case .manual:
+            if ["₹", "$", "€", "£"].contains(goal.unit) {
+                s = "\(goal.unit)\(Self.grouped(value)) of \(goal.unit)\(Self.grouped(goal.target))"
+            } else {
+                s = "\(Self.grouped(value)) of \(Self.grouped(goal.target))" + (goal.unit.isEmpty ? "" : " \(goal.unit)")
+            }
         }
         if let deadline = goal.deadline, fraction < 1 {
             let days = CountdownLogic.days(to: deadline)
             s += days >= 0 ? " · \(days) days left" : " · past deadline"
         }
         return s
+    }
+
+    /// Indian digit grouping (1,00,000) for whole numbers, one decimal otherwise.
+    static func grouped(_ v: Double) -> String {
+        v.formatted(.number.precision(.fractionLength(v.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 1)).locale(Locale(identifier: "en_IN")))
     }
 
     static func fmt(_ v: Double) -> String {

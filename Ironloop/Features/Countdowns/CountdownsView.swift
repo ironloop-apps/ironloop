@@ -139,7 +139,10 @@ struct CountdownsView: View {
             Text(c.since ? "\(abs(days))" : (days == 0 ? "Today" : "\(abs(days))"))
                 .font(.system(size: 34, weight: .bold, design: .rounded))
             Text(c.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-            Text(CountdownLogic.label(days: days, since: c.since)).font(.caption).foregroundStyle(.secondary)
+            Text(c.since ? "days since \(c.date.formatted(.dateTime.day().month(.abbreviated)))"
+                         : (days < 0 ? CountdownLogic.label(days: days, since: false) : c.date.formatted(.dateTime.day().month(.abbreviated).year())))
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

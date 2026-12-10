@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every module the app can show on Home. Only `isLive` modules appear.
 enum Module: String, CaseIterable, Identifiable, Hashable {
-    case gym, meds, dues, vault, habits, countdowns, goals, emergency, air
+    case gym, habits, meds, medCabinet, emergency, dues, homeCabinet, vault, countdowns, goals, air
 
     var id: String { rawValue }
 
@@ -17,6 +17,18 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .goals: "Goals"
         case .emergency: "Emergency"
         case .air: "Air"
+        case .medCabinet: "Medicine cabinet"
+        case .homeCabinet: "Home cabinet"
+        }
+    }
+
+    var section: HomeSection {
+        switch self {
+        case .meds, .medCabinet, .emergency: .medical
+        case .gym, .habits: .fitness
+        case .dues: .money
+        case .homeCabinet: .home
+        case .vault, .countdowns, .goals, .air: .personal
         }
     }
 
@@ -31,6 +43,8 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .goals: "flag.checkered"
         case .emergency: "cross.case.fill"
         case .air: "aqi.medium"
+        case .medCabinet: "cross.vial.fill"
+        case .homeCabinet: "shippingbox.fill"
         }
     }
 
@@ -45,13 +59,23 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .goals: .yellow
         case .emergency: .red
         case .air: .cyan
+        case .medCabinet: .mint
+        case .homeCabinet: .brown
         }
     }
 
     /// Modules that are built. Others stay hidden so Home never shows placeholders.
-    var isLive: Bool { self == .gym }
+    var isLive: Bool { [.gym, .meds, .medCabinet, .homeCabinet].contains(self) }
 
     static var live: [Module] { allCases.filter(\.isLive) }
+}
+
+/// Groups of modules on Home.
+enum HomeSection: String, CaseIterable, Identifiable {
+    case medical, fitness, money, home, personal
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
 }
 
 /// Rounded card surface used across modules.

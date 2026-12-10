@@ -48,6 +48,37 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    func testMedsTour() {
+        tap("home.meds")
+        XCTAssertTrue(app.otherElements["meds.summary"].waitForExistence(timeout: 5) || app.staticTexts["TODAY"].exists, "meds summary missing")
+        snap("20-meds")
+        app.swipeUp()
+        snap("21-meds-scrolled")
+        app.swipeDown()
+        tap("meds.add")
+        snap("22-med-new")
+        let name = app.textFields["med.name"]
+        if name.waitForExistence(timeout: 3) {
+            name.tap()
+            name.typeText("Iron")
+            tap("med.save")
+        }
+        snap("23-meds-after-add")
+    }
+
+    func testCabinetsTour() {
+        app.swipeUp()
+        snap("30-home-scrolled")
+        tap("home.medCabinet")
+        snap("31-medicine-cabinet")
+        back()
+        app.swipeUp()
+        tap("home.homeCabinet")
+        snap("32-home-cabinet")
+        tap("cabinet.add")
+        snap("33-cabinet-new")
+    }
+
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let el = app.descendants(matching: .any).matching(identifier: id).firstMatch
         XCTAssertTrue(el.waitForExistence(timeout: 5), "missing \(id)", file: file, line: line)

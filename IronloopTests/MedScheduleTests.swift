@@ -1,0 +1,60 @@
+import XCTest
+@testable import Ironloop
+
+final class MedScheduleTests: XCTestCase {
+    private var cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        return c
+    }()
+
+    private func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+        cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+
+    func testDailyDosesAtGivenTimes() {
+        let s = MedSchedule(times: [21 * 60, 9 * 60], weekdays: [], start: day(2026, 1, 1), end: nil)
+        let doses = s.doses(on: day(2026, 3, 4), calendar: cal)
+        XCTAssertEqual(doses, [day(2026, 3, 4, 9), day(2026, 3, 4, 21)])
+    }
+
+    func testNothingBeforeStartOrAfterEnd() {
+        let s = MedSchedule(times: [480], weekdays: [], start: day(2026, 3, 10), end: day(2026, 3, 12))
+        XCTAssertTrue(s.doses(on: day(2026, 3, 9), calendar: cal).isEmpty)
+        XCTAssertFalse(s.doses(on: day(2026, 3, 12), calendar: cal).isEmpty)
+        XCTAssertTrue(s.doses(on: day(2026, 3, 13), calendar: cal).isEmpty)
+    }
+
+    func testWeekdaysOnly() {
+        // 2026-03-02 is a Monday (weekday 2).
+        let s = MedSchedule(times: [480], weekdays: [2], start: day(2026, 1, 1), end: nil)
+        XCTAssertTrue(s.isScheduled(on: day(2026, 3, 2), calendar: cal))
+        XCTAssertFalse(s.isScheduled(on: day(2026, 3, 3), calendar: cal))
+        XCTAssertEqual(s.dosesPerDay, 1.0 / 7, accuracy: 0.0001)
+    }
+
+    func testDoseStates() {
+        let t = day(2026, 3, 4, 9)
+        XCTAssertEqual(MedLogic.state(scheduled: t, takenAt: nil, skipped: false, now: t.addingTimeInterval(-3600)), .upcoming)
+        XCTAssertEqual(MedLogic.state(scheduled: t, takenAt: nil, skipped: false, now: t.addingTimeInterval(600)), .due)
+        XCTAssertEqual(MedLogic.state(scheduled: t, takenAt: nil, skipped: false, now: t.addingTimeInterval(3 * 3600)), .missed)
+        XCTAssertEqual(MedLogic.state(scheduled: t, takenAt: nil, skipped: true, now: t), .skipped)
+        XCTAssertEqual(MedLogic.state(scheduled: t, takenAt: t, skipped: false, now: t), .taken(t))
+    }
+
+    func testDaysLeft() {
+        XCTAssertEqual(MedLogic.daysLeft(stock: 20, unitsPerDose: 1, dosesPerDay: 2), 10)
+        XCTAssertEqual(MedLogic.daysLeft(stock: 5, unitsPerDose: 2, dosesPerDay: 1), 2)
+        XCTAssertNil(MedLogic.daysLeft(stock: nil, unitsPerDose: 1, dosesPerDay: 1))
+        XCTAssertNil(MedLogic.daysLeft(stock: 10, unitsPerDose: 1, dosesPerDay: 0))
+    }
+
+    func testAdherenceCountsOnlyPastDoses() {
+        let now = day(2026, 3, 4, 23)
+        let doses: [(scheduled: Date, taken: Bool)] = [
+            (day(2026, 3, 4, 9), true), (day(2026, 3, 4, 13), false), (day(2026, 3, 4, 22), false),
+        ]
+        XCTAssertEqual(MedLogic.adherence(doses, now: now)!, 0.5, accuracy: 0.001)
+        XCTAssertNil(MedLogic.adherence([], now: now))
+    }
+}

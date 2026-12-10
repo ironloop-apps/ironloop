@@ -17,8 +17,9 @@ struct IronloopApp: App {
     }
 }
 
+@MainActor
 enum AppStore {
-    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self]
+    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self]
 
     static func makeContainer(uiTesting: Bool) -> ModelContainer {
         let schema = Schema(models)

@@ -1,0 +1,346 @@
+import SwiftData
+import SwiftUI
+
+/// A scheduled dose for display: the medicine, when, and what happened.
+struct DoseItem: Identifiable {
+    let med: Medication
+    let time: Date
+    let log: DoseLog?
+    var id: String { "\(med.id)-\(time.timeIntervalSince1970)" }
+
+    func state(now: Date) -> DoseState {
+        MedLogic.state(scheduled: time, takenAt: log?.takenAt, skipped: log?.skipped ?? false, now: now)
+    }
+}
+
+struct MedsView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Medication.name) private var meds: [Medication]
+    @Query private var logs: [DoseLog]
+    @State private var editing: Medication?
+    @State private var adding = false
+    @State private var restocking: Medication?
+
+    private let tint = Module.meds.tint
+    private var active: [Medication] { meds.filter(\.isActive) }
+
+    private var today: [DoseItem] {
+        let start = Calendar.current.startOfDay(for: .now)
+        let todays = logs.filter { Calendar.current.isDate($0.scheduledFor, inSameDayAs: start) }
+        return active.flatMap { med in
+            med.schedule.doses(on: start).map { t in
+                DoseItem(med: med, time: t, log: todays.first { $0.medicationID == med.id && $0.scheduledFor == t })
+            }
+        }
+        .sorted { $0.time < $1.time }
+    }
+
+    private var lowStock: [(Medication, Int)] {
+        active.compactMap { med in
+            guard let left = MedLogic.daysLeft(stock: med.stock, unitsPerDose: med.unitsPerDose, dosesPerDay: med.schedule.dosesPerDay),
+                  left <= med.refillWarnDays else { return nil }
+            return (med, left)
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                if active.isEmpty {
+                    emptyState
+                } else {
+                    TimelineView(.periodic(from: .now, by: 60)) { ctx in
+                        VStack(spacing: 18) {
+                            summary(now: ctx.date)
+                            if !lowStock.isEmpty { refillCard }
+                            doseList(now: ctx.date)
+                        }
+                    }
+                    medicineList
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .moduleBackground()
+        .navigationTitle("Meds")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { adding = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add medicine")
+                    .accessibilityIdentifier("meds.add")
+            }
+        }
+        .sheet(isPresented: $adding) {
+            MedEditView(med: nil)
+        }
+        .sheet(item: $editing) { med in
+            MedEditView(med: med)
+        }
+        .sheet(item: $restocking) { med in
+            RestockView(med: med)
+                .presentationDetents([.height(260)])
+        }
+    }
+
+    // MARK: Sections
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            IconBadge(symbol: "pills.fill", tint: tint, size: 72)
+            Text("No medicines yet").font(.title2.bold())
+            Text("Add what you take and when. You'll get a reminder at each time and can tick doses off here.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button { adding = true } label: {
+                Text("Add a medicine").font(.headline).padding(.horizontal, 24).padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+        }
+        .padding(.top, 60)
+    }
+
+    private func summary(now: Date) -> some View {
+        let items = today
+        let taken = items.filter { if case .taken = $0.state(now: now) { return true }; return false }.count
+        let next = items.first { [.due, .upcoming].contains($0.state(now: now)) }
+        return HStack(spacing: 18) {
+            ZStack {
+                Circle().stroke(.white.opacity(0.25), lineWidth: 9)
+                Circle()
+                    .trim(from: 0, to: items.isEmpty ? 0 : CGFloat(taken) / CGFloat(items.count))
+                    .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(taken)/\(items.count)").font(.headline.monospacedDigit())
+            }
+            .frame(width: 74, height: 74)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("TODAY").font(.caption.weight(.bold)).opacity(0.8)
+                if items.isEmpty {
+                    Text("Nothing due").font(.title2.bold())
+                } else if taken == items.count {
+                    Text("All done").font(.title2.bold())
+                } else if let next {
+                    Text("Next at \(next.time.formatted(date: .omitted, time: .shortened))").font(.title2.bold())
+                    Text(next.med.name).font(.subheadline).opacity(0.85)
+                } else {
+                    Text("\(items.count - taken) not taken").font(.title2.bold())
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(22)
+        .background(
+            LinearGradient(colors: [tint, .blue.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .accessibilityIdentifier("meds.summary")
+    }
+
+    private var refillCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Running low", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .foregroundStyle(.orange)
+                ForEach(lowStock, id: \.0.id) { med, left in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(med.name).font(.body.weight(.medium))
+                            Text(left <= 0 ? "Out of stock" : "About \(left) day\(left == 1 ? "" : "s") left")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Refilled") { restocking = med }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                    }
+                }
+            }
+        }
+    }
+
+    private func doseList(now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Schedule").font(.title3.bold()).padding(.leading, 4)
+            if today.isEmpty {
+                Card { Text("No doses scheduled today.").foregroundStyle(.secondary) }
+            }
+            ForEach(today) { item in
+                DoseRow(item: item, state: item.state(now: now), tint: tint) { action in
+                    apply(action, to: item)
+                }
+            }
+        }
+    }
+
+    private var medicineList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Your medicines").font(.title3.bold()).padding(.leading, 4)
+            Card(padding: 6) {
+                VStack(spacing: 0) {
+                    ForEach(Array(meds.enumerated()), id: \.element.id) { i, med in
+                        Button { editing = med } label: {
+                            HStack(spacing: 14) {
+                                IconBadge(symbol: med.form.symbol, tint: med.isActive ? tint : .gray, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(med.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                                    Text(scheduleLine(med)).font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("meds.item.\(i)")
+                        if i < meds.count - 1 { Divider().padding(.leading, 62) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func scheduleLine(_ med: Medication) -> String {
+        guard med.isActive else { return "Paused" }
+        let times = med.times.map(MedLogic.timeLabel(minutes:)).joined(separator: ", ")
+        let days = med.weekdays.isEmpty ? "Daily" : med.weekdays.sorted().map { Calendar.current.shortWeekdaySymbols[$0 - 1] }.joined(separator: " ")
+        return [med.dose, "\(days) · \(times)"].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    // MARK: Actions
+
+    enum DoseAction { case take, skip, undo }
+
+    private func apply(_ action: DoseAction, to item: DoseItem) {
+        let log = item.log ?? {
+            let l = DoseLog(medicationID: item.med.id, scheduledFor: item.time)
+            context.insert(l)
+            return l
+        }()
+        let wasTaken = log.takenAt != nil
+        switch action {
+        case .take:
+            log.takenAt = .now
+            log.skipped = false
+            if !wasTaken, let s = item.med.stock { item.med.stock = max(0, s - item.med.unitsPerDose) }
+        case .skip:
+            if wasTaken, let s = item.med.stock { item.med.stock = s + item.med.unitsPerDose }
+            log.takenAt = nil
+            log.skipped = true
+        case .undo:
+            if wasTaken, let s = item.med.stock { item.med.stock = s + item.med.unitsPerDose }
+            context.delete(log)
+        }
+        try? context.save()
+    }
+}
+
+private struct DoseRow: View {
+    let item: DoseItem
+    let state: DoseState
+    let tint: Color
+    let onAction: (MedsView.DoseAction) -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(spacing: 2) {
+                Text(item.time.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))
+                    .font(.headline.monospacedDigit())
+                Text(item.time.formatted(.dateTime.hour(.defaultDigits(amPM: .abbreviated))).filter(\.isLetter))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 48)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.med.name).font(.body.weight(.semibold))
+                Text(detail).font(.footnote).foregroundStyle(statusColor)
+            }
+            Spacer(minLength: 0)
+            Button {
+                onAction(isTaken ? .undo : .take)
+            } label: {
+                Image(systemName: isTaken ? "checkmark" : "circle")
+                    .font(.headline)
+                    .frame(width: 42, height: 42)
+                    .background(isTaken ? tint : Color(.tertiarySystemFill), in: Circle())
+                    .foregroundStyle(isTaken ? .white : .secondary)
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.success, trigger: isTaken)
+            .accessibilityLabel(isTaken ? "Taken, tap to undo" : "Mark as taken")
+            .accessibilityIdentifier("dose.\(item.med.name)")
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(statusColor).frame(width: 4).padding(.vertical, 14)
+        }
+        .contextMenu {
+            if isTaken {
+                Button("Undo", systemImage: "arrow.uturn.backward") { onAction(.undo) }
+            } else {
+                Button("Taken", systemImage: "checkmark") { onAction(.take) }
+                Button("Skip this dose", systemImage: "forward") { onAction(.skip) }
+            }
+        }
+    }
+
+    private var isTaken: Bool { if case .taken = state { return true }; return false }
+
+    private var detail: String {
+        let base = [item.med.dose, item.med.instructions].filter { !$0.isEmpty }.joined(separator: " · ")
+        switch state {
+        case .taken(let at): return "Taken at \(at.formatted(date: .omitted, time: .shortened))"
+        case .skipped: return "Skipped"
+        case .missed: return "Missed" + (base.isEmpty ? "" : " · \(base)")
+        case .due: return "Due now" + (base.isEmpty ? "" : " · \(base)")
+        case .upcoming: return base.isEmpty ? "Upcoming" : base
+        }
+    }
+
+    private var statusColor: Color {
+        switch state {
+        case .taken: tint
+        case .skipped: .secondary
+        case .missed: .red
+        case .due: .orange
+        case .upcoming: .secondary
+        }
+    }
+}
+
+private struct RestockView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @Bindable var med: Medication
+    @State private var added = 30
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Stepper("Add \(added) \(med.form == .tablet || med.form == .capsule ? med.form.title.lowercased() + "s" : "units")", value: $added, in: 1...500, step: 5)
+                LabeledContent("New total", value: "\((med.stock ?? 0) + added)")
+            }
+            .navigationTitle("Refill \(med.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        med.stock = (med.stock ?? 0) + added
+                        try? context.save()
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}

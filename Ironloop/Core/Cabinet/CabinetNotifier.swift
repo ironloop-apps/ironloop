@@ -1,0 +1,44 @@
+import Foundation
+import SwiftData
+import UserNotifications
+
+/// Expiry reminders: 30 days before and on the day, at 10:00.
+enum CabinetNotifier {
+    private static let prefix = "cab-"
+
+    static func reschedule(context: ModelContext) {
+        guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
+        let items = (try? context.fetch(FetchDescriptor<CabinetItem>())) ?? []
+        let now = Date()
+        var requests: [UNNotificationRequest] = []
+        for item in items {
+            guard let expiry = item.expiry else { continue }
+            for (offset, label) in [(-30, "expires in a month"), (0, "expires today")] {
+                guard let day = Calendar.current.date(byAdding: .day, value: offset, to: expiry) else { continue }
+                var c = Calendar.current.dateComponents([.year, .month, .day], from: day)
+                c.hour = 10
+                guard let fire = Calendar.current.date(from: c), fire > now else { continue }
+                let content = UNMutableNotificationContent()
+                content.title = item.name
+                content.body = "\(label.prefix(1).uppercased())\(label.dropFirst()) · \(item.kind.module.title)"
+                content.sound = .default
+                content.threadIdentifier = "cabinet"
+                requests.append(UNNotificationRequest(
+                    identifier: "\(prefix)\(item.id.uuidString)\(offset)",
+                    content: content,
+                    trigger: UNCalendarNotificationTrigger(dateMatching: c, repeats: false)))
+            }
+        }
+        requests.sort { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture
+            < ($1.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            center.getPendingNotificationRequests { pending in
+                center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
+                // Meds use up to 50 of iOS's 64 slots; expiry gets the soonest 12.
+                for r in requests.prefix(12) { center.add(r) }
+            }
+        }
+    }
+}

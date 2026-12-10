@@ -1,0 +1,196 @@
+import SwiftData
+import SwiftUI
+
+/// Add or edit a medicine.
+struct MedEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    let med: Medication?
+
+    @State private var name = ""
+    @State private var dose = ""
+    @State private var form: MedForm = .tablet
+    @State private var instructions = ""
+    @State private var times: [Date] = [MedEditView.date(minutes: 9 * 60)]
+    @State private var everyDay = true
+    @State private var weekdays: Set<Int> = []
+    @State private var hasEnd = false
+    @State private var endDate = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
+    @State private var trackStock = false
+    @State private var stock = 30
+    @State private var unitsPerDose = 1
+    @State private var isActive = true
+    @State private var confirmDelete = false
+
+    private var tint: Color { Module.meds.tint }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name, e.g. Vitamin D3", text: $name)
+                        .font(.title3.weight(.semibold))
+                        .accessibilityIdentifier("med.name")
+                    TextField("Dose, e.g. 1000 IU or 1 tablet", text: $dose)
+                    Picker("Form", selection: $form) {
+                        ForEach(MedForm.allCases) { f in
+                            Label(f.title, systemImage: f.symbol).tag(f)
+                        }
+                    }
+                }
+
+                Section("When") {
+                    ForEach(times.indices, id: \.self) { i in
+                        HStack {
+                            DatePicker("Dose \(i + 1)", selection: $times[i], displayedComponents: .hourAndMinute)
+                            if times.count > 1 {
+                                Button(role: .destructive) { times.remove(at: i) } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.red)
+                            }
+                        }
+                    }
+                    Button("Add another time", systemImage: "plus.circle.fill") {
+                        times.append(MedEditView.date(minutes: 21 * 60))
+                    }
+                    Toggle("Every day", isOn: $everyDay)
+                    if !everyDay {
+                        WeekdayPicker(selection: $weekdays, tint: tint)
+                    }
+                    Toggle("Ends on a date", isOn: $hasEnd)
+                    if hasEnd {
+                        DatePicker("Last day", selection: $endDate, displayedComponents: .date)
+                    }
+                }
+
+                Section("Notes") {
+                    TextField("e.g. after food, with water", text: $instructions, axis: .vertical)
+                }
+
+                Section {
+                    Toggle("Track how many I have", isOn: $trackStock)
+                    if trackStock {
+                        Stepper("In stock: \(stock)", value: $stock, in: 0...999)
+                        Stepper("Per dose: \(unitsPerDose)", value: $unitsPerDose, in: 1...10)
+                    }
+                } footer: {
+                    if trackStock {
+                        Text("You'll be warned a few days before you run out.")
+                    }
+                }
+
+                if med != nil {
+                    Section {
+                        Toggle("Active", isOn: $isActive)
+                        Button("Delete medicine", role: .destructive) { confirmDelete = true }
+                    } footer: {
+                        Text("Pause instead of deleting to keep its history.")
+                    }
+                }
+            }
+            .tint(tint)
+            .navigationTitle(med == nil ? "New medicine" : "Edit medicine")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (!everyDay && weekdays.isEmpty))
+                        .accessibilityIdentifier("med.save")
+                }
+            }
+            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { delete() }
+            } message: {
+                Text("Its dose history is deleted too.")
+            }
+            .onAppear(perform: load)
+        }
+    }
+
+    private func load() {
+        guard let med else { return }
+        name = med.name
+        dose = med.dose
+        form = med.form
+        instructions = med.instructions
+        times = med.times.map(MedEditView.date(minutes:))
+        everyDay = med.weekdays.isEmpty
+        weekdays = Set(med.weekdays)
+        hasEnd = med.endDate != nil
+        endDate = med.endDate ?? endDate
+        trackStock = med.stock != nil
+        stock = med.stock ?? 30
+        unitsPerDose = med.unitsPerDose
+        isActive = med.isActive
+    }
+
+    private func save() {
+        let target = med ?? {
+            let m = Medication(name: name)
+            context.insert(m)
+            return m
+        }()
+        target.name = name.trimmingCharacters(in: .whitespaces)
+        target.dose = dose.trimmingCharacters(in: .whitespaces)
+        target.form = form
+        target.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        target.times = Array(Set(times.map(MedEditView.minutes(of:)))).sorted()
+        target.weekdays = everyDay ? [] : weekdays.sorted()
+        target.endDate = hasEnd ? endDate : nil
+        target.stock = trackStock ? stock : nil
+        target.unitsPerDose = unitsPerDose
+        target.isActive = isActive
+        try? context.save()
+        MedNotifier.reschedule(context: context)
+        dismiss()
+    }
+
+    private func delete() {
+        guard let med else { return }
+        let id = med.id
+        try? context.delete(model: DoseLog.self, where: #Predicate { $0.medicationID == id })
+        context.delete(med)
+        try? context.save()
+        MedNotifier.reschedule(context: context)
+        dismiss()
+    }
+
+    static func date(minutes: Int) -> Date {
+        Calendar.current.date(byAdding: .minute, value: minutes, to: Calendar.current.startOfDay(for: .now)) ?? .now
+    }
+
+    static func minutes(of date: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+}
+
+/// Seven round day toggles.
+struct WeekdayPicker: View {
+    @Binding var selection: Set<Int>
+    let tint: Color
+
+    var body: some View {
+        let symbols = Calendar.current.veryShortWeekdaySymbols
+        HStack(spacing: 6) {
+            ForEach(1...7, id: \.self) { d in
+                let on = selection.contains(d)
+                Button {
+                    if on { selection.remove(d) } else { selection.insert(d) }
+                } label: {
+                    Text(symbols[d - 1])
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(on ? tint : Color(.tertiarySystemFill), in: Circle())
+                        .foregroundStyle(on ? .white : .primary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}

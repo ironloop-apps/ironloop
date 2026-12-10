@@ -4,6 +4,9 @@ import SwiftUI
 /// Launcher: one tile per live module, each opening its own space.
 struct HomeView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @Query private var meds: [Medication]
+    @Query private var doseLogs: [DoseLog]
+    @Query private var cabinet: [CabinetItem]
 
     private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
 
@@ -20,13 +23,23 @@ struct HomeView: View {
                     }
                     .padding(.top, 8)
 
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(Module.live) { module in
-                            NavigationLink(value: module) {
-                                ModuleTile(module: module, status: status(for: module))
+                    ForEach(HomeSection.allCases) { section in
+                        let modules = Module.live.filter { $0.section == section }
+                        if !modules.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(section.title)
+                                    .font(.title3.bold())
+                                    .padding(.leading, 4)
+                                LazyVGrid(columns: columns, spacing: 14) {
+                                    ForEach(modules) { module in
+                                        NavigationLink(value: module) {
+                                            ModuleTile(module: module, status: status(for: module))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityIdentifier("home.\(module.rawValue)")
+                                    }
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("home.\(module.rawValue)")
                         }
                     }
                 }
@@ -37,6 +50,9 @@ struct HomeView: View {
             .navigationDestination(for: Module.self) { module in
                 switch module {
                 case .gym: GymView()
+                case .meds: MedsView()
+                case .medCabinet: CabinetView(kind: .medical)
+                case .homeCabinet: CabinetView(kind: .home)
                 default: EmptyView()
                 }
             }
@@ -57,6 +73,22 @@ struct HomeView: View {
             let history = GymHistory(sessions)
             if sessions.contains(where: { !$0.isFinished }) { return "Workout in progress" }
             return "Next: \(BeginnerProgram.nextDay(afterLast: history.lastDayID).title)"
+        case .meds:
+            let day = Calendar.current.startOfDay(for: .now)
+            let active = meds.filter(\.isActive)
+            if active.isEmpty { return "Add your medicines" }
+            let doses = active.flatMap { m in m.schedule.doses(on: day).map { (m.id, $0) } }
+            let taken = doses.filter { id, t in doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
+            return doses.isEmpty ? "Nothing due today" : "\(taken) of \(doses.count) taken today"
+        case .medCabinet, .homeCabinet:
+            let kind: CabinetKind = module == .medCabinet ? .medical : .home
+            let items = cabinet.filter { $0.kindRaw == kind.rawValue }
+            if items.isEmpty { return "Nothing added yet" }
+            let expired = items.filter { ExpiryStatus.of($0.expiry) == .expired }.count
+            let low = items.filter { CabinetLogic.isLow(quantity: $0.quantity, lowAt: $0.lowAt) }.count
+            if expired > 0 { return "\(expired) expired" }
+            if low > 0 { return "\(low) running low" }
+            return "\(items.count) item\(items.count == 1 ? "" : "s")"
         default:
             return ""
         }

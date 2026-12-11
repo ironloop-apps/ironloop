@@ -90,6 +90,11 @@ struct AirView: View {
         .accessibilityIdentifier("air.hero")
     }
 
+    /// Dark text on the light yellow/lime bands, white elsewhere.
+    static func chipText(_ c: IndianAQI.Category) -> Color {
+        c == .good || c.rawValue >= IndianAQI.Category.poor.rawValue ? .white : Color.black.opacity(0.85)
+    }
+
     private func sourceNote(_ r: AirReport) -> String {
         if let st = r.station {
             let time = st.updated.formatted(.dateTime.hour().minute())
@@ -106,7 +111,7 @@ struct AirView: View {
                     HStack(spacing: 12) {
                         Text("\(st.aqi)")
                             .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Self.chipText(IndianAQI.Category.of(st.aqi)))
                             .frame(width: 48, height: 30)
                             .background(Self.color(IndianAQI.Category.of(st.aqi)), in: Capsule())
                         VStack(alignment: .leading, spacing: 1) {

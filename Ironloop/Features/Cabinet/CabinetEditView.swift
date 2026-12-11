@@ -45,7 +45,9 @@ struct CabinetEditView: View {
                         TextField("What it's for, e.g. fever, headache", text: $usedFor)
                     }
                     HStack {
-                        TextField("Category", text: $category)
+                        Text("Category").foregroundStyle(.secondary)
+                        TextField("e.g. Skin", text: $category)
+                            .multilineTextAlignment(.trailing)
                             .accessibilityIdentifier("cabinet.category")
                         Menu {
                             ForEach(categoryOptions, id: \.self) { c in

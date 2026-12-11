@@ -105,7 +105,8 @@ struct LibraryView: View {
                 Text(subtitle(ex)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if ex.hasGuide {
+            // In the Guided tab every row has a guide, so only mark them elsewhere.
+            if ex.hasGuide && (scope != .guided || !search.isEmpty) {
                 Image(systemName: "checkmark.seal.fill")
                     .foregroundStyle(Module.gym.tint)
                     .accessibilityLabel("Full form guide")

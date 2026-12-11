@@ -2,6 +2,7 @@ import PhotosUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import VisionKit
 
 struct VaultView: View {
     @StateObject private var store = VaultStore()
@@ -396,6 +397,7 @@ struct VaultEditView: View {
     @State private var fields: [String: String] = [:]
     @State private var files: [UUID] = []
     @State private var picks: [PhotosPickerItem] = []
+    @State private var scanning = false
 
     var body: some View {
         NavigationStack {
@@ -438,10 +440,20 @@ struct VaultEditView: View {
                     }
                 }
                 if kind != .note {
-                    Section("Scans") {
-                        PhotosPicker(selection: $picks, matching: .images) {
-                            Label(files.isEmpty ? "Add photos" : "\(files.count) attached · add more", systemImage: "photo.on.rectangle")
+                    Section {
+                        if VNDocumentCameraViewController.isSupported {
+                            Button { scanning = true } label: {
+                                Label("Scan with camera", systemImage: "doc.viewfinder")
+                            }
+                            .accessibilityIdentifier("vault.scan")
                         }
+                        PhotosPicker(selection: $picks, matching: .images) {
+                            Label("Choose photos", systemImage: "photo.on.rectangle")
+                        }
+                    } header: {
+                        Text("Scans")
+                    } footer: {
+                        if !files.isEmpty { Text("\(files.count) page\(files.count == 1 ? "" : "s") attached.") }
                     }
                 }
                 Section {
@@ -459,6 +471,16 @@ struct VaultEditView: View {
                         .fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+            }
+            .fullScreenCover(isPresented: $scanning) {
+                DocumentScanner { pages in
+                    for page in pages {
+                        if let data = page.jpegData(compressionQuality: 0.85), let id = store.addFile(data, tier: tier) {
+                            files.append(id)
+                        }
+                    }
+                }
+                .ignoresSafeArea()
             }
             .onChange(of: picks) { _, items in
                 Task {
@@ -497,5 +519,39 @@ struct VaultEditView: View {
         store.save(e, tier: tier)
         VaultReminders.sync(e, tier: tier)
         dismiss()
+    }
+}
+
+/// Apple's document camera (as in Notes and Files): finds the page edges, straightens it, takes several pages.
+struct DocumentScanner: UIViewControllerRepresentable {
+    let onPages: ([UIImage]) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> VNDocumentCameraViewController {
+        let vc = VNDocumentCameraViewController()
+        vc.delegate = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ vc: VNDocumentCameraViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+        let parent: DocumentScanner
+        init(_ parent: DocumentScanner) { self.parent = parent }
+
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+            parent.onPages((0..<scan.pageCount).map { scan.imageOfPage(at: $0) })
+            parent.dismiss()
+        }
+
+        func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+            parent.dismiss()
+        }
+
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) {
+            parent.dismiss()
+        }
     }
 }

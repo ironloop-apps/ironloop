@@ -443,4 +443,12 @@ struct RemindChoice {
         if calendar.isDateInTomorrow(d) { return "Tomorrow \(time)" }
         return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + ", " + time
     }
+
+    /// For Siri's reply: "at 6:00 PM", "tomorrow at 11:00 AM", "on Sat 14 Dec at 10:00 AM".
+    static func spoken(_ d: Date, calendar: Calendar = .current) -> String {
+        let time = d.formatted(date: .omitted, time: .shortened)
+        if calendar.isDateInToday(d) { return "at \(time)" }
+        if calendar.isDateInTomorrow(d) { return "tomorrow at \(time)" }
+        return "on " + d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " at " + time
+    }
 }

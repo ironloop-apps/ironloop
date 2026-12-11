@@ -26,8 +26,14 @@ struct CaptureIntent: AppIntent {
         let lists = (try? ctx.fetch(FetchDescriptor<CaptureList>())) ?? []
         let key = CaptureRules.guessKey(t, available: lists.map(\.key))
         let listName = lists.first { $0.key == key }?.name ?? "Inbox"
-        ctx.insert(CaptureItem(text: t, list: key))
+        let item = CaptureItem(text: t, list: key)
+        item.remindAt = CaptureRules.remindDate(t)
+        ctx.insert(item)
         try ctx.save()
+        CaptureNotifier.reschedule(context: ctx)
+        if let at = item.remindAt {
+            return .result(dialog: "Saved to \(listName). I'll remind you \(RemindChoice.spoken(at)).")
+        }
         return .result(dialog: "Saved to \(listName).")
     }
 }
@@ -46,17 +52,12 @@ struct TookMedsIntent: AppIntent {
         var marked: [String] = []
         for med in meds {
             for t in med.schedule.doses(on: today) where t <= now.addingTimeInterval(30 * 60) {
-                let existing = logs.first { $0.medicationID == med.id && $0.scheduledFor == t }
-                if existing?.takenAt != nil { continue }
-                let log = existing ?? DoseLog(medicationID: med.id, scheduledFor: t)
-                if existing == nil { ctx.insert(log) }
-                log.takenAt = now
-                log.skipped = false
-                if let s = med.stock { med.stock = max(0, s - med.unitsPerDose) }
+                if logs.contains(where: { $0.medicationID == med.id && $0.scheduledFor == t && $0.takenAt != nil }) { continue }
+                // Same path as the Meds screen: stock, shopping list, snoozes and notifications stay in step.
+                MedActions.apply(.take, med: med, scheduled: t, context: ctx)
                 marked.append(med.name)
             }
         }
-        try ctx.save()
         if marked.isEmpty { return .result(dialog: "Nothing was due. You're up to date.") }
         return .result(dialog: "Marked \(ListFormatter.localizedString(byJoining: Array(Set(marked)).sorted())) as taken.")
     }

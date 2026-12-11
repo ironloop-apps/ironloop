@@ -54,4 +54,10 @@ final class CaptureRulesTests: XCTestCase {
         let fri = cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 19))!
         XCTAssertEqual(RemindChoice.options(now: fri, calendar: cal).map(\.title), ["In an hour", "Tomorrow, 9 am"])
     }
+
+    func testSpokenReminder() {
+        let later = Date().addingTimeInterval(10 * 86_400)
+        XCTAssertTrue(RemindChoice.spoken(later).hasPrefix("on "))
+        XCTAssertTrue(RemindChoice.spoken(Date().addingTimeInterval(2 * 86_400 - 1)).contains(" at "))
+    }
 }

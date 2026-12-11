@@ -1,0 +1,234 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+
+/// Photograph a medicine pack; Claude (on your server) reads it and fills in the form.
+struct MedScanSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let tint: Color
+    var categories: [String] = []
+    let onResult: (ServerAPI.MedScan) -> Void
+
+    @State private var photos: [UIImage] = []
+    @State private var showCamera = false
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var reading = false
+    @State private var error: String?
+
+    private let maxPhotos = 3
+    private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Take a photo of the front of the pack, then one of the side with the expiry date. Close-up and in focus works best.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ForEach(photos.indices, id: \.self) { i in
+                            Image(uiImage: photos[i])
+                                .resizable()
+                                .scaledToFill()
+                                .frame(height: 150)
+                                .frame(maxWidth: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(alignment: .topTrailing) {
+                                    Button { photos.remove(at: i) } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.title3)
+                                            .symbolRenderingMode(.palette)
+                                            .foregroundStyle(.white, .black.opacity(0.5))
+                                    }
+                                    .padding(8)
+                                    .accessibilityLabel("Remove photo")
+                                }
+                        }
+                        if photos.count < maxPhotos {
+                            addTile
+                        }
+                    }
+
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.orange)
+                    }
+
+                    Button(action: read) {
+                        HStack(spacing: 10) {
+                            if reading { ProgressView().tint(.white) }
+                            Text(reading ? "Reading the pack…" : "Read the pack")
+                        }
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(photos.isEmpty ? Color.gray.opacity(0.4) : tint, in: Capsule())
+                        .foregroundStyle(.white)
+                    }
+                    .disabled(photos.isEmpty || reading)
+                    .accessibilityIdentifier("scan.read")
+
+                    Text("Photos go only to your own server, where Claude reads them. They aren't kept.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(20)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Scan a pack")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPicker { image in
+                    if let image, photos.count < maxPhotos { photos.append(image) }
+                }
+                .ignoresSafeArea()
+            }
+            .onChange(of: picks) { _, items in
+                Task {
+                    for item in items {
+                        if photos.count < maxPhotos,
+                           let data = try? await item.loadTransferable(type: Data.self),
+                           let img = UIImage(data: data) {
+                            photos.append(img)
+                        }
+                    }
+                    picks = []
+                }
+            }
+            .onAppear {
+                if cameraAvailable && photos.isEmpty { showCamera = true }
+            }
+        }
+    }
+
+    private var addTile: some View {
+        VStack(spacing: 10) {
+            if cameraAvailable {
+                Button { showCamera = true } label: {
+                    Label(photos.isEmpty ? "Take photo" : "Another photo", systemImage: "camera.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .accessibilityIdentifier("scan.camera")
+            }
+            PhotosPicker(selection: $picks, maxSelectionCount: maxPhotos - photos.count, matching: .images) {
+                Label("From photos", systemImage: "photo.on.rectangle")
+                    .font(.subheadline.weight(cameraAvailable ? .regular : .semibold))
+            }
+            .accessibilityIdentifier("scan.library")
+        }
+        .frame(height: 150)
+        .frame(maxWidth: .infinity)
+        .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(tint.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+        )
+        .tint(tint)
+    }
+
+    private func read() {
+        error = nil
+        reading = true
+        let jpegs = photos.compactMap { $0.shrunk(maxSide: MedScanLogic.maxPhotoSide).jpegData(compressionQuality: 0.75) }
+        Task {
+            defer { reading = false }
+            do {
+                let result = try await ServerAPI.scanMedicine(jpegs: jpegs, categories: categories)
+                if result.unreadable || result.name.isEmpty {
+                    error = "Couldn't make out the pack. Try a closer, sharper photo of the side with the name."
+                    return
+                }
+                onResult(result)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// The row at the top of a medicine form that opens the scanner.
+struct ScanPackRow: View {
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: "camera.viewfinder")
+                    .font(.title2)
+                    .foregroundStyle(tint)
+                    .frame(width: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Scan the pack").font(.headline).foregroundStyle(.primary)
+                    Text("Claude reads the name, strength and expiry for you")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4)
+        }
+        .accessibilityIdentifier("scan.open")
+    }
+}
+
+/// Note shown after a scan filled the form.
+struct ScannedNote: View {
+    var body: some View {
+        Label("Filled from the pack. Check it before saving.", systemImage: "sparkles")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// Plain camera, no cropping: packs are often bottles or strips, not flat documents.
+struct CameraPicker: UIViewControllerRepresentable {
+    let onImage: (UIImage?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+        init(_ parent: CameraPicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            parent.onImage(info[.originalImage] as? UIImage)
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onImage(nil)
+            parent.dismiss()
+        }
+    }
+}
+
+extension UIImage {
+    /// Scales down (never up) so the longest side is at most `maxSide` points, drawn at scale 1.
+    func shrunk(maxSide: CGFloat) -> UIImage {
+        let longest = max(size.width, size.height)
+        guard longest > maxSide else { return self }
+        let factor = maxSide / longest
+        let target = CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+    }
+}

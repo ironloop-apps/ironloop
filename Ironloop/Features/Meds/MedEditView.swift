@@ -21,12 +21,19 @@ struct MedEditView: View {
     @State private var unitsPerDose = 1
     @State private var isActive = true
     @State private var confirmDelete = false
+    @State private var scanning = false
+    @State private var scanned = false
 
     private var tint: Color { Module.meds.tint }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    ScanPackRow(tint: tint) { scanning = true }
+                } footer: {
+                    if scanned { ScannedNote() }
+                }
                 Section {
                     TextField("Name, e.g. Vitamin D3", text: $name)
                         .font(.title3.weight(.semibold))
@@ -107,6 +114,9 @@ struct MedEditView: View {
             } message: {
                 Text("Its dose history is deleted too.")
             }
+            .sheet(isPresented: $scanning) {
+                MedScanSheet(tint: tint, onResult: apply)
+            }
             .onAppear(perform: load)
         }
     }
@@ -126,6 +136,18 @@ struct MedEditView: View {
         stock = med.stock ?? 30
         unitsPerDose = med.unitsPerDose
         isActive = med.isActive
+    }
+
+    /// Fills the form from a scan. Blank scan fields leave what you typed alone.
+    private func apply(_ r: ServerAPI.MedScan) {
+        if !r.name.isEmpty { name = r.name }
+        if !r.dose.isEmpty { dose = r.dose }
+        form = MedScanLogic.form(r.form)
+        if let q = r.quantity, q > 0 {
+            trackStock = true
+            stock = q
+        }
+        scanned = true
     }
 
     private func save() {

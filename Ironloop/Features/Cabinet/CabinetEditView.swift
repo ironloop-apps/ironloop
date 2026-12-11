@@ -19,6 +19,8 @@ struct CabinetEditView: View {
     @State private var usedFor = ""
     @State private var notes = ""
     @State private var confirmDelete = false
+    @State private var scanning = false
+    @State private var scanned = false
 
     @Query private var allItems: [CabinetItem]
 
@@ -37,6 +39,13 @@ struct CabinetEditView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if kind == .medical {
+                    Section {
+                        ScanPackRow(tint: tint) { scanning = true }
+                    } footer: {
+                        if scanned { ScannedNote() }
+                    }
+                }
                 Section {
                     TextField(kind == .medical ? "Name, e.g. Paracetamol 650" : "Name, e.g. AA batteries", text: $name)
                         .font(.title3.weight(.semibold))
@@ -112,6 +121,9 @@ struct CabinetEditView: View {
                     dismiss()
                 }
             }
+            .sheet(isPresented: $scanning) {
+                MedScanSheet(tint: tint, categories: categoryOptions, onResult: apply)
+            }
             .onAppear(perform: load)
         }
     }
@@ -130,6 +142,21 @@ struct CabinetEditView: View {
         location = item.location
         usedFor = item.usedFor
         notes = item.notes
+    }
+
+    /// Fills the form from a scan. Blank scan fields leave what you typed alone.
+    private func apply(_ r: ServerAPI.MedScan) {
+        if !r.name.isEmpty { name = r.name }
+        if !r.used_for.isEmpty { usedFor = r.used_for }
+        if !r.category.isEmpty { category = r.category }
+        if let q = r.quantity, q > 0 { quantity = q }
+        if !r.unit.isEmpty { unit = r.unit }
+        if let date = MedScanLogic.expiryDate(r.expiry) {
+            hasExpiry = true
+            expiry = date
+        }
+        notes = MedScanLogic.merge(existing: notes, scanned: MedScanLogic.notes(r))
+        scanned = true
     }
 
     private func save() {

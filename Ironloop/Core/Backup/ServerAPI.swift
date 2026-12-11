@@ -9,7 +9,7 @@ enum ServerAPI {
         var errorDescription: String? {
             switch self {
             case .notConfigured: "Connect your server in Settings to use this."
-            case .unreachable: "Couldn't reach your server. Is Tailscale on?"
+            case .unreachable: "Couldn't reach your server. Check your connection and try again."
             case .busy: "Claude is busy. Try again in a moment."
             }
         }
@@ -67,8 +67,35 @@ enum ServerAPI {
         return try decoder.decode(Body.self, from: data).stations ?? []
     }
 
-    private static func post<T: Decodable>(_ path: String, _ body: [String: Any]) async throws -> T {
+    /// What Claude read off a medicine pack. Empty strings / nils mean "not readable".
+    struct MedScan: Decodable, Equatable {
+        var name: String
+        var generic: String
+        var dose: String
+        var form: String
+        var used_for: String
+        var category: String
+        var quantity: Int?
+        var unit: String
+        var expiry: String?
+        var batch: String
+        var manufacturer: String
+        var prescription_only: Bool
+        var warnings: [String]
+        var unreadable: Bool
+    }
+
+    /// Sends up to three JPEG photos of a pack to the server, where Claude reads them.
+    static func scanMedicine(jpegs: [Data], categories: [String]) async throws -> MedScan {
+        try await post("v1/scan/medicine", [
+            "images": jpegs.prefix(3).map { $0.base64EncodedString() },
+            "categories": categories,
+        ] as [String: Any], timeout: 90)
+    }
+
+    private static func post<T: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let data: Data, resp: URLResponse

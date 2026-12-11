@@ -4,13 +4,14 @@ import Foundation
 /// isn't set up or can't be reached.
 enum ServerAPI {
     enum Failure: LocalizedError {
-        case notConfigured, unreachable, busy
+        case notConfigured, unreachable, busy, pageUnreadable
 
         var errorDescription: String? {
             switch self {
             case .notConfigured: "Connect your server in Settings to use this."
             case .unreachable: "Couldn't reach your server. Check your connection and try again."
             case .busy: "Claude is busy. Try again in a moment."
+            case .pageUnreadable: "Couldn't open that page. Try a screenshot of the recipe instead."
             }
         }
     }
@@ -116,6 +117,61 @@ enum ServerAPI {
         ] as [String: Any], timeout: 90)
     }
 
+    struct LabScan: Decodable {
+        struct Test: Decodable {
+            var name: String
+            var key: String
+            var value: Double?
+            var text: String
+            var unit: String
+            var low: Double?
+            var high: Double?
+            var flag: String
+            var section: String
+        }
+        var lab: String
+        var date: String?
+        var tests: [Test]
+        var unreadable: Bool
+    }
+
+    /// Lab reports run to several pages; up to six are read together.
+    static func scanLab(jpegs: [Data]) async throws -> LabScan {
+        try await post("v1/scan/lab", ["images": jpegs.prefix(6).map { $0.base64EncodedString() }] as [String: Any], timeout: 180)
+    }
+
+    struct BodyScan: Decodable {
+        var weight_kg: Double?
+        var systolic: Int?
+        var diastolic: Int?
+        var pulse: Int?
+        var glucose_mgdl: Double?
+        var spo2: Int?
+        var temperature_c: Double?
+        var unreadable: Bool
+    }
+
+    static func scanBody(jpegs: [Data]) async throws -> BodyScan {
+        try await post("v1/scan/body", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 90)
+    }
+
+    struct RecipeScan: Decodable {
+        var title: String
+        var servings: Int?
+        var minutes: Int?
+        var ingredients: [RecipeIngredient]
+        var steps: [RecipeStep]
+        var unreadable: Bool
+    }
+
+    static func recipe(url: String) async throws -> RecipeScan {
+        try await post("v1/recipe", ["url": url] as [String: Any], timeout: 120)
+    }
+
+    static func recipe(jpegs: [Data]) async throws -> RecipeScan {
+        try await post("v1/recipe", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 120)
+    }
+
     private static func post<T: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
         req.timeoutInterval = timeout
@@ -130,6 +186,7 @@ enum ServerAPI {
         switch (resp as? HTTPURLResponse)?.statusCode {
         case 200: return try JSONDecoder().decode(T.self, from: data)
         case 503: throw Failure.busy
+        case 422: throw Failure.pageUnreadable
         default: throw Failure.unreachable
         }
     }

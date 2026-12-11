@@ -33,6 +33,11 @@ struct PhotoScanSheet: View {
     let title: String
     let hint: String
     let tint: Color
+    var maxPhotos = 3
+    /// Longest side sent; documents with small print need more than a pack does.
+    var maxSide: CGFloat = MedScanLogic.maxPhotoSide
+    /// Photos to start with (e.g. pages rendered from a PDF), so the camera doesn't open.
+    var initial: [UIImage] = []
     let read: ([Data]) async throws -> Bool
 
     @State private var photos: [UIImage] = []
@@ -41,7 +46,6 @@ struct PhotoScanSheet: View {
     @State private var reading = false
     @State private var error: String?
 
-    private let maxPhotos = 3
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
 
     var body: some View {
@@ -96,7 +100,7 @@ struct PhotoScanSheet: View {
                     .disabled(photos.isEmpty || reading)
                     .accessibilityIdentifier("scan.read")
 
-                    Text("Photos go only to your own server, where Claude reads them. They aren't kept.")
+                    Text("Photos go only to your own server, where Claude reads them. The server doesn't keep them.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -127,6 +131,7 @@ struct PhotoScanSheet: View {
                 }
             }
             .onAppear {
+                if photos.isEmpty, !initial.isEmpty { photos = Array(initial.prefix(maxPhotos)) }
                 if cameraAvailable && photos.isEmpty { showCamera = true }
             }
         }
@@ -160,7 +165,7 @@ struct PhotoScanSheet: View {
     private func send() {
         error = nil
         reading = true
-        let jpegs = photos.compactMap { $0.shrunk(maxSide: MedScanLogic.maxPhotoSide).jpegData(compressionQuality: 0.75) }
+        let jpegs = photos.compactMap { $0.shrunk(maxSide: maxSide).jpegData(compressionQuality: 0.75) }
         Task {
             defer { reading = false }
             do {

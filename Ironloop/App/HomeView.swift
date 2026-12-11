@@ -14,6 +14,9 @@ struct HomeView: View {
     @Query(sort: \Countdown.date) private var countdowns: [Countdown]
     @Query private var emergency: [EmergencyInfo]
     @Query private var goals: [Goal]
+    @Query(sort: \LabResult.date, order: .reverse) private var labResults: [LabResult]
+    @Query(sort: \BodyReading.date, order: .reverse) private var bodyReadings: [BodyReading]
+    @Query private var recipes: [Recipe]
 
     @Environment(\.scenePhase) private var phase
     @State private var path: [Module] = []
@@ -106,6 +109,9 @@ struct HomeView: View {
                 case .goals: GoalsView()
                 case .air: AirView()
                 case .vault: VaultView()
+                case .health: HealthRecordsView()
+                case .body: BodyView()
+                case .recipes: RecipesView()
                 default: EmptyView()
                 }
             }
@@ -190,6 +196,17 @@ struct HomeView: View {
             return "\(aqi) · \(Int(r.temperature.rounded()))°"
         case .vault:
             return "Encrypted · Face ID"
+        case .health:
+            guard let last = labResults.first else { return "Scan a lab report" }
+            let latestByKey = Dictionary(labResults.map { ($0.key.lowercased(), $0) }, uniquingKeysWith: { a, b in a.date >= b.date ? a : b })
+            let out = latestByKey.values.filter { $0.flag == .high || $0.flag == .low }.count
+            let when = last.date.formatted(.dateTime.month(.abbreviated).year())
+            return out > 0 ? "\(out) outside range · \(when)" : "All in range · \(when)"
+        case .body:
+            guard let last = bodyReadings.first else { return "Weight, BP, sugar" }
+            return "\(last.kind.title) \(BodyLogic.display(last.kind, value: last.value, value2: last.value2)) \(last.kind.unit)"
+        case .recipes:
+            return recipes.isEmpty ? "Save from a link or photo" : "\(recipes.count) recipe\(recipes.count == 1 ? "" : "s")"
         default:
             return ""
         }

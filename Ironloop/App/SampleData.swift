@@ -61,6 +61,7 @@ enum SampleData {
         context.insert(Countdown(title: "Holi", date: cal.date(byAdding: .day, value: 95, to: today)!, symbol: "party.popper.fill"))
         context.insert(Countdown(title: "Last haircut", date: cal.date(byAdding: .day, value: -26, to: today)!, since: true, symbol: "scissors"))
         context.insert(Countdown(title: "Started gym", date: cal.date(byAdding: .day, value: -15, to: today)!, since: true, symbol: "dumbbell.fill"))
+        seedHealthAndKitchen(context, today: today)
         try? context.save()
     }
 
@@ -102,6 +103,67 @@ enum SampleData {
         add(.home, "Shampoo", "Toiletries", qty: 2, unit: "bottles", lowAt: 1, location: "Bathroom cabinet")
         add(.home, "Toothpaste", "Toiletries", qty: 3, unit: "tubes", lowAt: 1)
         add(.home, "Detergent", "Laundry", qty: 1, unit: "pack", lowAt: 1)
+        add(.home, "Basmati rice 5 kg", "Kitchen", qty: 1, unit: "bag")
+        add(.home, "Toor dal", "Kitchen", qty: 1, unit: "pack")
+        add(.home, "Turmeric powder", "Kitchen", qty: 1, unit: "pack")
+    }
+
+    /// Made-up lab reports, body readings and recipes for the new sections.
+    static func seedHealthAndKitchen(_ context: ModelContext, today: Date) {
+        let cal = Calendar.current
+        func report(_ monthsAgo: Int, _ lab: String, _ tests: [(String, Double, String, Double?, Double?, String)]) {
+            let d = cal.date(byAdding: .month, value: -monthsAgo, to: today)!
+            let r = LabReport(date: d, lab: lab)
+            context.insert(r)
+            for (key, v, unit, lo, hi, section) in tests {
+                let res = LabResult(reportID: r.id, date: d, key: key, name: key)
+                res.value = v
+                res.unit = unit
+                res.low = lo
+                res.high = hi
+                res.section = section
+                context.insert(res)
+            }
+        }
+        report(7, "Sample Labs", [("HbA1c", 5.6, "%", nil, 5.7, "Diabetes"), ("Vitamin D", 18, "ng/mL", 30, 100, "Vitamins"),
+                                  ("LDL", 128, "mg/dL", nil, 100, "Lipid profile"), ("TSH", 2.1, "µIU/mL", 0.4, 4.5, "Thyroid")])
+        report(1, "Example Diagnostics", [("HbA1c", 5.9, "%", nil, 5.7, "Diabetes"), ("Vitamin D", 27, "ng/mL", 30, 100, "Vitamins"),
+                                          ("LDL", 104, "mg/dL", nil, 100, "Lipid profile"), ("TSH", 2.4, "µIU/mL", 0.4, 4.5, "Thyroid"),
+                                          ("Haemoglobin", 14.2, "g/dL", 13, 17, "Blood count")])
+        for (i, w) in [74.2, 73.9, 73.6, 73.8, 73.1].enumerated() {
+            context.insert(BodyReading(kind: .weight, value: w, date: cal.date(byAdding: .day, value: -(4 - i) * 6, to: today)!))
+        }
+        for (i, bp) in [(128.0, 84.0), (124, 82), (121, 79)].enumerated() {
+            context.insert(BodyReading(kind: .bloodPressure, value: bp.0, value2: bp.1, date: cal.date(byAdding: .day, value: -(2 - i) * 9, to: today)!))
+        }
+        let dal = Recipe(title: "Dal tadka")
+        dal.servings = 3
+        dal.minutes = 35
+        dal.favourite = true
+        dal.ingredients = [
+            RecipeIngredient(name: "toor dal", quantity: 1, unit: "cup", note: "washed"),
+            RecipeIngredient(name: "water", quantity: 3, unit: "cup", note: ""),
+            RecipeIngredient(name: "turmeric powder", quantity: 0.5, unit: "tsp", note: ""),
+            RecipeIngredient(name: "salt", quantity: nil, unit: "", note: "to taste"),
+            RecipeIngredient(name: "ghee", quantity: 1, unit: "tbsp", note: ""),
+            RecipeIngredient(name: "cumin seeds", quantity: 1, unit: "tsp", note: ""),
+        ]
+        dal.steps = [
+            RecipeStep(text: "Pressure cook the dal with water, turmeric and salt for 3 whistles, about 12 minutes.", minutes: 12),
+            RecipeStep(text: "Heat ghee in a small pan and add the cumin seeds until they splutter.", minutes: nil),
+            RecipeStep(text: "Pour the tadka over the dal, stir and simmer for 5 minutes.", minutes: 5),
+        ]
+        context.insert(dal)
+        let rice = Recipe(title: "Jeera rice")
+        rice.servings = 2
+        rice.minutes = 25
+        rice.ingredients = [
+            RecipeIngredient(name: "basmati rice", quantity: 1, unit: "cup", note: "soaked 20 minutes"),
+            RecipeIngredient(name: "water", quantity: 2, unit: "cup", note: ""),
+            RecipeIngredient(name: "salt", quantity: nil, unit: "", note: "to taste"),
+        ]
+        rice.steps = [RecipeStep(text: "Boil the rice in salted water until done, about 15 minutes.", minutes: 15)]
+        context.insert(rice)
     }
 
     private static func seedDues(_ context: ModelContext, today: Date) {

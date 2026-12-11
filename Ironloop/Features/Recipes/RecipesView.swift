@@ -1,0 +1,519 @@
+import SwiftData
+import SwiftUI
+
+/// Saved recipes. What you can make with what's in the home cabinet comes first.
+struct RecipesView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Recipe.title) private var recipes: [Recipe]
+    @Query private var cabinet: [CabinetItem]
+
+    @State private var adding = false
+    @State private var search = ""
+    @State private var opened: Recipe?
+
+    private let tint = Module.recipes.tint
+
+    private var stock: [String] {
+        cabinet.filter { $0.kindRaw == CabinetKind.home.rawValue && $0.quantity > 0 }.map(\.name)
+    }
+
+    private var shown: [Recipe] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return recipes }
+        return recipes.filter { r in
+            r.title.localizedCaseInsensitiveContains(q) || r.ingredients.contains { $0.name.localizedCaseInsensitiveContains(q) }
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Button { adding = true } label: {
+                    Label("Add a recipe", systemImage: "plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(tint, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .accessibilityIdentifier("recipes.add")
+                .padding(.top, 4)
+
+                if recipes.isEmpty {
+                    Card {
+                        Text("Paste a link, or photograph a cookbook page or a handwritten recipe. Ingredients and steps are pulled out for you, and what you're missing can go straight to the shopping list.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } else {
+                    let ready = search.isEmpty ? shown.filter { !$0.ingredients.isEmpty && RecipeLogic.coverage($0.ingredients, have: stock) >= 0.8 } : []
+                    if !ready.isEmpty { list("You can make", ready) }
+                    let favs = search.isEmpty ? shown.filter(\.favourite) : []
+                    if !favs.isEmpty { list("Favourites", favs) }
+                    list(search.isEmpty ? "All recipes" : "Results", shown)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .searchable(text: $search, prompt: "Dish or ingredient")
+        .moduleBackground()
+        .navigationTitle("Recipes")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .sheet(isPresented: $adding) {
+            AddRecipeSheet { recipe in opened = recipe }
+        }
+        .navigationDestination(item: $opened) { r in RecipeView(recipe: r) }
+    }
+
+    private func list(_ title: String, _ rows: [Recipe]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.title3.bold()).padding(.leading, 4)
+            Card(padding: 6) {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                        NavigationLink { RecipeView(recipe: r) } label: {
+                            HStack(spacing: 14) {
+                                IconBadge(symbol: r.favourite ? "star.fill" : "fork.knife", tint: tint, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(r.title).font(.body.weight(.medium)).foregroundStyle(.primary)
+                                    Text(line(r)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("recipes.item.\(r.title)")
+                        if i < rows.count - 1 { Divider().padding(.leading, 62) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func line(_ r: Recipe) -> String {
+        var parts: [String] = []
+        if let m = r.minutes { parts.append("\(m) min") }
+        let missing = RecipeLogic.missing(r.ingredients, have: stock).count
+        if !r.ingredients.isEmpty { parts.append(missing == 0 ? "You have everything" : "\(missing) to buy") }
+        if r.timesCooked > 0 { parts.append("cooked \(r.timesCooked)×") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Link, photo or typed. A link from the clipboard can be pasted with one tap.
+struct AddRecipeSheet: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    let onAdded: (Recipe) -> Void
+
+    @State private var link = ""
+    @State private var reading = false
+    @State private var error: String?
+    @State private var scanning = false
+    @State private var typing = false
+
+    private let tint = Module.recipes.tint
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("https://…", text: $link)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("recipes.link")
+                    HStack {
+                        PasteButton(payloadType: String.self) { strings in
+                            if let s = strings.first { link = s.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        Spacer()
+                        Button {
+                            Task { await readLink() }
+                        } label: {
+                            if reading { ProgressView() } else { Text("Get recipe").fontWeight(.semibold) }
+                        }
+                        .disabled(!RecipeLogic.isLink(link) || reading)
+                        .accessibilityIdentifier("recipes.fetch")
+                    }
+                    if let error {
+                        Text(error).font(.footnote).foregroundStyle(.orange)
+                    }
+                } header: {
+                    Text("From a link")
+                } footer: {
+                    Text("Your server opens the page and keeps only the recipe.")
+                }
+                Section {
+                    Button("Photo or screenshot", systemImage: "camera") { scanning = true }
+                        .accessibilityIdentifier("recipes.photo")
+                    Button("Type it in", systemImage: "square.and.pencil") { typing = true }
+                        .accessibilityIdentifier("recipes.type")
+                }
+            }
+            .tint(tint)
+            .navigationTitle("Add a recipe")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .sheet(isPresented: $scanning) {
+                PhotoScanSheet(
+                    title: "Scan a recipe",
+                    hint: "Photograph the recipe, up to three pages or screenshots. Ingredients and method both need to be in frame.",
+                    tint: tint,
+                    maxSide: 2000
+                ) { jpegs in
+                    let r = try await ServerAPI.recipe(jpegs: jpegs)
+                    guard !r.unreadable, !r.title.isEmpty else { return false }
+                    finish(r, source: "")
+                    return true
+                }
+            }
+            .sheet(isPresented: $typing) {
+                RecipeEditView(recipe: nil) { r in
+                    dismiss()
+                    onAdded(r)
+                }
+            }
+        }
+    }
+
+    private func readLink() async {
+        error = nil
+        reading = true
+        defer { reading = false }
+        do {
+            let r = try await ServerAPI.recipe(url: link.trimmingCharacters(in: .whitespacesAndNewlines))
+            guard !r.unreadable, !r.title.isEmpty else {
+                error = "No recipe found on that page. Try a screenshot instead."
+                return
+            }
+            finish(r, source: link)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func finish(_ r: ServerAPI.RecipeScan, source: String) {
+        let recipe = Recipe(title: r.title)
+        recipe.servings = max(1, r.servings ?? 2)
+        recipe.minutes = r.minutes
+        recipe.source = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        recipe.ingredients = r.ingredients
+        recipe.steps = r.steps
+        context.insert(recipe)
+        try? context.save()
+        dismiss()
+        onAdded(recipe)
+    }
+}
+
+/// A recipe: servings scale every amount, missing items go to the shopping list in one tap.
+struct RecipeView: View {
+    @Environment(\.modelContext) private var context
+    @Bindable var recipe: Recipe
+    @Query private var cabinet: [CabinetItem]
+
+    @State private var servings = 2
+    @State private var cooking = false
+    @State private var editing = false
+    @State private var added: Int?
+
+    private let tint = Module.recipes.tint
+
+    private var stock: [String] {
+        cabinet.filter { $0.kindRaw == CabinetKind.home.rawValue && $0.quantity > 0 }.map(\.name)
+    }
+
+    var body: some View {
+        let ingredients = recipe.ingredients
+        let missing = RecipeLogic.missing(ingredients, have: stock)
+        List {
+            Section {
+                Button { cooking = true } label: {
+                    Label("Start cooking", systemImage: "frying.pan.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .disabled(recipe.steps.isEmpty)
+                .accessibilityIdentifier("recipe.cook")
+            }
+            Section {
+                Stepper("Serves \(servings)", value: $servings, in: 1...40)
+                    .accessibilityIdentifier("recipe.servings")
+                ForEach(Array(ingredients.enumerated()), id: \.offset) { _, i in
+                    let have = !missing.contains(i)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: have ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(have ? .green : Color.secondary.opacity(0.5))
+                            .font(.footnote)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(i.name.prefix(1).uppercased() + i.name.dropFirst())
+                            if !i.note.isEmpty { Text(i.note).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Text(RecipeLogic.amount(i, base: recipe.servings, servings: servings))
+                            .font(.body.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if !missing.isEmpty {
+                    Button {
+                        var n = 0
+                        for i in missing where Shopping.add(i.name, context: context) { n += 1 }
+                        added = n
+                    } label: {
+                        Label(added.map { $0 == 0 ? "Already on your list" : "Added \($0) to shopping" } ?? "Add \(missing.count) missing to shopping",
+                              systemImage: added == nil ? "cart.badge.plus" : "checkmark")
+                    }
+                    .disabled(added != nil)
+                    .accessibilityIdentifier("recipe.shop")
+                }
+            } header: {
+                Text("Ingredients")
+            } footer: {
+                if !stock.isEmpty { Text("Ticked: you seem to have it in your home cabinet.") }
+            }
+            Section("Method") {
+                ForEach(Array(recipe.steps.enumerated()), id: \.offset) { n, s in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text("\(n + 1)").font(.subheadline.bold()).foregroundStyle(tint).frame(width: 20)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(s.text)
+                            if let m = s.minutes { Label("\(m) min", systemImage: "timer").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            }
+            if !recipe.source.isEmpty, let url = URL(string: recipe.source) {
+                Section { Link("Original page", destination: url) }
+            }
+        }
+        .navigationTitle(recipe.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .tint(tint)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { recipe.favourite.toggle(); try? context.save() } label: {
+                    Image(systemName: recipe.favourite ? "star.fill" : "star")
+                }
+                .accessibilityLabel(recipe.favourite ? "Remove from favourites" : "Add to favourites")
+                Button("Edit") { editing = true }
+            }
+        }
+        .onAppear { servings = recipe.servings }
+        .fullScreenCover(isPresented: $cooking) {
+            CookModeView(recipe: recipe, servings: servings)
+        }
+        .sheet(isPresented: $editing) {
+            RecipeEditView(recipe: recipe) { _ in }
+        }
+    }
+}
+
+/// One step at a time, big, with the screen kept on and a timer where the step needs one.
+struct CookModeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    let recipe: Recipe
+    let servings: Int
+
+    @State private var index = 0
+    @State private var timerEnds: Date?
+    @State private var showIngredients = false
+
+    private let tint = Module.recipes.tint
+
+    var body: some View {
+        let steps = recipe.steps
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 24) {
+                ProgressView(value: Double(index + 1), total: Double(max(steps.count, 1))).tint(tint)
+                Text("Step \(index + 1) of \(steps.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                if steps.indices.contains(index) {
+                    ScrollView {
+                        Text(steps[index].text)
+                            .font(.system(size: 28, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let m = steps[index].minutes {
+                        timerView(minutes: m)
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 14) {
+                    Button { withAnimation { index -= 1 } } label: {
+                        Image(systemName: "chevron.left").font(.title2.bold()).frame(width: 64, height: 64)
+                            .background(Color(.tertiarySystemFill), in: Circle())
+                    }
+                    .disabled(index == 0)
+                    Button {
+                        if index + 1 < steps.count {
+                            withAnimation { index += 1 }
+                        } else {
+                            recipe.timesCooked += 1
+                            recipe.lastCooked = .now
+                            try? context.save()
+                            RestNotifier.cancel()
+                            dismiss()
+                        }
+                    } label: {
+                        Text(index + 1 < steps.count ? "Next step" : "Done")
+                            .font(.title3.bold())
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 64)
+                            .background(tint, in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityIdentifier("cook.next")
+                }
+            }
+            .padding(24)
+            .navigationTitle(recipe.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { Button("Ingredients") { showIngredients = true } }
+            }
+            .sheet(isPresented: $showIngredients) {
+                NavigationStack {
+                    List(Array(recipe.ingredients.enumerated()), id: \.offset) { _, i in
+                        HStack {
+                            Text(i.name)
+                            Spacer()
+                            Text(RecipeLogic.amount(i, base: recipe.servings, servings: servings)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .navigationTitle("Serves \(servings)")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: index) { _, _ in timerEnds = nil }
+    }
+
+    @ViewBuilder
+    private func timerView(minutes: Int) -> some View {
+        if let ends = timerEnds {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let left = max(0, Int(ends.timeIntervalSince(ctx.date).rounded(.up)))
+                HStack {
+                    Image(systemName: left > 0 ? "timer" : "bell.fill").font(.title2).foregroundStyle(tint)
+                    Text(left > 0 ? "\(left / 60):\(String(format: "%02d", left % 60))" : "Time's up")
+                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                    Spacer()
+                    Button("Stop") { timerEnds = nil; RestNotifier.cancel() }
+                }
+                .padding(16)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+        } else {
+            Button {
+                let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
+                timerEnds = end
+                RestNotifier.schedule(at: end, title: "Timer done", body: recipe.title)
+            } label: {
+                Label("Start \(minutes) min timer", systemImage: "timer")
+                    .font(.headline)
+                    .padding(.vertical, 12).padding(.horizontal, 18)
+                    .background(tint.opacity(0.15), in: Capsule())
+            }
+            .accessibilityIdentifier("cook.timer")
+        }
+    }
+}
+
+/// Typed recipes, and fixing a scanned one. Ingredients one per line ("2 cups rice, washed").
+struct RecipeEditView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    let recipe: Recipe?
+    let onSaved: (Recipe) -> Void
+
+    @State private var title = ""
+    @State private var servings = 2
+    @State private var minutes = ""
+    @State private var ingredients = ""
+    @State private var steps = ""
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Dish", text: $title).font(.title3.weight(.semibold)).accessibilityIdentifier("recipe.title")
+                    Stepper("Serves \(servings)", value: $servings, in: 1...40)
+                    TextField("Total minutes", text: $minutes).keyboardType(.numberPad)
+                }
+                Section {
+                    TextField("2 cups basmati rice, washed", text: $ingredients, axis: .vertical).lineLimit(4...)
+                        .accessibilityIdentifier("recipe.ingredients")
+                } header: { Text("Ingredients") } footer: { Text("One per line.") }
+                Section {
+                    TextField("Soak the rice for 20 minutes.", text: $steps, axis: .vertical).lineLimit(4...)
+                } header: { Text("Method") } footer: { Text("One step per line. A step that says \u{201C}10 minutes\u{201D} gets a timer.") }
+                if recipe != nil {
+                    Section { Button("Delete recipe", role: .destructive) { confirmDelete = true } }
+                }
+            }
+            .tint(Module.recipes.tint)
+            .navigationTitle(recipe == nil ? "New recipe" : "Edit recipe")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).fontWeight(.semibold)
+                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityIdentifier("recipe.save")
+                }
+            }
+            .confirmationDialog("Delete this recipe?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if let recipe { context.delete(recipe); try? context.save() }
+                    dismiss()
+                }
+            }
+            .onAppear {
+                guard let recipe else { return }
+                title = recipe.title
+                servings = recipe.servings
+                minutes = recipe.minutes.map(String.init) ?? ""
+                ingredients = recipe.ingredients.map(RecipeLogic.line).joined(separator: "\n")
+                steps = recipe.steps.map(\.text).joined(separator: "\n")
+            }
+        }
+    }
+
+    private func save() {
+        let r = recipe ?? {
+            let n = Recipe(title: title)
+            context.insert(n)
+            return n
+        }()
+        r.title = title.trimmingCharacters(in: .whitespaces)
+        r.servings = servings
+        r.minutes = Int(minutes)
+        let lines = { (s: String) in s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        r.ingredients = lines(ingredients).map(RecipeLogic.parse)
+        let old = recipe?.steps ?? []
+        r.steps = lines(steps).map { text in
+            // Keep a scanned step's timer when its text is unchanged.
+            RecipeStep(text: text, minutes: old.first { $0.text == text }?.minutes ?? RecipeLogic.minutes(in: text))
+        }
+        try? context.save()
+        dismiss()
+        onSaved(r)
+    }
+}

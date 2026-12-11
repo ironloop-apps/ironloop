@@ -1,0 +1,252 @@
+import Charts
+import SwiftData
+import SwiftUI
+
+/// Weight, blood pressure, sugar and the like. Photograph the device's display, or tap a number in.
+struct BodyView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \BodyReading.date, order: .reverse) private var readings: [BodyReading]
+
+    @State private var scanning = false
+    @State private var adding: BodyKind?
+    @State private var saved: String?
+
+    private let tint = Module.body.tint
+
+    private var kindsWithData: [BodyKind] { BodyKind.allCases.filter { k in readings.contains { $0.kind == k } } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Button { scanning = true } label: {
+                        Label("Scan a reading", systemImage: "camera.viewfinder")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(tint, in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityIdentifier("body.scan")
+                    Menu {
+                        ForEach(BodyKind.allCases) { k in
+                            Button(k.title, systemImage: k.symbol) { adding = k }
+                        }
+                    } label: {
+                        Label("Add", systemImage: "plus")
+                            .font(.headline)
+                            .padding(.vertical, 14)
+                            .padding(.horizontal, 20)
+                            .background(tint.opacity(0.15), in: Capsule())
+                    }
+                    .accessibilityIdentifier("body.add")
+                }
+                .padding(.top, 4)
+                if let saved {
+                    Label(saved, systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
+                }
+                if kindsWithData.isEmpty {
+                    Card {
+                        Text("Point the camera at your scale, BP monitor or glucose meter and the numbers are read for you. Or tap Add to type one in.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(kindsWithData) { kind in
+                    NavigationLink { BodyKindView(kind: kind) } label: {
+                        BodyCard(kind: kind, readings: readings.filter { $0.kind == kind })
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("body.kind.\(kind.rawValue)")
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .moduleBackground()
+        .navigationTitle("Body")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .sheet(isPresented: $scanning) {
+            PhotoScanSheet(
+                title: "Scan a reading",
+                hint: "Photograph the device's display straight on, with the numbers sharp and no glare.",
+                tint: tint,
+                maxPhotos: 1
+            ) { jpegs in
+                let r = try await ServerAPI.scanBody(jpegs: jpegs)
+                let found = BodyLogic.readings(weight: r.weight_kg, systolic: r.systolic, diastolic: r.diastolic, pulse: r.pulse,
+                                               glucose: r.glucose_mgdl, spo2: r.spo2, temperature: r.temperature_c)
+                guard !r.unreadable, !found.isEmpty else { return false }
+                for (k, v, v2) in found { context.insert(BodyReading(kind: k, value: v, value2: v2)) }
+                try? context.save()
+                saved = "Saved " + found.map { "\($0.0.title.lowercased()) \(BodyLogic.display($0.0, value: $0.1, value2: $0.2))" }
+                    .joined(separator: ", ")
+                return true
+            }
+        }
+        .sheet(item: $adding) { kind in
+            BodyEntrySheet(kind: kind, last: readings.first { $0.kind == kind })
+                .presentationDetents([.medium])
+        }
+    }
+}
+
+private struct BodyCard: View {
+    let kind: BodyKind
+    let readings: [BodyReading]
+
+    var body: some View {
+        let last = readings.first
+        Card {
+            HStack(spacing: 14) {
+                IconBadge(symbol: kind.symbol, tint: Module.body.tint, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(kind.title).font(.headline).foregroundStyle(.primary)
+                    if let last {
+                        Text(last.date, format: .relative(presentation: .named)).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                let pts = Array(readings.prefix(20))
+                if pts.count >= 2 {
+                    Chart(pts) { r in
+                        LineMark(x: .value("Date", r.date), y: .value("Value", r.value)).interpolationMethod(.monotone)
+                    }
+                    .chartXAxis(.hidden).chartYAxis(.hidden)
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .foregroundStyle(Module.body.tint)
+                    .frame(width: 60, height: 28)
+                }
+                if let last {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(BodyLogic.display(kind, value: last.value, value2: last.value2))
+                            .font(.title3.bold().monospacedDigit())
+                            .foregroundStyle(LabColors.color(BodyLogic.status(kind, value: last.value, value2: last.value2)))
+                        Text(kind.unit).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Quick entry: starts on your last reading, so a small change is a tap or two.
+struct BodyEntrySheet: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    let kind: BodyKind
+    let last: BodyReading?
+
+    @State private var value: Double = 0
+    @State private var value2: Double = 80
+    @State private var date = Date()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    numberRow(kind == .bloodPressure ? "Systolic" : kind.title, value: $value, step: kind.step)
+                    if kind == .bloodPressure {
+                        numberRow("Diastolic", value: $value2, step: 1)
+                    }
+                    DatePicker("When", selection: $date, in: ...Date())
+                } footer: {
+                    if let last {
+                        Text("Last: \(BodyLogic.display(kind, value: last.value, value2: last.value2)) \(kind.unit), \(last.date.formatted(.relative(presentation: .named)))")
+                    }
+                }
+            }
+            .navigationTitle(kind.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        context.insert(BodyReading(kind: kind, value: value, value2: kind == .bloodPressure ? value2 : nil, date: date))
+                        try? context.save()
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(value <= 0)
+                    .accessibilityIdentifier("body.save")
+                }
+            }
+            .onAppear {
+                value = last?.value ?? kind.start
+                value2 = last?.value2 ?? 80
+            }
+        }
+    }
+
+    private func numberRow(_ title: String, value: Binding<Double>, step: Double) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField("0", value: value, format: .number.precision(.fractionLength(0...1)))
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .font(.title3.monospacedDigit().weight(.semibold))
+                .frame(width: 90)
+            Text(kind.unit).foregroundStyle(.secondary)
+            Stepper("", value: value, step: step).labelsHidden()
+        }
+    }
+}
+
+/// One measure over time, with its history (swipe to delete a mistake).
+struct BodyKindView: View {
+    @Environment(\.modelContext) private var context
+    let kind: BodyKind
+    @Query(sort: \BodyReading.date, order: .reverse) private var all: [BodyReading]
+    @State private var adding = false
+
+    private var rows: [BodyReading] { all.filter { $0.kind == kind } }
+
+    var body: some View {
+        List {
+            if rows.count >= 2 {
+                Section {
+                    Chart(rows) { r in
+                        LineMark(x: .value("Date", r.date), y: .value(kind.title, r.value))
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(by: .value("Series", kind == .bloodPressure ? "Systolic" : kind.title))
+                        if let d = r.value2 {
+                            LineMark(x: .value("Date", r.date), y: .value(kind.title, d))
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(by: .value("Series", "Diastolic"))
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .chartLegend(kind == .bloodPressure ? .visible : .hidden)
+                    .frame(height: 200)
+                    .padding(.vertical, 6)
+                }
+            }
+            Section("History") {
+                ForEach(rows) { r in
+                    HStack {
+                        Text(r.date, format: .dateTime.day().month(.abbreviated).hour().minute())
+                        Spacer()
+                        Text("\(BodyLogic.display(kind, value: r.value, value2: r.value2)) \(kind.unit)")
+                            .font(.body.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(LabColors.color(BodyLogic.status(kind, value: r.value, value2: r.value2)))
+                    }
+                }
+                .onDelete { idx in
+                    for i in idx { context.delete(rows[i]) }
+                    try? context.save()
+                }
+            }
+        }
+        .navigationTitle(kind.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { adding = true } label: { Image(systemName: "plus") }
+            }
+        }
+        .sheet(isPresented: $adding) {
+            BodyEntrySheet(kind: kind, last: rows.first).presentationDetents([.medium])
+        }
+    }
+}

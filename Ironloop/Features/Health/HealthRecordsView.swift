@@ -1,0 +1,421 @@
+import Charts
+import PDFKit
+import SwiftData
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Lab reports: scan or import one, and every test becomes a trend you can follow across labs.
+struct HealthRecordsView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \LabReport.date, order: .reverse) private var reports: [LabReport]
+    @Query(sort: \LabResult.date) private var results: [LabResult]
+
+    @State private var scanning = false
+    @State private var importing = false
+    @State private var pdfPages: [UIImage] = []
+    @State private var opened: LabReport?
+    @State private var problem: String?
+
+    private let tint = Module.health.tint
+
+    /// Latest result per test, most recent report first.
+    private var latest: [LabResult] {
+        var seen: [String: LabResult] = [:]
+        for r in results {
+            let k = r.key.lowercased()
+            if let old = seen[k], old.date > r.date { continue }
+            seen[k] = r
+        }
+        return seen.values.sorted { ($0.section, $0.key) < ($1.section, $1.key) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                addCard
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.orange)
+                }
+                if reports.isEmpty {
+                    Card {
+                        Text("Scan a lab report and every test becomes a trend here, matched across labs. Out-of-range results are pulled to the top.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } else {
+                    let flagged = latest.filter { $0.flag == .high || $0.flag == .low }
+                    if !flagged.isEmpty {
+                        section("Outside the range", rows: flagged)
+                    }
+                    section("All tests", rows: latest.filter { $0.flag != .high && $0.flag != .low })
+                    reportList
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .moduleBackground()
+        .navigationTitle("Health records")
+        .navigationBarTitleDisplayMode(.large)
+        .tint(tint)
+        .sheet(isPresented: $scanning, onDismiss: { pdfPages = [] }) {
+            PhotoScanSheet(
+                title: "Scan a report",
+                hint: "Photograph each page that has results, up to six. Flat, well lit and the whole page in frame works best.",
+                tint: tint,
+                maxPhotos: 6,
+                maxSide: 2200,
+                initial: pdfPages
+            ) { jpegs in
+                let r = try await ServerAPI.scanLab(jpegs: jpegs)
+                guard !r.unreadable, !r.tests.isEmpty else { return false }
+                opened = save(r, pages: jpegs)
+                return true
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
+            guard case let .success(url) = result else { return }
+            let pages = Self.render(pdf: url, maxPages: 6)
+            if pages.isEmpty {
+                problem = "Couldn't open that PDF."
+            } else {
+                problem = nil
+                pdfPages = pages
+                scanning = true
+            }
+        }
+        .navigationDestination(item: $opened) { report in
+            LabReportView(report: report)
+        }
+    }
+
+    private var addCard: some View {
+        HStack(spacing: 12) {
+            Button { pdfPages = []; scanning = true } label: {
+                Label("Scan a report", systemImage: "doc.viewfinder")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(tint, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .accessibilityIdentifier("health.scan")
+            Button { importing = true } label: {
+                Label("PDF", systemImage: "doc.fill")
+                    .font(.headline)
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 20)
+                    .background(tint.opacity(0.15), in: Capsule())
+            }
+            .accessibilityIdentifier("health.pdf")
+        }
+        .padding(.top, 4)
+    }
+
+    private func section(_ title: String, rows: [LabResult]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.title3.bold()).padding(.leading, 4)
+            Card(padding: 6) {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                        NavigationLink { LabTestView(key: r.key) } label: {
+                            LabRow(result: r, history: history(r.key))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("health.test.\(r.key)")
+                        if i < rows.count - 1 { Divider().padding(.leading, 14) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var reportList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Reports").font(.title3.bold()).padding(.leading, 4)
+            Card(padding: 6) {
+                VStack(spacing: 0) {
+                    ForEach(Array(reports.enumerated()), id: \.element.id) { i, rep in
+                        NavigationLink { LabReportView(report: rep) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(rep.date, format: .dateTime.day().month(.abbreviated).year()).font(.body.weight(.medium))
+                                    let n = results.filter { $0.reportID == rep.id }.count
+                                    Text([rep.lab, "\(n) tests"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("health.report.\(i)")
+                        if i < reports.count - 1 { Divider().padding(.leading, 12) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func history(_ key: String) -> [LabLogic.Point] {
+        results.filter { LabLogic.sameKey($0.key, key) }.compactMap { r in r.value.map { LabLogic.Point(date: r.date, value: $0) } }
+    }
+
+    private func save(_ r: ServerAPI.LabScan, pages: [Data]) -> LabReport {
+        let date = LabLogic.date(r.date) ?? .now
+        let report = LabReport(date: date, lab: r.lab.trimmingCharacters(in: .whitespaces))
+        report.pages = pages
+        context.insert(report)
+        for t in r.tests where !(t.value == nil && t.text.isEmpty) {
+            let res = LabResult(reportID: report.id, date: date, key: LabLogic.normalisedKey(t.key, name: t.name), name: t.name)
+            res.value = t.value
+            res.text = t.text
+            res.unit = t.unit
+            res.low = t.low
+            res.high = t.high
+            res.flagRaw = t.flag
+            res.section = t.section
+            context.insert(res)
+        }
+        try? context.save()
+        return report
+    }
+
+    /// Renders up to `maxPages` PDF pages as images for reading.
+    static func render(pdf url: URL, maxPages: Int) -> [UIImage] {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let doc = PDFDocument(url: url) else { return [] }
+        return (0..<min(doc.pageCount, maxPages)).compactMap { i in
+            guard let page = doc.page(at: i) else { return nil }
+            let box = page.bounds(for: .mediaBox)
+            let scale = 2200 / max(box.width, box.height)
+            return page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox)
+        }
+    }
+}
+
+/// One test: name, latest value coloured by range, and a small trend.
+private struct LabRow: View {
+    let result: LabResult
+    let history: [LabLogic.Point]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(result.key).font(.body.weight(.medium)).foregroundStyle(.primary)
+                Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if history.count >= 2 {
+                Chart(history, id: \.date) { p in
+                    LineMark(x: .value("Date", p.date), y: .value("Value", p.value))
+                        .interpolationMethod(.monotone)
+                    PointMark(x: .value("Date", p.date), y: .value("Value", p.value)).symbolSize(12)
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .foregroundStyle(LabColors.color(result.flag))
+                .frame(width: 56, height: 26)
+            }
+            Text(valueText)
+                .font(.body.weight(.semibold).monospacedDigit())
+                .foregroundStyle(LabColors.color(result.flag))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    private var valueText: String {
+        if let v = result.value { return LabLogic.format(v) + (result.unit.isEmpty ? "" : " " + result.unit) }
+        return result.text
+    }
+
+    private var subtitle: String {
+        let range = LabLogic.range(low: result.low, high: result.high)
+        return [result.date.formatted(.dateTime.day().month(.abbreviated).year()), range.isEmpty ? "" : "range \(range)"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+enum LabColors {
+    static func color(_ f: LabFlag) -> Color {
+        switch f {
+        case .high, .low: .orange
+        case .normal: .green
+        case .none: .primary
+        }
+    }
+
+    static func word(_ f: LabFlag) -> String {
+        switch f {
+        case .high: "High"
+        case .low: "Low"
+        case .normal: "In range"
+        case .none: ""
+        }
+    }
+}
+
+/// Every reading of one test over time, with its reference range shaded.
+struct LabTestView: View {
+    let key: String
+    @Query(sort: \LabResult.date, order: .reverse) private var all: [LabResult]
+    @Query private var reports: [LabReport]
+
+    private var rows: [LabResult] { all.filter { LabLogic.sameKey($0.key, key) } }
+    private var points: [LabLogic.Point] { rows.compactMap { r in r.value.map { LabLogic.Point(date: r.date, value: $0) } } }
+
+    var body: some View {
+        List {
+            if let latest = rows.first {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(latest.value.map(LabLogic.format) ?? latest.text)
+                                .font(.system(size: 44, weight: .bold, design: .rounded))
+                                .foregroundStyle(LabColors.color(latest.flag))
+                            Text(latest.unit).font(.title3).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(LabColors.word(latest.flag)).font(.subheadline.weight(.semibold)).foregroundStyle(LabColors.color(latest.flag))
+                        }
+                        if let change = LabLogic.change(points, unit: latest.unit) {
+                            Text(change).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        let range = LabLogic.range(low: latest.low, high: latest.high)
+                        if !range.isEmpty {
+                            Text("Reference range \(range) \(latest.unit)").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    if points.count >= 2 {
+                        Chart {
+                            if let band = LabLogic.band(low: latest.low, high: latest.high, values: points.map(\.value)) {
+                                RectangleMark(yStart: .value("Low", band.lowerBound), yEnd: .value("High", band.upperBound))
+                                    .foregroundStyle(.green.opacity(0.12))
+                            }
+                            ForEach(points, id: \.date) { p in
+                                LineMark(x: .value("Date", p.date), y: .value("Value", p.value))
+                                    .interpolationMethod(.monotone)
+                                PointMark(x: .value("Date", p.date), y: .value("Value", p.value))
+                            }
+                        }
+                        .foregroundStyle(Module.health.tint)
+                        .frame(height: 200)
+                        .padding(.vertical, 6)
+                    }
+                }
+            }
+            Section("History") {
+                ForEach(rows) { r in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.date, format: .dateTime.day().month(.abbreviated).year())
+                            let lab = reports.first { $0.id == r.reportID }?.lab ?? ""
+                            if !lab.isEmpty { Text(lab).font(.footnote).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Text((r.value.map(LabLogic.format) ?? r.text) + (r.unit.isEmpty ? "" : " " + r.unit))
+                            .font(.body.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(LabColors.color(r.flag))
+                    }
+                }
+            }
+            if let name = rows.first?.name, name != key {
+                Section {} footer: { Text("Printed as \u{201C}\(name)\u{201D}.") }
+            }
+        }
+        .navigationTitle(key)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// One report: its results by panel, its date (fixable), and the original pages.
+struct LabReportView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var report: LabReport
+    @Query private var all: [LabResult]
+    @State private var confirmDelete = false
+    @State private var page: PageRef?
+
+    private struct PageRef: Identifiable { let id: Int }
+
+    private var rows: [LabResult] { all.filter { $0.reportID == report.id } }
+    private var sections: [String] { Array(Set(rows.map(\.section))).sorted() }
+
+    var body: some View {
+        List {
+            Section {
+                DatePicker("Sample date", selection: $report.date, displayedComponents: .date)
+                TextField("Lab", text: $report.lab)
+            }
+            ForEach(sections, id: \.self) { s in
+                Section(s.isEmpty ? "Results" : s) {
+                    ForEach(rows.filter { $0.section == s }) { r in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.name)
+                                let range = LabLogic.range(low: r.low, high: r.high)
+                                if !range.isEmpty { Text("range \(range)").font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            Text((r.value.map(LabLogic.format) ?? r.text) + (r.unit.isEmpty ? "" : " " + r.unit))
+                                .font(.body.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(LabColors.color(r.flag))
+                        }
+                    }
+                }
+            }
+            let pages = report.pages
+            if !pages.isEmpty {
+                Section("Pages") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(pages.indices, id: \.self) { i in
+                                if let img = UIImage(data: pages[i]) {
+                                    Button { page = PageRef(id: i) } label: {
+                                        Image(uiImage: img).resizable().scaledToFill()
+                                            .frame(width: 90, height: 120)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Delete report", role: .destructive) { confirmDelete = true }
+            }
+        }
+        .navigationTitle(report.lab.isEmpty ? "Report" : report.lab)
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: report.date) { _, d in
+            // The results follow the report's date, so trends stay right.
+            for r in rows { r.date = d }
+            try? context.save()
+        }
+        .confirmationDialog("Delete this report?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                for r in rows { context.delete(r) }
+                context.delete(report)
+                try? context.save()
+                dismiss()
+            }
+        } message: {
+            Text("Its results leave your trends too.")
+        }
+        .fullScreenCover(item: $page) { ref in
+            NavigationStack {
+                ScrollView([.vertical, .horizontal]) {
+                    if let img = UIImage(data: report.pages[ref.id]) {
+                        Image(uiImage: img).resizable().scaledToFit().frame(width: UIScreen.main.bounds.width * 1.6)
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { page = nil } } }
+            }
+        }
+    }
+}

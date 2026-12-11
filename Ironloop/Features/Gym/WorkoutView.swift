@@ -463,15 +463,15 @@ private struct RestBanner: View {
 enum RestNotifier {
     private static let id = "rest-timer"
 
-    static func schedule(at date: Date) {
+    static func schedule(at date: Date, title: String = "Rest over", body: String = "Time for your next set.") {
         // UI tests must not trigger the system permission alert.
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
-            content.title = "Rest over"
-            content.body = "Time for your next set."
+            content.title = title
+            content.body = body
             content.sound = .default
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
             center.removePendingNotificationRequests(withIdentifiers: [id])

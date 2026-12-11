@@ -215,6 +215,44 @@ final class ScreenshotTests: XCTestCase {
         snap("99b-capture-new-list")
     }
 
+    func testHealthRecordsTour() {
+        tap("home.health")
+        snap("60-health")
+        tap("health.test.Vitamin D")
+        snap("61-health-test")
+        back()
+        tap("health.report.0")
+        snap("62-health-report")
+    }
+
+    func testBodyTour() {
+        tap("home.body")
+        snap("63-body")
+        tap("body.kind.bloodPressure")
+        snap("64-body-bp")
+        back()
+        tap("body.add")
+        app.buttons["Weight"].firstMatch.tap()
+        snap("65-body-add")
+    }
+
+    func testRecipesTour() {
+        tap("home.recipes")
+        snap("66-recipes")
+        tap("recipes.item.Dal tadka")
+        snap("67-recipe")
+        tap("recipe.shop")
+        snap("68-recipe-shopped")
+        tap("recipe.cook")
+        snap("69-cook")
+        tap("cook.next")
+        snap("69b-cook-step2")
+        app.buttons["Close"].firstMatch.tap()
+        back()
+        tap("recipes.add")
+        snap("70-recipe-add")
+    }
+
     func testHomeTilesSetting() {
         tap("home.settings")
         tap("settings.tiles")

@@ -1,0 +1,74 @@
+import XCTest
+@testable import Ironloop
+
+final class LabLogicTests: XCTestCase {
+    func testFlagTrustsRangeThenPrintedFlag() {
+        XCTAssertEqual(LabLogic.flag(value: 5.9, low: nil, high: 5.7, printed: ""), .high)
+        XCTAssertEqual(LabLogic.flag(value: 18, low: 30, high: 100, printed: "normal"), .low)
+        XCTAssertEqual(LabLogic.flag(value: 50, low: 30, high: 100, printed: "high"), .normal)
+        XCTAssertEqual(LabLogic.flag(value: nil, low: nil, high: nil, printed: "high"), .high)
+        XCTAssertEqual(LabLogic.flag(value: 3, low: nil, high: nil, printed: ""), LabFlag.none)
+    }
+
+    func testChangeAndRange() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let a = cal.date(from: DateComponents(year: 2026, month: 3, day: 5))!
+        let b = cal.date(from: DateComponents(year: 2026, month: 11, day: 5))!
+        let pts = [LabLogic.Point(date: b, value: 5.9), LabLogic.Point(date: a, value: 5.6)]
+        XCTAssertTrue(LabLogic.change(pts, unit: "%")!.hasPrefix("Up 0.3 % since"))
+        XCTAssertNil(LabLogic.change([pts[0]], unit: ""))
+        XCTAssertEqual(LabLogic.range(low: 30, high: 100), "30–100")
+        XCTAssertEqual(LabLogic.range(low: nil, high: 5.7), "under 5.7")
+        XCTAssertEqual(LabLogic.band(low: nil, high: 100, values: [120, 90]), 0...100)
+        XCTAssertNotNil(LabLogic.date("2026-11-05"))
+        XCTAssertNil(LabLogic.date("Nov 2026"))
+        XCTAssertTrue(LabLogic.sameKey("HbA1c", "hba1c"))
+    }
+
+    func testBodyReadingsFromAScan() {
+        let r = BodyLogic.readings(weight: nil, systolic: 132, diastolic: 86, pulse: 71, glucose: nil, spo2: nil, temperature: nil)
+        XCTAssertEqual(r.map(\.0), [.bloodPressure, .pulse])
+        XCTAssertEqual(BodyLogic.display(.bloodPressure, value: 132, value2: 86), "132/86")
+        XCTAssertEqual(BodyLogic.display(.weight, value: 73.14, value2: nil), "73.1")
+        XCTAssertEqual(BodyLogic.status(.bloodPressure, value: 142, value2: 85), .high)
+        XCTAssertEqual(BodyLogic.status(.spo2, value: 97), .normal)
+    }
+}
+
+final class RecipeLogicTests: XCTestCase {
+    func testScalingReadsLikeACook() {
+        let rice = RecipeIngredient(name: "basmati rice", quantity: 1, unit: "cup", note: "")
+        XCTAssertEqual(RecipeLogic.amount(rice, base: 2, servings: 3), "1½ cup")
+        XCTAssertEqual(RecipeLogic.amount(rice, base: 4, servings: 1), "¼ cup")
+        XCTAssertEqual(RecipeLogic.fraction(2.0), "2")
+        XCTAssertEqual(RecipeLogic.fraction(0.34), "⅓")
+        XCTAssertEqual(RecipeLogic.fraction(133.3), "133")
+        XCTAssertEqual(RecipeLogic.amount(RecipeIngredient(name: "salt", quantity: nil, unit: "", note: "to taste"), base: 2, servings: 4), "")
+    }
+
+    func testCabinetMatching() {
+        let stock = ["India Gate Basmati Rice 5 kg", "Toor dal", "Onions"]
+        XCTAssertTrue(RecipeLogic.matches(ingredient: "basmati rice", item: stock[0]))
+        XCTAssertTrue(RecipeLogic.matches(ingredient: "onion", item: "Onions"))
+        XCTAssertFalse(RecipeLogic.matches(ingredient: "brown rice", item: stock[0]))
+        let ing = [RecipeIngredient(name: "basmati rice", quantity: 1, unit: "cup", note: ""),
+                   RecipeIngredient(name: "water", quantity: 2, unit: "cup", note: ""),
+                   RecipeIngredient(name: "ghee", quantity: 1, unit: "tbsp", note: "")]
+        XCTAssertEqual(RecipeLogic.missing(ing, have: stock).map(\.name), ["ghee"])
+        XCTAssertEqual(RecipeLogic.coverage(ing, have: stock), 2.0 / 3, accuracy: 0.001)
+    }
+
+    func testTypedLines() {
+        let a = RecipeLogic.parse("1 1/2 cups basmati rice, washed")
+        XCTAssertEqual(a, RecipeIngredient(name: "basmati rice", quantity: 1.5, unit: "cups", note: "washed"))
+        XCTAssertEqual(RecipeLogic.parse("2 onions").name, "onions")
+        XCTAssertEqual(RecipeLogic.parse("2 onions").unit, "")
+        XCTAssertEqual(RecipeLogic.parse("Salt to taste").quantity, nil)
+        XCTAssertEqual(RecipeLogic.line(a), "1.5 cups basmati rice, washed")
+        XCTAssertEqual(RecipeLogic.minutes(in: "Simmer for 10-12 minutes"), 10)
+        XCTAssertEqual(RecipeLogic.minutes(in: "Stir well"), nil)
+        XCTAssertTrue(RecipeLogic.isLink(" https://example.com/dal "))
+        XCTAssertFalse(RecipeLogic.isLink("dal tadka"))
+    }
+}

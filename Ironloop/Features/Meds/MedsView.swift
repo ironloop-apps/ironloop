@@ -228,7 +228,12 @@ struct MedsView: View {
     }
 
     private func scheduleLine(_ med: Medication) -> String {
-        guard med.isActive else { return "Paused" }
+        guard med.isActive else {
+            if let end = med.endDate, MedLogic.courseEnded(end: end, now: .now) {
+                return "Course finished \(end.formatted(.dateTime.day().month(.abbreviated)))"
+            }
+            return "Paused"
+        }
         let times = med.times.map(MedLogic.timeLabel(minutes:)).joined(separator: ", ")
         let days = med.weekdays.isEmpty ? "Daily" : med.weekdays.sorted().map { Calendar.current.shortWeekdaySymbols[$0 - 1] }.joined(separator: " ")
         return [med.dose, "\(days) · \(times)"].filter { !$0.isEmpty }.joined(separator: " · ")

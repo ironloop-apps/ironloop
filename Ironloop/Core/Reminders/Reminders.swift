@@ -73,6 +73,7 @@ enum Reminders {
         guard !isTesting else { return }
         StaleWorkout.tidy(context: context)
         CountdownLogic.rollYearly(context: context)
+        MedLogic.closeEndedCourses(context: context)
         MedNotifier.reschedule(context: context)
         HabitNotifier.reschedule(context: context)
         CabinetNotifier.reschedule(context: context)

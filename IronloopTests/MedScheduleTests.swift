@@ -76,3 +76,14 @@ final class MedFormDefaultsTests: XCTestCase {
         XCTAssertEqual(MedLogic.toggled(note: note, chip: "After food"), "With water")
     }
 }
+
+final class MedCourseTests: XCTestCase {
+    func testCourseEndsTheDayAfterItsLastDay() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let last = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 21))!
+        XCTAssertFalse(MedLogic.courseEnded(end: last, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 23))!, calendar: cal))
+        XCTAssertTrue(MedLogic.courseEnded(end: last, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 0, minute: 5))!, calendar: cal))
+        XCTAssertFalse(MedLogic.courseEnded(end: nil, now: .now, calendar: cal))
+    }
+}

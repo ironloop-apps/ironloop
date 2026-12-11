@@ -1,3 +1,4 @@
+import SwiftData
 import Foundation
 
 /// Pure schedule logic, kept free of SwiftData so it can be unit tested.
@@ -43,6 +44,25 @@ enum DoseState: Equatable {
 }
 
 enum MedLogic {
+    /// A course is over the day after its last day.
+    static func courseEnded(end: Date?, now: Date, calendar: Calendar = .current) -> Bool {
+        guard let end else { return false }
+        return calendar.startOfDay(for: end) < calendar.startOfDay(for: now)
+    }
+
+    /// Pauses medicines whose course has ended, so they leave the schedule, Home and the
+    /// Emergency card by themselves. Their history stays.
+    @MainActor
+    static func closeEndedCourses(context: ModelContext, now: Date = .now) {
+        let meds = (try? context.fetch(FetchDescriptor<Medication>())) ?? []
+        var changed = false
+        for med in meds where med.isActive && courseEnded(end: med.endDate, now: now) {
+            med.isActive = false
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+
     /// Times (minutes after midnight) other medicines already use, most common first, so a new
     /// medicine lands on the same reminder as the rest.
     static func usualTimes(_ existing: [[Int]]) -> [Int] {

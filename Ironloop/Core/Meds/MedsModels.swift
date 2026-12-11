@@ -77,3 +77,18 @@ enum MedForm: String, CaseIterable, Identifiable {
         }
     }
 }
+
+extension MedLogic {
+    /// Pauses medicines whose course has ended, so they leave the schedule, Home and the
+    /// Emergency card by themselves. Their history stays.
+    @MainActor
+    static func closeEndedCourses(context: ModelContext, now: Date = .now) {
+        let meds = (try? context.fetch(FetchDescriptor<Medication>())) ?? []
+        var changed = false
+        for med in meds where med.isActive && courseEnded(end: med.endDate, now: now) {
+            med.isActive = false
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+}

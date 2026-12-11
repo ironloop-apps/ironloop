@@ -29,6 +29,11 @@ enum ReminderPlan {
         let subject: UUID?
         /// The dose time or the habit's day.
         let slot: Date?
+        /// Other medicines due at the same moment, sharing this one reminder.
+        var others: [UUID] = []
+
+        /// Every medicine this reminder covers.
+        var subjects: [UUID] { (subject.map { [$0] } ?? []) + others }
     }
 
     static let nagAfter: TimeInterval = 30 * 60
@@ -63,12 +68,26 @@ enum ReminderPlan {
             }
         }
         items.sort { $0.fireAt < $1.fireAt }
+        items = sharedByTime(items)
         guard !items.isEmpty else { return [] }
         var kept = Array(items.prefix(budget - 1))
         if let last = kept.last {
             kept.append(Item(id: "med-keepgoing", kind: .keepGoing, fireAt: last.fireAt.addingTimeInterval(3600), subject: nil, slot: nil))
         }
         return kept
+    }
+
+    /// Doses (or nudges) at the same minute become one reminder, so three morning pills are
+    /// one notification and one "Taken" tap, not three.
+    static func sharedByTime(_ items: [Item]) -> [Item] {
+        var out: [Item] = []
+        var index: [String: Int] = [:]
+        for item in items {
+            guard item.kind == .dose || item.kind == .nag, let s = item.subject else { out.append(item); continue }
+            let key = "\(item.kind)@\(Int(item.fireAt.timeIntervalSince1970))"
+            if let i = index[key] { out[i].others.append(s) } else { index[key] = out.count; out.append(item) }
+        }
+        return out
     }
 
     /// One reminder per scheduled day for the next week; today's is left out once done.

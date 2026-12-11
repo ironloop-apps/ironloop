@@ -45,6 +45,22 @@ final class ReminderPlanTests: XCTestCase {
         XCTAssertEqual(Set(plan.map(\.id)).count, 10, "ids must be unique")
     }
 
+    func testSameTimeDosesShareOneReminder() {
+        let a = med([9 * 60]), b = med([9 * 60]), c = med([21 * 60])
+        let plan = ReminderPlan.meds([a, b, c], logged: [], now: at(11, 8), budget: 36, calendar: cal)
+        let nine = plan.filter { $0.kind == .dose && $0.fireAt == at(11, 9) }
+        XCTAssertEqual(nine.count, 1)
+        XCTAssertEqual(Set(nine[0].subjects), [a.id, b.id])
+        let nag = plan.filter { $0.kind == .nag && $0.fireAt == at(11, 9, 30) }
+        XCTAssertEqual(nag.count, 1)
+        XCTAssertEqual(nag[0].subjects.count, 2)
+        XCTAssertEqual(plan.first { $0.fireAt == at(11, 21) }?.subjects, [c.id])
+        // Once one is taken, the other keeps its own reminder.
+        let after = ReminderPlan.meds([a, b], logged: [ReminderPlan.doseKey(a.id, at(11, 9))], now: at(11, 8), budget: 36, calendar: cal)
+        XCTAssertEqual(after.first { $0.fireAt == at(11, 9) }?.subjects, [b.id])
+        XCTAssertEqual(Set(plan.map(\.id)).count, plan.count, "ids must be unique")
+    }
+
     func testDosesBeforeAddingAreIgnored() {
         let plan = ReminderPlan.meds([med([9 * 60], created: at(11, 12))], logged: [], now: at(11, 12), budget: 36, calendar: cal)
         XCTAssertFalse(plan.contains { $0.slot == at(11, 9) })

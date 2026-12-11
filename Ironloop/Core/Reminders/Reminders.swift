@@ -98,7 +98,8 @@ enum Reminders {
     /// What a reminder button tap is about, pulled out of the notification.
     struct Tap: Sendable {
         let action: String
-        let med: UUID?
+        /// Every medicine the reminder covers (several when doses share a time).
+        let meds: [UUID]
         let slot: Date?
         let habit: UUID?
         let capture: UUID?
@@ -108,25 +109,31 @@ enum Reminders {
         init(action: String, content: UNNotificationContent) {
             self.action = action
             let info = content.userInfo
-            med = (info["med"] as? String).flatMap(UUID.init(uuidString:))
+            meds = Self.medIDs(info)
             slot = (info["slot"] as? Double).map(Date.init(timeIntervalSince1970:))
             habit = (info["habit"] as? String).flatMap(UUID.init(uuidString:))
             capture = (info["capture"] as? String).flatMap(UUID.init(uuidString:))
             title = content.title
             body = content.body
         }
+
+        static func medIDs(_ info: [AnyHashable: Any]) -> [UUID] {
+            if let all = info["meds"] as? [String] { return all.compactMap(UUID.init(uuidString:)) }
+            return [(info["med"] as? String).flatMap(UUID.init(uuidString:))].compactMap { $0 }
+        }
     }
 
     /// Handles a tap on a reminder button. Runs in the background; the app does not open.
     static func handle(_ tap: Tap) {
         let context = IntentStore.container.mainContext
-        if let medID = tap.med, let scheduled = tap.slot {
-            let med = (try? context.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == medID })))?.first
+        if let medID = tap.meds.first, let scheduled = tap.slot {
+            let ids = tap.meds
+            let meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter { ids.contains($0.id) }
             switch tap.action {
-            case "taken": if let med { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
-            case "skip": if let med { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
+            case "taken": for med in meds { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
+            case "skip": for med in meds { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
             case "snooze":
-                let again = MedNotifier.content(title: tap.title, body: tap.body, med: medID, slot: scheduled)
+                let again = MedNotifier.content(title: tap.title, body: tap.body, meds: ids, slot: scheduled)
                 UNUserNotificationCenter.current().add(UNNotificationRequest(
                     identifier: snoozeID(med: medID, scheduled: scheduled), content: again,
                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)))

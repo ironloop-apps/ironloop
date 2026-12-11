@@ -6,17 +6,18 @@ import UserNotifications
 /// Taken / Remind me in 10 min / Skip buttons. Doses already logged get no reminder.
 enum MedNotifier {
     private static let prefix = "med-"
-    /// iOS keeps at most 64 pending requests: meds 36, habits 14, cabinet 12, rest timer 1.
+    /// iOS keeps at most 64 pending requests: meds 32, habits 12, cabinet 10, capture 8, rest timer 1.
     static let budget = 32
 
-    static func content(title: String, body: String, med: UUID, slot: Date) -> UNMutableNotificationContent {
+    static func content(title: String, body: String, meds: [UUID], slot: Date) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
         content.threadIdentifier = "meds"
         content.categoryIdentifier = Reminders.medCategory
-        content.userInfo = ["med": med.uuidString, "slot": slot.timeIntervalSince1970]
+        // "med" is the first one (older reminders and snoozes only carry that); "meds" is all of them.
+        content.userInfo = ["med": meds.first?.uuidString ?? "", "meds": meds.map(\.uuidString), "slot": slot.timeIntervalSince1970]
         return content
     }
 
@@ -36,12 +37,20 @@ enum MedNotifier {
             let trigger = UNCalendarNotificationTrigger(dateMatching: fire, repeats: false)
             switch item.kind {
             case .dose, .nag:
-                guard let id = item.subject, let med = byID[id], let slot = item.slot else { return nil }
+                let group = item.subjects.compactMap { byID[$0] }
+                guard let med = group.first, let slot = item.slot else { return nil }
+                let time = slot.formatted(date: .omitted, time: .shortened)
+                if group.count > 1 {
+                    let names = ListFormatter.localizedString(byJoining: group.map(\.name))
+                    let title = item.kind == .dose ? "\(group.count) medicines due" : "Did you take your \(time) medicines?"
+                    return UNNotificationRequest(identifier: item.id,
+                                                 content: content(title: title, body: names, meds: group.map(\.id), slot: slot), trigger: trigger)
+                }
                 let details = [med.dose, med.instructions].filter { !$0.isEmpty }.joined(separator: " · ")
                 let body = item.kind == .dose
                     ? (details.isEmpty ? "Time for your dose." : details)
-                    : "Did you take your \(slot.formatted(date: .omitted, time: .shortened)) dose?"
-                return UNNotificationRequest(identifier: item.id, content: content(title: med.name, body: body, med: id, slot: slot), trigger: trigger)
+                    : "Did you take your \(time) dose?"
+                return UNNotificationRequest(identifier: item.id, content: content(title: med.name, body: body, meds: [med.id], slot: slot), trigger: trigger)
             case .keepGoing:
                 let c = UNMutableNotificationContent()
                 c.title = "Medicine reminders"
@@ -65,9 +74,10 @@ enum MedNotifier {
         // A nudge for a dose that's now logged may already be on screen: clear it.
         center.getDeliveredNotifications { delivered in
             let stale = delivered.filter { n in
-                guard let m = n.request.content.userInfo["med"] as? String, let mid = UUID(uuidString: m),
-                      let ts = n.request.content.userInfo["slot"] as? Double else { return false }
-                return logged.contains(ReminderPlan.doseKey(mid, Date(timeIntervalSince1970: ts)))
+                let ids = Reminders.Tap.medIDs(n.request.content.userInfo)
+                guard !ids.isEmpty, let ts = n.request.content.userInfo["slot"] as? Double else { return false }
+                let slot = Date(timeIntervalSince1970: ts)
+                return ids.allSatisfy { logged.contains(ReminderPlan.doseKey($0, slot)) }
             }
             center.removeDeliveredNotifications(withIdentifiers: stale.map(\.request.identifier))
         }

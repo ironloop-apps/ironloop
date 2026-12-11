@@ -202,6 +202,11 @@ final class ScreenshotTests: XCTestCase {
             tap("capture.send")
         }
         snap("98-capture")
+        let show = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Added to'")).firstMatch
+        if show.waitForExistence(timeout: 2) {
+            show.tap()
+            snap("98b-capture-reminder")
+        }
         tap("capture.editLists")
         _ = app.buttons["lists.add"].waitForExistence(timeout: 3)
         tap("lists.add")

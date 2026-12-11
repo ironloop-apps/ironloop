@@ -92,7 +92,7 @@ struct GoalsView: View {
     @State private var adding = false
     @State private var editing: Goal?
     @State private var addingTo: Goal?
-    @State private var amount = 0.0
+    @State private var amount = ""
 
     private let tint = Module.goals.tint
     private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks) }
@@ -105,7 +105,7 @@ struct GoalsView: View {
                 } else {
                     ForEach(active) { g in
                         GoalCard(goal: g, value: progress.value(g), fraction: progress.fraction(g),
-                                 onAdd: g.kind == .manual ? { amount = 0; addingTo = g } : nil)
+                                 onAdd: g.kind == .manual ? { amount = ""; addingTo = g } : nil)
                             .contentShape(Rectangle())
                             .onTapGesture { editing = g }
                             .accessibilityAddTraits(.isButton)
@@ -130,15 +130,19 @@ struct GoalsView: View {
         .sheet(isPresented: $adding) { GoalEditView(goal: nil) }
         .sheet(item: $editing) { GoalEditView(goal: $0) }
         .alert(addingTo.map { "Add to \($0.title)" } ?? "", isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
-            TextField(addingTo?.unit.isEmpty == false ? "How many \(addingTo!.unit)" : "How much", value: $amount, format: .number)
+            TextField(addingTo.map { GoalCard.isMoney($0.unit) ? "\($0.unit) to add" : ($0.unit.isEmpty ? "How much" : "How many \($0.unit)") } ?? "",
+                      text: $amount)
                 .keyboardType(.decimalPad)
             Button("Add") {
-                if let g = addingTo, amount != 0 { g.current += amount; markCompleted() }
+                if let g = addingTo, let v = Double(amount.replacingOccurrences(of: ",", with: "")), v != 0 {
+                    g.current += v
+                    markCompleted()
+                }
                 addingTo = nil
             }
             Button("Cancel", role: .cancel) { addingTo = nil }
         } message: {
-            if let g = addingTo { Text("Now at \(GoalCard.grouped(g.current)) of \(GoalCard.grouped(g.target)).") }
+            if let g = addingTo { Text("Now at \(GoalCard.amount(g.current, unit: g.unit)) of \(GoalCard.amount(g.target, unit: g.unit)).") }
         }
         .onAppear(perform: markCompleted)
         .onChange(of: goals.map { [$0.target, $0.current] }) { markCompleted() }
@@ -263,13 +267,19 @@ private struct GoalCard: View {
         case .workouts: s = "\(v) of \(t) workouts"
         case .streak: s = "\(v) of \(t) days"
         case .manual:
-            if ["₹", "$", "€", "£"].contains(goal.unit) {
-                s = "\(goal.unit)\(Self.grouped(value)) of \(goal.unit)\(Self.grouped(goal.target))"
-            } else {
-                s = "\(Self.grouped(value)) of \(Self.grouped(goal.target))" + (goal.unit.isEmpty ? "" : " \(goal.unit)")
-            }
+            s = Self.isMoney(goal.unit)
+                ? "\(Self.amount(value, unit: goal.unit)) of \(Self.amount(goal.target, unit: goal.unit))"
+                : "\(Self.grouped(value)) of \(Self.amount(goal.target, unit: goal.unit))"
         }
         return s
+    }
+
+    static func isMoney(_ unit: String) -> Bool { ["₹", "$", "€", "£"].contains(unit) }
+
+    /// "₹22,000", "4 books", "3".
+    static func amount(_ v: Double, unit: String) -> String {
+        if isMoney(unit) { return unit + grouped(v) }
+        return grouped(v) + (unit.isEmpty ? "" : " \(unit)")
     }
 
     /// Indian digit grouping (1,00,000) for whole numbers, one decimal otherwise.

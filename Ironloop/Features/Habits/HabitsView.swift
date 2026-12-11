@@ -28,7 +28,8 @@ struct HabitsView: View {
                     VStack(spacing: 12) {
                         ForEach(habits) { habit in
                             HabitCard(habit: habit, done: done(habit), today: today, tint: tint,
-                                      onToggle: { toggle(habit) }, onEdit: { editing = habit })
+                                      onToggle: { toggle(habit) }, onEdit: { editing = habit },
+                                      onToggleDay: { toggle(habit, day: $0) })
                         }
                     }
                 }
@@ -97,11 +98,14 @@ struct HabitsView: View {
         )
     }
 
-    private func toggle(_ habit: Habit) {
-        if let existing = checks.first(where: { $0.habitID == habit.id && $0.day == today }) {
+    /// Ticks (or unticks) a day; past days can be fixed from the week strip.
+    private func toggle(_ habit: Habit, day: Date? = nil) {
+        let day = day ?? today
+        guard day <= today else { return }
+        if let existing = checks.first(where: { $0.habitID == habit.id && $0.day == day }) {
             context.delete(existing)
         } else {
-            context.insert(HabitCheck(habitID: habit.id, day: today))
+            context.insert(HabitCheck(habitID: habit.id, day: day))
         }
         try? context.save()
         HabitNotifier.reschedule(context: context)
@@ -115,6 +119,7 @@ private struct HabitCard: View {
     let tint: Color
     let onToggle: () -> Void
     let onEdit: () -> Void
+    var onToggleDay: (Date) -> Void = { _ in }
 
     private var isDone: Bool { done.contains(today) }
     private var scheduledToday: Bool { HabitLogic.isScheduled(habit.weekdays, on: today) }
@@ -153,7 +158,7 @@ private struct HabitCard: View {
                 .accessibilityLabel(isDone ? "Done today, tap to undo" : "Mark done today")
                 .accessibilityIdentifier("habit.\(habit.name)")
             }
-            WeekStrip(done: done, weekdays: habit.weekdays, today: today, tint: tint)
+            WeekStrip(done: done, weekdays: habit.weekdays, today: today, tint: tint, name: habit.name, onTap: onToggleDay)
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -161,11 +166,14 @@ private struct HabitCard: View {
 }
 
 /// Last seven days as dots: filled when done, ring when scheduled but missed, faint when off.
+/// Tap a day to fix it when you forgot to tick it.
 private struct WeekStrip: View {
     let done: Set<Date>
     let weekdays: [Int]
     let today: Date
     let tint: Color
+    var name = ""
+    var onTap: (Date) -> Void = { _ in }
 
     var body: some View {
         let cal = Calendar.current
@@ -184,6 +192,13 @@ private struct WeekStrip: View {
                         .frame(width: 18, height: 18)
                 }
                 .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { onTap(day) }
+                .sensoryFeedback(.selection, trigger: hit)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(day.formatted(.dateTime.weekday(.wide)) + (hit ? ", done" : ", not done"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("habitday.\(name).\(cal.dateComponents([.day], from: today, to: day).day ?? 0)")
             }
         }
     }

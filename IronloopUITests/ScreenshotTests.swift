@@ -142,6 +142,9 @@ final class ScreenshotTests: XCTestCase {
     func testHabitsTour() {
         tap("home.habits")
         snap("50-habits")
+        // Stretch was missed 3 days ago: fix it from the week strip.
+        tap("habitday.Stretch 10 min.-3")
+        snap("50b-habit-fixed-day")
         tap("habits.add")
         snap("51-habit-new")
     }

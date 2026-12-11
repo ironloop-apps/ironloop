@@ -152,6 +152,7 @@ struct CaptureView: View {
     @State private var warning: String?
     @State private var filed: String?
     @State private var editingLists = false
+    @State private var justDone: CaptureItem?
     @FocusState private var typing: Bool
 
     private let tint = Color.pink
@@ -193,12 +194,12 @@ struct CaptureView: View {
                         .listRowBackground(Color.clear)
                 }
                 ForEach(shown) { item in
-                    CaptureRow(item: item, tint: tint)
+                    CaptureRow(item: item, tint: tint) { markDone(item) }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { context.delete(item) } label: { Label("Delete", systemImage: "trash") }
                         }
                         .swipeActions(edge: .leading) {
-                            Button { item.done = true } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
+                            Button { markDone(item) } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
                         }
                         .contextMenu {
                             Menu("Remind me", systemImage: "bell") {
@@ -218,7 +219,29 @@ struct CaptureView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
         }
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                if let item = justDone {
+                    // A mis-swipe is one tap to put back.
+                    HStack {
+                        Label("Done: \(item.text)", systemImage: "checkmark.circle.fill").lineLimit(1)
+                        Spacer()
+                        Button("Undo") {
+                            item.done = false
+                            withAnimation { justDone = nil }
+                        }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("capture.undo")
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                composer
+            }
+        }
         .moduleBackground()
         .navigationTitle("Capture")
         .navigationBarTitleDisplayMode(.large)
@@ -238,6 +261,16 @@ struct CaptureView: View {
         }
         .onChange(of: lists.map(\.key)) {
             if !lists.contains(where: { $0.key == selected }) { selected = CaptureBucket.inbox.rawValue }
+        }
+    }
+
+    private func markDone(_ item: CaptureItem) {
+        item.done = true
+        withAnimation { justDone = item }
+        let id = item.id
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if justDone?.id == id { withAnimation { justDone = nil } }
         }
     }
 
@@ -393,10 +426,11 @@ struct CaptureListsEditor: View {
 private struct CaptureRow: View {
     @Bindable var item: CaptureItem
     let tint: Color
+    var onDone: () -> Void = {}
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Button { item.done.toggle() } label: {
+            Button { if item.done { item.done = false } else { onDone() } } label: {
                 Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(item.done ? tint : .secondary)
             }
             .buttonStyle(.plain)

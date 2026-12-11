@@ -72,6 +72,7 @@ enum Reminders {
     static func refreshAll(context: ModelContext) {
         guard !isTesting else { return }
         StaleWorkout.tidy(context: context)
+        CountdownLogic.rollYearly(context: context)
         MedNotifier.reschedule(context: context)
         HabitNotifier.reschedule(context: context)
         CabinetNotifier.reschedule(context: context)

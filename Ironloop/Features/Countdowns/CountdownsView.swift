@@ -10,6 +10,8 @@ final class Countdown {
     var since: Bool = false
     var symbol: String = "star.fill"
     var createdAt: Date = Date()
+    /// Birthdays, anniversaries: moves to next year once the day has passed.
+    var yearly: Bool = false
 
     init(title: String, date: Date, since: Bool = false, symbol: String = "star.fill") {
         self.title = title
@@ -23,6 +25,37 @@ enum CountdownLogic {
     /// Whole days between today and the date: positive in the future.
     static func days(to date: Date, from now: Date = .now, calendar: Calendar = .current) -> Int {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+    }
+
+    /// A yearly date that has passed moves to its next occurrence (29 Feb lands on 28 Feb).
+    static func nextYearly(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> Date {
+        let today = calendar.startOfDay(for: now)
+        var d = date
+        var n = 0
+        while calendar.startOfDay(for: d) < today, n < 200,
+              let next = calendar.date(byAdding: .year, value: 1, to: d) {
+            d = next
+            n += 1
+        }
+        return d
+    }
+
+    /// Titles that are almost always yearly.
+    static func looksYearly(_ title: String) -> Bool {
+        let t = title.lowercased()
+        return ["birthday", "bday", "anniversary", "diwali", "holi", "christmas", "new year"].contains { t.contains($0) }
+    }
+
+    /// Rolls every passed yearly countdown forward. Run when the app comes forward.
+    @MainActor
+    static func rollYearly(context: ModelContext) {
+        let items = (try? context.fetch(FetchDescriptor<Countdown>(predicate: #Predicate { $0.yearly && !$0.since }))) ?? []
+        var changed = false
+        for c in items {
+            let next = nextYearly(c.date)
+            if next != c.date { c.date = next; changed = true }
+        }
+        if changed { try? context.save() }
     }
 
     static func label(days: Int, since: Bool) -> String {
@@ -66,6 +99,7 @@ struct CountdownsView: View {
         .navigationTitle("Countdowns")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
+        .onAppear { CountdownLogic.rollYearly(context: context) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { adding = true } label: { Image(systemName: "plus") }
@@ -173,6 +207,9 @@ struct CountdownEditView: View {
     @State private var title = ""
     @State private var date = Calendar.current.date(byAdding: .day, value: 30, to: .now) ?? .now
     @State private var since = false
+    @State private var yearly = false
+    /// Once you flip the switch yourself, the title stops guessing it.
+    @State private var yearlyTouched = false
     @State private var symbol = "airplane"
     @State private var confirmDelete = false
 
@@ -193,6 +230,13 @@ struct CountdownEditView: View {
                     }
                     .pickerStyle(.segmented)
                     DatePicker(since ? "Since" : "Date", selection: $date, displayedComponents: .date)
+                    if !since {
+                        Toggle("Repeats every year", isOn: Binding(get: { yearly }, set: { yearly = $0; yearlyTouched = true }))
+                            .accessibilityIdentifier("countdown.yearly")
+                    }
+                }
+                .onChange(of: title) { _, t in
+                    if !yearlyTouched, item == nil { yearly = CountdownLogic.looksYearly(t) }
                 }
                 Section("Icon") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 10) {
@@ -236,6 +280,8 @@ struct CountdownEditView: View {
                 title = item.title
                 date = item.date
                 since = item.since
+                yearly = item.yearly
+                yearlyTouched = true
                 symbol = item.symbol
             }
         }
@@ -250,6 +296,8 @@ struct CountdownEditView: View {
         target.title = title.trimmingCharacters(in: .whitespaces)
         target.date = date
         target.since = since
+        target.yearly = yearly && !since
+        if target.yearly { target.date = CountdownLogic.nextYearly(date) }
         target.symbol = symbol
         try? context.save()
         dismiss()

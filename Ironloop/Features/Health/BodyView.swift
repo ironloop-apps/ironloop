@@ -101,7 +101,7 @@ private struct BodyCard: View {
             HStack(spacing: 14) {
                 IconBadge(symbol: kind.symbol, tint: Module.body.tint, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(kind.title).font(.headline).foregroundStyle(.primary)
+                    Text(kind.title).font(.headline).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
                     if let last {
                         Text(last.date, format: .relative(presentation: .named)).font(.footnote).foregroundStyle(.secondary)
                     }

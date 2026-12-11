@@ -47,9 +47,13 @@ struct RecipesView: View {
                 } else {
                     let ready = search.isEmpty ? shown.filter { !$0.ingredients.isEmpty && RecipeLogic.coverage($0.ingredients, have: stock) >= 0.8 } : []
                     if !ready.isEmpty { list("You can make", ready) }
-                    let favs = search.isEmpty ? shown.filter(\.favourite) : []
+                    let favs = search.isEmpty ? shown.filter { $0.favourite && !ready.contains($0) } : []
                     if !favs.isEmpty { list("Favourites", favs) }
-                    list(search.isEmpty ? "All recipes" : "Results", shown)
+                    // Each recipe shows once: the rest go under "Other recipes".
+                    let rest = shown.filter { !ready.contains($0) && !favs.contains($0) }
+                    if !rest.isEmpty {
+                        list(!search.isEmpty ? "Results" : (ready.isEmpty && favs.isEmpty ? "All recipes" : "Other recipes"), rest)
+                    }
                 }
             }
             .padding(.horizontal, 20)
@@ -304,7 +308,7 @@ struct RecipeView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { recipe.favourite.toggle(); try? context.save() } label: {
-                    Image(systemName: recipe.favourite ? "star.fill" : "star")
+                    Image(systemName: recipe.favourite ? "star.fill" : "star").foregroundStyle(tint)
                 }
                 .accessibilityLabel(recipe.favourite ? "Remove from favourites" : "Add to favourites")
                 Button("Edit") { editing = true }
@@ -399,6 +403,7 @@ struct CookModeView: View {
                 .presentationDetents([.medium, .large])
             }
         }
+        .tint(tint)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: index) { _, _ in timerEnds = nil }

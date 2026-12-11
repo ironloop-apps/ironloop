@@ -232,10 +232,11 @@ private struct LabRow: View {
         return result.text
     }
 
+    /// The range is what matters at a glance; dates are on the test's own page.
     private var subtitle: String {
         let range = LabLogic.range(low: result.low, high: result.high)
-        return [result.date.formatted(.dateTime.day().month(.abbreviated).year()), range.isEmpty ? "" : "range \(range)"]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
+        if range.isEmpty { return result.date.formatted(.dateTime.month(.abbreviated).year()) }
+        return "Range " + range + (result.unit.isEmpty ? "" : " " + result.unit)
     }
 }
 

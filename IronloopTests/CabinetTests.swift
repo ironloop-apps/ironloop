@@ -39,4 +39,13 @@ final class ShoppingLogicTests: XCTestCase {
         XCTAssertTrue(ShoppingLogic.alreadyListed("ORS sachets", in: ["Buy ors sachets", "Call mom"]))
         XCTAssertFalse(ShoppingLogic.alreadyListed("Band-aids", in: ["Buy ORS sachets"]))
     }
+
+    func testRestockTicksOffOnlyItsEntry() {
+        XCTAssertTrue(ShoppingLogic.isEntry("Buy ORS sachets", for: "ors sachets"))
+        XCTAssertFalse(ShoppingLogic.isEntry("Call chemist about ORS sachets", for: "ORS sachets"))
+        XCTAssertTrue(ShoppingLogic.justRestocked(before: 1, after: 10, lowAt: 2))
+        XCTAssertFalse(ShoppingLogic.justRestocked(before: 5, after: 6, lowAt: 2))
+        XCTAssertFalse(ShoppingLogic.justRestocked(before: 1, after: 2, lowAt: 2))
+        XCTAssertFalse(ShoppingLogic.justRestocked(before: 0, after: 5, lowAt: nil))
+    }
 }

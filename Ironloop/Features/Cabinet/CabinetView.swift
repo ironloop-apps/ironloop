@@ -210,6 +210,8 @@ private struct ItemRow: View {
         item.updatedAt = .now
         if ShoppingLogic.justWentLow(before: before, after: item.quantity, lowAt: item.lowAt) {
             Shopping.add(item.name, context: context)
+        } else if ShoppingLogic.justRestocked(before: before, after: item.quantity, lowAt: item.lowAt) {
+            Shopping.bought(item.name, context: context)
         }
     }
 }

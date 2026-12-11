@@ -71,6 +71,7 @@ enum Reminders {
     /// Re-plans everything. Called at launch, when the app comes forward and on background refresh.
     static func refreshAll(context: ModelContext) {
         guard !isTesting else { return }
+        StaleWorkout.tidy(context: context)
         MedNotifier.reschedule(context: context)
         HabitNotifier.reschedule(context: context)
         CabinetNotifier.reschedule(context: context)

@@ -344,11 +344,39 @@ private struct RestockView: View {
     @Bindable var med: Medication
     @State private var added = 30
 
+    /// Whatever you added last time for this medicine; packs are usually the same size.
+    private var lastKey: String { "refill.last.\(med.id.uuidString)" }
+    private var unitWord: String { med.form == .tablet || med.form == .capsule ? med.form.title.lowercased() + "s" : "units" }
+    private var choices: [Int] {
+        var list: [Int] = []
+        let last = UserDefaults.standard.integer(forKey: lastKey)
+        for n in [last, 10, 15, 30] where n > 0 && !list.contains(n) { list.append(n) }
+        return list
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                Stepper("Add \(added) \(med.form == .tablet || med.form == .capsule ? med.form.title.lowercased() + "s" : "units")", value: $added, in: 1...500, step: 5)
-                LabeledContent("New total", value: "\((med.stock ?? 0) + added)")
+                Section {
+                    HStack(spacing: 8) {
+                        ForEach(choices, id: \.self) { n in
+                            Button { added = n } label: {
+                                Text("\(n)")
+                                    .font(.headline.monospacedDigit())
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(added == n ? Module.meds.tint : Color(.tertiarySystemFill), in: Capsule())
+                                    .foregroundStyle(added == n ? Color.white : Color.primary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Stepper("Add \(added) \(unitWord)", value: $added, in: 1...500)
+                    LabeledContent("New total", value: "\((med.stock ?? 0) + added)")
+                }
+            }
+            .onAppear {
+                let last = UserDefaults.standard.integer(forKey: lastKey)
+                if last > 0 { added = last }
             }
             .navigationTitle("Refill \(med.name)")
             .navigationBarTitleDisplayMode(.inline)
@@ -357,7 +385,10 @@ private struct RestockView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         med.stock = (med.stock ?? 0) + added
+                        UserDefaults.standard.set(added, forKey: lastKey)
+                        Shopping.bought(med.name, context: context)
                         try? context.save()
+                        MedNotifier.reschedule(context: context)
                         dismiss()
                     }
                 }

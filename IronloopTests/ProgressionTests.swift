@@ -1,6 +1,19 @@
 import XCTest
 @testable import Ironloop
 
+final class StaleWorkoutTests: XCTestCase {
+    func testOpenWorkoutsCloseThemselves() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let h = { (x: Double) in start.addingTimeInterval(x * 3600) }
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.5)], now: h(2)), .keep)
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2), h(0.9)], now: h(6)), .finish(at: h(0.9)))
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [], now: h(5)), .discard)
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [], now: h(1)), .keep)
+        // Still going after a long session: the last set was recent.
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(4.5)], now: h(5)), .keep)
+    }
+}
+
 final class ProgressionTests: XCTestCase {
     private let p = Prescription(sets: 3, low: 8, high: 12)
 

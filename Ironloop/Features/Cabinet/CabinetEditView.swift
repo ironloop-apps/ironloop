@@ -168,6 +168,7 @@ struct CabinetEditView: View {
     }
 
     private func save() {
+        let before = item?.quantity
         let target = item ?? {
             let i = CabinetItem(kind: kind, name: name)
             context.insert(i)
@@ -184,6 +185,9 @@ struct CabinetEditView: View {
         target.usedFor = usedFor.trimmingCharacters(in: .whitespaces)
         target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         target.updatedAt = .now
+        if let before, ShoppingLogic.justRestocked(before: before, after: target.quantity, lowAt: target.lowAt) {
+            Shopping.bought(target.name, context: context)
+        }
         try? context.save()
         CabinetNotifier.reschedule(context: context)
         dismiss()

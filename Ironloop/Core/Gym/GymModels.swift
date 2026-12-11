@@ -223,3 +223,39 @@ enum GymSeed {
         try? context.save()
     }
 }
+
+/// Workouts left open by mistake close themselves, so the Gym screen never stays stuck "in progress".
+enum StaleWorkout: Equatable {
+    case keep
+    /// Save it as finished at the last ticked set.
+    case finish(at: Date)
+    /// Nothing was ticked: drop it.
+    case discard
+
+    static let idle: TimeInterval = 4 * 3600
+
+    static func decide(startedAt: Date, doneAt: [Date], now: Date) -> StaleWorkout {
+        let last = doneAt.max()
+        guard now.timeIntervalSince(last ?? startedAt) > idle else { return .keep }
+        guard let last else { return .discard }
+        return .finish(at: last)
+    }
+
+    @MainActor
+    static func tidy(context: ModelContext, now: Date = .now) {
+        let open = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt == nil }))) ?? []
+        var changed = false
+        for session in open {
+            let done = session.sets.filter(\.done)
+            switch decide(startedAt: session.startedAt, doneAt: done.map { $0.loggedAt ?? session.startedAt }, now: now) {
+            case .keep: continue
+            case .discard: context.delete(session)
+            case .finish(let at):
+                for set in session.sets where !set.done { context.delete(set) }
+                session.finishedAt = at
+            }
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+}

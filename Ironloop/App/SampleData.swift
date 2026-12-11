@@ -6,12 +6,15 @@ enum SampleData {
     static func seed(_ context: ModelContext) {
         let cal = Calendar.current
         let today = cal.startOfDay(for: .now)
+        GymSeed.seedPlanIfNeeded(context, force: true)
         // Six sessions over the last two weeks, alternating A/B, with steady progress.
         for n in 0..<6 {
             let daysAgo = 15 - n * 2 - (n / 2)
             let start = cal.date(byAdding: .day, value: -daysAgo, to: today)!.addingTimeInterval(18 * 3600)
             let day = n.isMultiple(of: 2) ? BeginnerProgram.dayA : BeginnerProgram.dayB
             let session = WorkoutSession(dayID: day.id, startedAt: start)
+            session.title = day.title
+            session.order = day.slots.map(\.exerciseID)
             context.insert(session)
             let round = n / 2
             for slot in day.slots {

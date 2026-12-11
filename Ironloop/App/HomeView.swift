@@ -4,6 +4,7 @@ import SwiftUI
 /// Launcher: one tile per live module, each opening its own space.
 struct HomeView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @Query(sort: \WorkoutDay.order) private var gymDays: [WorkoutDay]
     @Query private var meds: [Medication]
     @Query private var doseLogs: [DoseLog]
     @Query private var cabinet: [CabinetItem]
@@ -122,7 +123,8 @@ struct HomeView: View {
         case .gym:
             let history = GymHistory(sessions)
             if sessions.contains(where: { !$0.isFinished }) { return "Workout in progress" }
-            return "Next: \(BeginnerProgram.nextDay(afterLast: history.lastDayID).title)"
+            guard let next = GymPlan.nextDay(gymDays.map(\.program), afterLast: history.lastDayID) else { return "Set up your plan" }
+            return "Next: \(next.title)"
         case .meds:
             let day = Calendar.current.startOfDay(for: .now)
             let active = meds.filter(\.isActive)

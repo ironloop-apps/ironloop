@@ -55,23 +55,74 @@ final class ProgressionTests: XCTestCase {
         XCTAssertNil(Progression.estimatedOneRepMax(weight: 0, reps: 5))
     }
 
-    func testProgramAlternates() {
-        XCTAssertEqual(BeginnerProgram.nextDay(afterLast: nil).id, "A")
-        XCTAssertEqual(BeginnerProgram.nextDay(afterLast: "A").id, "B")
-        XCTAssertEqual(BeginnerProgram.nextDay(afterLast: "B").id, "A")
+    func testPlanRotatesThroughAnyNumberOfDays() {
+        let a = ProgramDay(id: "A", title: "A", slots: [])
+        let b = ProgramDay(id: "B", title: "B", slots: [])
+        let c = ProgramDay(id: "x-3", title: "C", slots: [])
+        XCTAssertNil(GymPlan.nextDay([], afterLast: "A"))
+        XCTAssertEqual(GymPlan.nextDay([a, b], afterLast: nil)?.id, "A")
+        XCTAssertEqual(GymPlan.nextDay([a, b], afterLast: "A")?.id, "B")
+        XCTAssertEqual(GymPlan.nextDay([a, b], afterLast: "B")?.id, "A")
+        XCTAssertEqual(GymPlan.nextDay([a, b, c], afterLast: "B")?.id, "x-3")
+        XCTAssertEqual(GymPlan.nextDay([a, b, c], afterLast: "x-3")?.id, "A")
+        // A deleted day falls back to the first one.
+        XCTAssertEqual(GymPlan.nextDay([b, c], afterLast: "A")?.id, "B")
     }
 
-    func testLibraryLoadsAndProgramExercisesExist() {
-        XCTAssertGreaterThanOrEqual(ExerciseLibrary.all.count, 12)
+    func testFreeWorkoutsDontMoveTheRotation() {
+        let done = WorkoutSession(dayID: "A", startedAt: Date().addingTimeInterval(-86400))
+        done.finishedAt = done.startedAt.addingTimeInterval(3600)
+        let free = WorkoutSession(dayID: GymPlan.freeDayID, startedAt: Date().addingTimeInterval(-3600))
+        free.finishedAt = .now
+        XCTAssertEqual(GymHistory([done, free]).lastDayID, "A")
+    }
+
+    func testEstimatedMinutes() {
+        let day = ProgramDay(id: "A", title: "A", slots: [
+            .init(exerciseID: "x", prescription: .init(sets: 3, low: 8, high: 12), restSeconds: 90),
+            .init(exerciseID: "y", prescription: .init(sets: 3, low: 8, high: 12), restSeconds: 60),
+        ])
+        // 300 + 3*130 + 3*100 = 990 s ≈ 16.5 min → 15.
+        XCTAssertEqual(GymPlan.estimatedMinutes(day), 15)
+    }
+
+    func testGuidedLibraryIsCompleteWithPhotos() {
+        XCTAssertEqual(ExerciseLibrary.guided.count, 24)
         for slot in BeginnerProgram.days.flatMap(\.slots) {
             XCTAssertNotNil(ExerciseLibrary.exercise(slot.exerciseID), "missing \(slot.exerciseID)")
         }
-        for ex in ExerciseLibrary.all {
+        for ex in ExerciseLibrary.guided {
+            XCTAssertEqual(ex.source, .guided)
             XCTAssertFalse(ex.cues.isEmpty, "\(ex.id) has no cues")
             XCTAssertFalse(ex.mistakes.isEmpty, "\(ex.id) has no mistakes")
+            XCTAssertEqual(ex.images.count, 2, "\(ex.id) needs start and end photos")
+            for name in ex.images {
+                XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "jpg"), "\(ex.id): photo \(name) not bundled")
+            }
             for link in [ex.easier, ex.harder].compactMap({ $0 }) {
                 XCTAssertNotNil(ExerciseLibrary.exercise(link), "\(ex.id) links to missing \(link)")
             }
         }
+    }
+
+    func testDatabaseLoadsWithoutClashes() {
+        XCTAssertGreaterThan(ExerciseLibrary.database.count, 800)
+        XCTAssertNotNil(ExerciseLibrary.photoBase)
+        let ids = (ExerciseLibrary.guided + ExerciseLibrary.database).map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count, "duplicate exercise ids")
+        for ex in ExerciseLibrary.database {
+            XCTAssertEqual(ex.source, .database)
+            XCTAssertFalse(ex.name.isEmpty)
+        }
+        XCTAssertTrue(ExerciseLibrary.database.contains { $0.measure == .minutes })
+    }
+
+    func testWeightStepOverride() {
+        XCTAssertEqual(ExerciseLibrary.increment(for: "db-shoulder-press"), 1)
+        ExerciseLibrary.incrementOverrides["db-shoulder-press"] = 2.5
+        defer { ExerciseLibrary.incrementOverrides = [:] }
+        XCTAssertEqual(ExerciseLibrary.increment(for: "db-shoulder-press"), 2.5)
+        // Bodyweight exercises still get a usable step if weight is ever added.
+        XCTAssertEqual(ExerciseLibrary.increment(for: "push-up"), 2.5)
     }
 }

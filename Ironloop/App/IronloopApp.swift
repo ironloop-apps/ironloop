@@ -21,14 +21,18 @@ struct IronloopApp: App {
 
 @MainActor
 enum AppStore {
-    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self]
+    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self, WorkoutDay.self, DaySlot.self, CustomExercise.self, ExercisePreference.self]
 
     static func makeContainer(uiTesting: Bool) -> ModelContainer {
         let schema = Schema(models)
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: uiTesting)
         do {
             let container = try ModelContainer(for: schema, configurations: config)
-            if uiTesting { SampleData.seed(container.mainContext) }
+            if uiTesting {
+                SampleData.seed(container.mainContext)
+            } else {
+                GymSeed.seedPlanIfNeeded(container.mainContext)
+            }
             return container
         } catch {
             fatalError("Could not open the data store: \(error)")
@@ -39,5 +43,25 @@ enum AppStore {
 struct RootView: View {
     var body: some View {
         HomeView()
+            .modifier(GymRegistry())
+    }
+}
+
+/// Mirrors your own exercises and weight steps into `ExerciseLibrary` so lookups by id see them.
+struct GymRegistry: ViewModifier {
+    @Query private var custom: [CustomExercise]
+    @Query private var prefs: [ExercisePreference]
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: sync)
+            .onChange(of: custom.map { [$0.id, $0.name, $0.categoryRaw, $0.measureRaw, $0.equipment, $0.notes, "\($0.photo?.count ?? 0)"] }) { sync() }
+            .onChange(of: prefs.map { "\($0.exerciseID)=\($0.increment)" }) { sync() }
+    }
+
+    private func sync() {
+        ExerciseLibrary.custom = Dictionary(custom.map { ($0.id, $0.exercise) }, uniquingKeysWith: { a, _ in a })
+        ExerciseLibrary.customPhotos = Dictionary(custom.compactMap { c in c.photo.map { (c.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        ExerciseLibrary.incrementOverrides = Dictionary(prefs.map { ($0.exerciseID, $0.increment) }, uniquingKeysWith: { _, b in b })
     }
 }

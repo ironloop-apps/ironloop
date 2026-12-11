@@ -2,50 +2,81 @@ import SwiftData
 import SwiftUI
 import UserNotifications
 
-/// Logs a session set by set, with a rest timer after each completed set.
+/// Logs a session set by set, with a rest timer after each completed set. Exercises and sets
+/// can be added, swapped or removed while you train.
 struct WorkoutView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Bindable var session: WorkoutSession
     let history: GymHistory
 
+    @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
     @State private var restEnds: Date?
     @State private var guide: Exercise?
     @State private var confirmFinish = false
+    @State private var adding = false
+    @State private var swapping: String?
 
     private let tint = Module.gym.tint
 
-    private var day: ProgramDay {
-        BeginnerProgram.days.first { $0.id == session.dayID } ?? BeginnerProgram.dayA
+    private var planDay: ProgramDay? { days.first { $0.id == session.dayID }?.program }
+    private var doneCount: Int { session.sets.filter(\.done).count }
+
+    /// Exercise ids in display order, including any from older sessions without an order.
+    private var exerciseIDs: [String] {
+        var ids = session.order
+        for set in session.sets.sorted(by: { $0.index < $1.index }) where !ids.contains(set.exerciseID) {
+            ids.append(set.exerciseID)
+        }
+        return ids
     }
 
-    private var doneCount: Int { session.sets.filter(\.done).count }
+    private func slot(for id: String) -> ProgramDay.Slot {
+        if let s = planDay?.slots.first(where: { $0.exerciseID == id }) { return s }
+        let measure = ExerciseLibrary.exercise(id)?.measure ?? .weightReps
+        return ProgramDay.Slot(exerciseID: id, prescription: measure.defaultPrescription)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     progressHeader
-                    ForEach(day.slots) { slot in
-                        if let ex = ExerciseLibrary.exercise(slot.exerciseID) {
+                    ForEach(exerciseIDs, id: \.self) { id in
+                        if let ex = ExerciseLibrary.exercise(id) {
+                            let slot = slot(for: id)
                             ExerciseCard(
                                 exercise: ex,
                                 target: history.target(for: slot),
-                                sets: session.sets(for: ex.id),
+                                sets: session.sets(for: id),
                                 onGuide: { guide = ex },
                                 onToggle: { completed in
-                                    if completed { startRest() }
+                                    if completed { startRest(slot.restSeconds) }
                                     try? context.save()
-                                }
+                                },
+                                onAddSet: { addSet(id) },
+                                onRemoveSet: { removeLastSet(id) },
+                                onSwap: { swapping = id },
+                                onRemove: { remove(id) }
                             )
                         }
                     }
+                    Button { adding = true } label: {
+                        Label("Add exercise", systemImage: "plus")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(tint)
+                    .accessibilityIdentifier("workout.addExercise")
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 120)
             }
             .moduleBackground()
-            .navigationTitle(day.title)
+            .navigationTitle(Self.title(of: session, days: days.map(\.program)))
             .navigationBarTitleDisplayMode(.inline)
             .tint(tint)
             .toolbar {
@@ -76,13 +107,53 @@ struct WorkoutView: View {
                         }
                 }
             }
+            .sheet(isPresented: $adding) {
+                NavigationStack {
+                    LibraryView { ex in
+                        addExercise(ex.id)
+                        adding = false
+                    }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { adding = false } } }
+                }
+            }
+            .sheet(item: Binding(get: { swapping.map(SwapTarget.init) }, set: { swapping = $0?.id })) { target in
+                NavigationStack {
+                    LibraryView { ex in
+                        swap(target.id, to: ex.id)
+                        swapping = nil
+                    }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { swapping = nil } } }
+                }
+            }
             .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
-                Button("Finish and save") { finish() }
+                if doneCount > 0 {
+                    Button("Finish and save") { finish() }
+                }
+                Button("Discard workout", role: .destructive) { discard() }
                 Button("Keep going", role: .cancel) {}
             } message: {
-                Text("\(doneCount) of \(session.sets.count) sets done.")
+                Text(doneCount > 0 ? "\(doneCount) of \(session.sets.count) sets done." : "No sets ticked off yet, so there's nothing to save.")
             }
         }
+    }
+
+    private struct SwapTarget: Identifiable { let id: String }
+
+    static func title(of session: WorkoutSession, days: [ProgramDay]) -> String {
+        if !session.title.isEmpty { return session.title }
+        if let d = days.first(where: { $0.id == session.dayID }) { return d.title }
+        if let d = BeginnerProgram.days.first(where: { $0.id == session.dayID }) { return d.title }
+        return "Workout"
+    }
+
+    /// Adds sets for an exercise using its suggested target, and puts it at the end of the order.
+    static func addSets(to session: WorkoutSession, exerciseID: String, prescription: Prescription, history: GymHistory) {
+        let target = history.target(for: ProgramDay.Slot(exerciseID: exerciseID, prescription: prescription))
+        let start = session.sets(for: exerciseID).count
+        for i in 0..<prescription.sets {
+            session.sets.append(LoggedSet(exerciseID: exerciseID, index: start + i, weight: target.weight, reps: target.reps))
+        }
+        if !session.order.contains(exerciseID) { session.order.append(exerciseID) }
     }
 
     private var progressHeader: some View {
@@ -101,8 +172,53 @@ struct WorkoutView: View {
         .padding(.top, 8)
     }
 
-    private func startRest() {
-        let end = Date().addingTimeInterval(TimeInterval(BeginnerProgram.restSeconds))
+    private func addExercise(_ id: String) {
+        if session.order.isEmpty { session.order = exerciseIDs }
+        Self.addSets(to: session, exerciseID: id, prescription: slot(for: id).prescription, history: history)
+        try? context.save()
+    }
+
+    private func addSet(_ id: String) {
+        let sets = session.sets(for: id)
+        let last = sets.last
+        let fallback = history.target(for: slot(for: id))
+        session.sets.append(LoggedSet(exerciseID: id, index: (last?.index ?? -1) + 1,
+                                      weight: last?.weight ?? fallback.weight, reps: last?.reps ?? fallback.reps))
+        try? context.save()
+    }
+
+    private func removeLastSet(_ id: String) {
+        guard let last = session.sets(for: id).last(where: { !$0.done }) else { return }
+        context.delete(last)
+        try? context.save()
+    }
+
+    private func remove(_ id: String) {
+        if session.order.isEmpty { session.order = exerciseIDs }
+        for set in session.sets(for: id) { context.delete(set) }
+        session.order.removeAll { $0 == id }
+        try? context.save()
+    }
+
+    /// Replaces an exercise for today. Sets already done stay with the old exercise.
+    private func swap(_ old: String, to new: String) {
+        guard old != new else { return }
+        if session.order.isEmpty { session.order = exerciseIDs }
+        let pending = session.sets(for: old).filter { !$0.done }
+        let count = max(pending.count, 1)
+        pending.forEach(context.delete)
+        let anyDone = session.sets(for: old).contains(where: \.done)
+        if let i = session.order.firstIndex(of: old) {
+            if anyDone { session.order.insert(new, at: i + 1) } else { session.order[i] = new }
+        }
+        var p = slot(for: new).prescription
+        p = Prescription(sets: count, low: p.low, high: p.high)
+        Self.addSets(to: session, exerciseID: new, prescription: p, history: history)
+        try? context.save()
+    }
+
+    private func startRest(_ seconds: Int) {
+        let end = Date().addingTimeInterval(TimeInterval(seconds))
         restEnds = end
         RestNotifier.schedule(at: end)
     }
@@ -117,6 +233,13 @@ struct WorkoutView: View {
         RestNotifier.cancel()
         dismiss()
     }
+
+    private func discard() {
+        context.delete(session)
+        try? context.save()
+        RestNotifier.cancel()
+        dismiss()
+    }
 }
 
 private struct ExerciseCard: View {
@@ -125,28 +248,51 @@ private struct ExerciseCard: View {
     let sets: [LoggedSet]
     let onGuide: () -> Void
     let onToggle: (Bool) -> Void
+    let onAddSet: () -> Void
+    let onRemoveSet: () -> Void
+    let onSwap: () -> Void
+    let onRemove: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 12) {
+                Button(action: onGuide) {
+                    ExerciseThumb(exercise: exercise, size: 48)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Form guide")
+                .accessibilityIdentifier("guide.\(exercise.id)")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(exercise.name).font(.title3.bold())
                     Text(target.note).font(.footnote).foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button(action: onGuide) {
-                    Image(systemName: "info.circle.fill")
+                Spacer(minLength: 0)
+                Menu {
+                    Button(action: onGuide) { Label("How to do it", systemImage: "info.circle") }
+                    Button(action: onAddSet) { Label("Add a set", systemImage: "plus") }
+                    if sets.contains(where: { !$0.done }) {
+                        Button(action: onRemoveSet) { Label("Remove last set", systemImage: "minus") }
+                    }
+                    Button(action: onSwap) { Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath") }
+                    Button(role: .destructive, action: onRemove) { Label("Remove from workout", systemImage: "trash") }
+                } label: {
+                    Image(systemName: "ellipsis.circle.fill")
                         .font(.title2)
                         .symbolRenderingMode(.hierarchical)
                 }
-                .accessibilityLabel("Form guide")
-                .accessibilityIdentifier("guide.\(exercise.id)")
+                .accessibilityLabel("Exercise options")
+                .accessibilityIdentifier("menu.\(exercise.id)")
             }
             VStack(spacing: 8) {
                 ForEach(sets) { set in
                     SetRow(set: set, exercise: exercise, onToggle: onToggle)
                 }
             }
+            Button(action: onAddSet) {
+                Label("Add set", systemImage: "plus").font(.footnote.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("addSet.\(exercise.id)")
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -167,12 +313,12 @@ private struct SetRow: View {
                 .frame(width: 26, height: 26)
                 .background(Color(.tertiarySystemFill), in: Circle())
             if exercise.measure == .weightReps {
-                Stepper(value: $set.weight, step: max(exercise.increment, 0.5), unit: "kg", id: "w.\(exercise.id).\(set.index)")
+                Stepper(value: $set.weight, step: ExerciseLibrary.increment(for: exercise.id), unit: "kg", id: "w.\(exercise.id).\(set.index)")
             }
             Stepper(
                 value: Binding(get: { Double(set.reps) }, set: { set.reps = max(0, Int($0)) }),
-                step: exercise.measure == .seconds ? 5 : 1,
-                unit: exercise.measure == .seconds ? "sec" : "reps",
+                step: exercise.measure.step,
+                unit: exercise.measure.unit,
                 id: "r.\(exercise.id).\(set.index)"
             )
             Spacer(minLength: 0)

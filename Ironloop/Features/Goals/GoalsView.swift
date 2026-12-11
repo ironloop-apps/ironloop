@@ -213,6 +213,8 @@ struct GoalEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<Habit> { !$0.archived }) private var habits: [Habit]
+    @Query private var planSlots: [DaySlot]
+    @Query private var loggedSets: [LoggedSet]
     let goal: Goal?
 
     @State private var kind: GoalKind = .lift
@@ -226,7 +228,13 @@ struct GoalEditView: View {
     @State private var deadline = Calendar.current.date(byAdding: .month, value: 3, to: .now) ?? .now
     @State private var confirmDelete = false
 
-    private var liftable: [Exercise] { ExerciseLibrary.all.filter { $0.measure == .weightReps } }
+    /// Guided exercises plus anything in your plan, your own, or already logged; not all 880.
+    private var liftable: [Exercise] {
+        var ids = ExerciseLibrary.guided.map(\.id)
+        let extra = planSlots.map(\.exerciseID) + ExerciseLibrary.custom.keys.sorted() + loggedSets.map(\.exerciseID) + [exerciseID]
+        for id in extra where !ids.contains(id) { ids.append(id) }
+        return ids.compactMap(ExerciseLibrary.exercise).filter { $0.measure == .weightReps }
+    }
 
     var body: some View {
         NavigationStack {

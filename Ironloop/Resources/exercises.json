@@ -35,7 +35,12 @@
     "safety": "If your heels lift, put small plates under them or reduce depth until mobility improves.",
     "easier": "bodyweight-squat",
     "harder": "barbell-back-squat",
-    "increment": 2
+    "increment": 2,
+    "images": [
+      "goblet-squat-0",
+      "goblet-squat-1"
+    ],
+    "source": "Goblet_Squat"
   },
   {
     "id": "bodyweight-squat",
@@ -69,7 +74,12 @@
     "safety": null,
     "easier": null,
     "harder": "goblet-squat",
-    "increment": 0
+    "increment": 0,
+    "images": [
+      "bodyweight-squat-0",
+      "bodyweight-squat-1"
+    ],
+    "source": "Bodyweight_Squat"
   },
   {
     "id": "leg-press",
@@ -105,7 +115,12 @@
     "safety": "Always lock the safety stops back in before getting out of the machine.",
     "easier": "goblet-squat",
     "harder": null,
-    "increment": 5
+    "increment": 5,
+    "images": [
+      "leg-press-0",
+      "leg-press-1"
+    ],
+    "source": "Leg_Press"
   },
   {
     "id": "db-romanian-deadlift",
@@ -141,7 +156,12 @@
     "safety": "Range is set by your hamstrings, not the floor. Stop where your back would start to round.",
     "easier": "glute-bridge",
     "harder": "barbell-deadlift",
-    "increment": 2
+    "increment": 2,
+    "images": [
+      "db-romanian-deadlift-0",
+      "db-romanian-deadlift-1"
+    ],
+    "source": "Stiff-Legged_Dumbbell_Deadlift"
   },
   {
     "id": "glute-bridge",
@@ -175,12 +195,17 @@
     "safety": null,
     "easier": null,
     "harder": "db-romanian-deadlift",
-    "increment": 2
+    "increment": 2,
+    "images": [
+      "glute-bridge-0",
+      "glute-bridge-1"
+    ],
+    "source": "Butt_Lift_Bridge"
   },
   {
     "id": "db-bench-press",
     "name": "Dumbbell Bench Press",
-    "category": "push",
+    "category": "chest",
     "equipment": "Flat bench, pair of dumbbells",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -210,12 +235,17 @@
     "safety": "To finish, bring the dumbbells to your chest and sit up with them on your thighs rather than dropping them out wide.",
     "easier": "push-up",
     "harder": "barbell-bench-press",
-    "increment": 2
+    "increment": 2,
+    "images": [
+      "db-bench-press-0",
+      "db-bench-press-1"
+    ],
+    "source": "Dumbbell_Bench_Press"
   },
   {
     "id": "push-up",
     "name": "Push-up",
-    "category": "push",
+    "category": "chest",
     "equipment": "None",
     "measure": "reps",
     "primaryMuscles": [
@@ -243,12 +273,17 @@
     "safety": "Too hard for now? Put your hands on a bench or wall to make it easier.",
     "easier": null,
     "harder": "db-bench-press",
-    "increment": 0
+    "increment": 0,
+    "images": [
+      "push-up-0",
+      "push-up-1"
+    ],
+    "source": "Pushups"
   },
   {
     "id": "db-shoulder-press",
     "name": "Seated Dumbbell Shoulder Press",
-    "category": "push",
+    "category": "shoulders",
     "equipment": "Bench with upright back, pair of dumbbells",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -275,12 +310,17 @@
     "safety": "Any sharp shoulder pain: stop, go lighter, and bring the elbows further forward.",
     "easier": null,
     "harder": "overhead-press",
-    "increment": 1
+    "increment": 1,
+    "images": [
+      "db-shoulder-press-0",
+      "db-shoulder-press-1"
+    ],
+    "source": "Dumbbell_Shoulder_Press"
   },
   {
     "id": "lat-pulldown",
     "name": "Lat Pulldown",
-    "category": "pull",
+    "category": "back",
     "equipment": "Cable pulldown machine",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -310,12 +350,17 @@
     "safety": null,
     "easier": null,
     "harder": "pull-up",
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "lat-pulldown-0",
+      "lat-pulldown-1"
+    ],
+    "source": "Wide-Grip_Lat_Pulldown"
   },
   {
     "id": "seated-cable-row",
     "name": "Seated Cable Row",
-    "category": "pull",
+    "category": "back",
     "equipment": "Cable row machine, V-handle",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -344,7 +389,12 @@
     "safety": null,
     "easier": null,
     "harder": "barbell-row",
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "seated-cable-row-0",
+      "seated-cable-row-1"
+    ],
+    "source": "Seated_Cable_Rows"
   },
   {
     "id": "plank",
@@ -378,7 +428,12 @@
     "safety": "End the set when your form breaks, not when the timer says so.",
     "easier": null,
     "harder": null,
-    "increment": 0
+    "increment": 0,
+    "images": [
+      "plank-1",
+      "plank-0"
+    ],
+    "source": "Plank"
   },
   {
     "id": "dead-bug",
@@ -411,7 +466,12 @@
     "safety": null,
     "easier": null,
     "harder": "plank",
-    "increment": 0
+    "increment": 0,
+    "images": [
+      "dead-bug-0",
+      "dead-bug-1"
+    ],
+    "source": "Dead_Bug"
   },
   {
     "id": "barbell-back-squat",
@@ -451,12 +511,17 @@
     "safety": "Set the rack's safety bars just below your bottom position before your first set. Learn it with the goblet squat first.",
     "easier": "goblet-squat",
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "barbell-back-squat-0",
+      "barbell-back-squat-1"
+    ],
+    "source": "Barbell_Squat"
   },
   {
     "id": "barbell-deadlift",
     "name": "Deadlift",
-    "category": "legs",
+    "category": "back",
     "equipment": "Barbell, plates",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -490,12 +555,17 @@
     "safety": "Every rep starts from a dead stop with a flat back. If your back rounds, the weight is too heavy.",
     "easier": "db-romanian-deadlift",
     "harder": null,
-    "increment": 5
+    "increment": 5,
+    "images": [
+      "barbell-deadlift-0",
+      "barbell-deadlift-1"
+    ],
+    "source": "Barbell_Deadlift"
   },
   {
     "id": "barbell-bench-press",
     "name": "Barbell Bench Press",
-    "category": "push",
+    "category": "chest",
     "equipment": "Bench, barbell, rack",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -525,12 +595,17 @@
     "safety": "Use a spotter or set the rack's safety arms. Never use a thumbless grip.",
     "easier": "db-bench-press",
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "barbell-bench-press-0",
+      "barbell-bench-press-1"
+    ],
+    "source": "Barbell_Bench_Press_-_Medium_Grip"
   },
   {
     "id": "overhead-press",
     "name": "Standing Overhead Press",
-    "category": "push",
+    "category": "shoulders",
     "equipment": "Barbell or dumbbells",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -559,12 +634,17 @@
     "safety": "If your lower back arches, lighten the weight and squeeze your glutes harder.",
     "easier": "db-shoulder-press",
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "overhead-press-0",
+      "overhead-press-1"
+    ],
+    "source": "Standing_Military_Press"
   },
   {
     "id": "barbell-row",
     "name": "Barbell Row",
-    "category": "pull",
+    "category": "back",
     "equipment": "Barbell",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -594,12 +674,17 @@
     "safety": "Your lower back holds the position the whole set; stop when it starts to round.",
     "easier": "seated-cable-row",
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "barbell-row-0",
+      "barbell-row-1"
+    ],
+    "source": "Bent_Over_Barbell_Row"
   },
   {
     "id": "pull-up",
     "name": "Pull-up",
-    "category": "pull",
+    "category": "back",
     "equipment": "Pull-up bar",
     "measure": "reps",
     "primaryMuscles": [
@@ -627,7 +712,12 @@
     "safety": "Can't do one yet? Use the lat pulldown or a resistance band, or do slow 5-second lowering-only reps.",
     "easier": "lat-pulldown",
     "harder": null,
-    "increment": 0
+    "increment": 0,
+    "images": [
+      "pull-up-0",
+      "pull-up-1"
+    ],
+    "source": "Pullups"
   },
   {
     "id": "walking-lunge",
@@ -662,7 +752,12 @@
     "safety": "Hold onto something for balance at first if you wobble.",
     "easier": "bodyweight-squat",
     "harder": null,
-    "increment": 2
+    "increment": 2,
+    "images": [
+      "walking-lunge-0",
+      "walking-lunge-1"
+    ],
+    "source": "Bodyweight_Walking_Lunge"
   },
   {
     "id": "leg-curl",
@@ -692,7 +787,12 @@
     "safety": null,
     "easier": null,
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "leg-curl-0",
+      "leg-curl-1"
+    ],
+    "source": "Lying_Leg_Curls"
   },
   {
     "id": "leg-extension",
@@ -719,7 +819,12 @@
     "safety": "Stop if you feel sharp pain at the kneecap; use a lighter weight or a shorter range.",
     "easier": null,
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "leg-extension-0",
+      "leg-extension-1"
+    ],
+    "source": "Leg_Extensions"
   },
   {
     "id": "standing-calf-raise",
@@ -747,12 +852,17 @@
     "safety": null,
     "easier": null,
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "standing-calf-raise-0",
+      "standing-calf-raise-1"
+    ],
+    "source": "Standing_Dumbbell_Calf_Raise"
   },
   {
     "id": "db-curl",
     "name": "Dumbbell Biceps Curl",
-    "category": "pull",
+    "category": "arms",
     "equipment": "Pair of dumbbells",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -777,12 +887,17 @@
     "safety": null,
     "easier": null,
     "harder": null,
-    "increment": 1
+    "increment": 1,
+    "images": [
+      "db-curl-0",
+      "db-curl-1"
+    ],
+    "source": "Dumbbell_Bicep_Curl"
   },
   {
     "id": "triceps-pushdown",
     "name": "Cable Triceps Pushdown",
-    "category": "push",
+    "category": "arms",
     "equipment": "Cable machine, rope or bar",
     "measure": "weightReps",
     "primaryMuscles": [
@@ -805,6 +920,11 @@
     "safety": null,
     "easier": null,
     "harder": null,
-    "increment": 2.5
+    "increment": 2.5,
+    "images": [
+      "triceps-pushdown-0",
+      "triceps-pushdown-1"
+    ],
+    "source": "Triceps_Pushdown"
   }
 ]

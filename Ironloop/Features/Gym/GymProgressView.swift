@@ -7,9 +7,15 @@ struct GymProgressView: View {
 
     private var history: GymHistory { GymHistory(sessions) }
 
+    /// Every weighted exercise you've logged, most recently trained first.
     private var tracked: [Exercise] {
-        BeginnerProgram.days.flatMap(\.slots).compactMap { ExerciseLibrary.exercise($0.exerciseID) }
-            .filter { $0.measure == .weightReps }
+        var ids: [String] = []
+        for session in history.sessions {
+            for set in session.sets.sorted(by: { $0.index < $1.index }) where set.done && !ids.contains(set.exerciseID) {
+                ids.append(set.exerciseID)
+            }
+        }
+        return ids.compactMap(ExerciseLibrary.exercise).filter { $0.measure == .weightReps }
     }
 
     var body: some View {

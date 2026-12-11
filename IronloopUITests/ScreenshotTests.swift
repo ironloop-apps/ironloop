@@ -19,13 +19,32 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "start button missing")
         snap("02-gym")
 
+        tap("gym.plan")
+        snap("03a-plan")
+        tap("plan.day.0")
+        snap("03b-plan-day")
+        tap("day.slot.0")
+        _ = app.buttons["Done"].waitForExistence(timeout: 3)
+        snap("03c-plan-slot")
+        app.buttons["Done"].tap()
+        back()
+        back()
+
         tap("gym.library")
         snap("03-library")
         tap("library.goblet-squat")
         snap("04-form-guide")
         app.swipeUp()
         snap("05-form-guide-scrolled")
+        app.swipeUp()
+        snap("05b-form-guide-bottom")
         back()
+        app.buttons["All"].firstMatch.tap()
+        snap("05c-library-all")
+        tap("library.new")
+        _ = app.buttons["custom.save"].waitForExistence(timeout: 3)
+        snap("05d-new-exercise")
+        app.buttons["Cancel"].firstMatch.tap()
         back()
 
         tap("gym.progress")
@@ -49,7 +68,18 @@ final class ScreenshotTests: XCTestCase {
         if guide.waitForExistence(timeout: 3) {
             guide.tap()
             snap("09-guide-sheet")
+            app.buttons["Done"].firstMatch.tap()
         }
+
+        let menu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'menu.'")).firstMatch
+        if menu.waitForExistence(timeout: 3) {
+            menu.tap()
+            snap("10-exercise-menu")
+            app.buttons["Add a set"].firstMatch.tap()
+        }
+        app.swipeUp()
+        app.swipeUp()
+        snap("11-workout-bottom")
     }
 
     func testMedsTour() {

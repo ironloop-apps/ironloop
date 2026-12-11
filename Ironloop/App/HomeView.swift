@@ -181,7 +181,7 @@ struct HomeView: View {
             if goals.isEmpty { return "Set your first goal" }
             let p = GoalProgress(sessions: sessions, habits: habits, checks: habitChecks)
             let done = goals.filter { $0.completedAt != nil || p.fraction($0) >= 1 }.count
-            return "\(goals.count - done) in progress" + (done > 0 ? " · \(done) done" : "")
+            return TileStatus(stringLiteral: "\(goals.count - done) in progress" + (done > 0 ? " · \(done) done" : ""))
         case .air:
             guard let r = AirService.cached() else { return "Air quality & weather" }
             let aqi = r.aqi.map { "AQI \($0)" } ?? "AQI —"

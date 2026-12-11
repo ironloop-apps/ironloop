@@ -215,6 +215,20 @@ final class ScreenshotTests: XCTestCase {
         snap("99b-capture-new-list")
     }
 
+    func testHomeTilesSetting() {
+        tap("home.settings")
+        tap("settings.tiles")
+        snap("95-home-tiles")
+        let air = app.switches["tiles.air"]
+        if !air.waitForExistence(timeout: 2) { app.swipeUp() }
+        // Tap the switch itself (right edge), not the label.
+        air.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        back()
+        back()
+        XCTAssertFalse(app.descendants(matching: .any)["home.air"].waitForExistence(timeout: 2), "hidden section still on Home")
+        snap("95b-home-without-air")
+    }
+
     /// Taps an element, scrolling the screen until it is on screen and tappable.
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let el = app.descendants(matching: .any).matching(identifier: id).firstMatch

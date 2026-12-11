@@ -9,6 +9,8 @@ struct IronloopApp: App {
 
     init() {
         let testing = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+        // UI test runs share the simulator's defaults: always start with every section shown.
+        if testing { UserDefaults.standard.removeObject(forKey: Module.hiddenKey) }
         if !testing { BackupManager.applyPendingRestore() }
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
     }

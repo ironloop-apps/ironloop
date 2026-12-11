@@ -68,6 +68,17 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
     var isLive: Bool { [.gym, .habits, .meds, .medCabinet, .homeCabinet, .dues, .countdowns, .emergency, .goals, .air, .vault].contains(self) }
 
     static var live: [Module] { allCases.filter(\.isLive) }
+
+    /// Modules switched off in Settings, stored as comma-separated raw values.
+    static let hiddenKey = "home.hidden"
+
+    static func hidden(_ raw: String) -> Set<Module> {
+        Set(raw.split(separator: ",").compactMap { Module(rawValue: String($0)) })
+    }
+
+    static func hiddenRaw(_ set: Set<Module>) -> String {
+        allCases.filter(set.contains).map(\.rawValue).joined(separator: ",")
+    }
 }
 
 /// Groups of modules on Home.

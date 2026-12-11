@@ -17,6 +17,7 @@ struct HomeView: View {
 
     @Environment(\.scenePhase) private var phase
     @State private var path: [Module] = []
+    @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
 
 
     var body: some View {
@@ -29,8 +30,9 @@ struct HomeView: View {
                         .textCase(.uppercase)
                         .padding(.leading, 4)
 
+                    let hidden = Module.hidden(hiddenRaw)
                     ForEach(HomeSection.allCases) { section in
-                        let modules = Module.live.filter { $0.section == section }
+                        let modules = Module.live.filter { $0.section == section && !hidden.contains($0) }
                         if !modules.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(section.title)

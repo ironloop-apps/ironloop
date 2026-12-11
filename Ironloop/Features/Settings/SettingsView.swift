@@ -9,11 +9,26 @@ struct SettingsView: View {
     @State private var restoreCode = ""
     @State private var confirmRestore = false
     @State private var testResult: String?
+    @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
+
+    private var shownSummary: String {
+        let hidden = Module.hidden(hiddenRaw).intersection(Module.live).count
+        return hidden == 0 ? "All sections" : "\(Module.live.count - hidden) of \(Module.live.count) shown"
+    }
 
     var body: some View {
         Form {
             Section {
-                TextField("Server address (from Tailscale)", text: $url)
+                NavigationLink {
+                    HomeTilesView(hiddenRaw: $hiddenRaw)
+                } label: {
+                    LabeledContent("Home screen", value: shownSummary)
+                }
+                .accessibilityIdentifier("settings.tiles")
+            }
+
+            Section {
+                TextField("Server address", text: $url)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -120,5 +135,44 @@ struct SettingsView: View {
         if (try? await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Show your backup recovery code")) == true {
             showCode = true
         }
+    }
+}
+
+/// Pick which sections appear on Home. Hidden ones keep their data and reminders.
+struct HomeTilesView: View {
+    @Binding var hiddenRaw: String
+
+    var body: some View {
+        Form {
+            ForEach(HomeSection.allCases) { section in
+                let modules = Module.live.filter { $0.section == section }
+                if !modules.isEmpty {
+                    Section(section.title) {
+                        ForEach(modules) { module in
+                            Toggle(isOn: binding(module)) {
+                                Label { Text(module.title) } icon: { IconBadge(symbol: module.symbol, tint: module.tint, size: 30) }
+                            }
+                            .accessibilityIdentifier("tiles.\(module.rawValue)")
+                        }
+                    }
+                }
+            }
+            Section {} footer: {
+                Text("Hidden sections keep their data, and their reminders still come.")
+            }
+        }
+        .navigationTitle("Home screen")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func binding(_ module: Module) -> Binding<Bool> {
+        Binding(
+            get: { !Module.hidden(hiddenRaw).contains(module) },
+            set: { show in
+                var set = Module.hidden(hiddenRaw)
+                if show { set.remove(module) } else { set.insert(module) }
+                hiddenRaw = Module.hiddenRaw(set)
+            }
+        )
     }
 }

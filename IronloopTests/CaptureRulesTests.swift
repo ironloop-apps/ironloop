@@ -16,4 +16,10 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertFalse(CaptureRules.looksLikeCardNumber("buy 2 packs of milk"))
         XCTAssertFalse(CaptureRules.looksLikeCardNumber("call 98765 43210"))
     }
+
+    func testGuessFallsBackToInboxWhenListIsGone() {
+        XCTAssertEqual(CaptureRules.guessKey("buy whey", available: ["inbox", "shopping"]), "shopping")
+        XCTAssertEqual(CaptureRules.guessKey("buy whey", available: ["inbox", "todo"]), "inbox")
+        XCTAssertEqual(CaptureRules.guessKey("random thought", available: ["inbox"]), "inbox")
+    }
 }

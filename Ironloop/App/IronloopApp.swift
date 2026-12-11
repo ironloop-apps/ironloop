@@ -21,7 +21,7 @@ struct IronloopApp: App {
 
 @MainActor
 enum AppStore {
-    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self, WorkoutDay.self, DaySlot.self, CustomExercise.self, ExercisePreference.self]
+    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self, WorkoutDay.self, DaySlot.self, CustomExercise.self, ExercisePreference.self, CaptureList.self]
 
     static func makeContainer(uiTesting: Bool) -> ModelContainer {
         let schema = Schema(models)
@@ -32,6 +32,7 @@ enum AppStore {
                 SampleData.seed(container.mainContext)
             } else {
                 GymSeed.seedPlanIfNeeded(container.mainContext)
+                CaptureLists.seedIfNeeded(container.mainContext)
             }
             return container
         } catch {

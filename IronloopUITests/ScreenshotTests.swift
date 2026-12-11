@@ -182,6 +182,12 @@ final class ScreenshotTests: XCTestCase {
             tap("capture.send")
         }
         snap("98-capture")
+        tap("capture.editLists")
+        _ = app.buttons["lists.add"].waitForExistence(timeout: 3)
+        tap("lists.add")
+        snap("99-capture-lists")
+        app.buttons["Done"].firstMatch.tap()
+        snap("99b-capture-new-list")
     }
 
     /// Taps an element, scrolling the screen until it is on screen and tappable.

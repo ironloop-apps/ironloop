@@ -22,10 +22,13 @@ struct CaptureIntent: AppIntent {
             return .result(dialog: "That looks like a card number, so I didn't save it. Use the Vault's hidden section.")
         }
         let ctx = IntentStore.container.mainContext
-        let bucket = CaptureRules.guess(t)
-        ctx.insert(CaptureItem(text: t, bucket: bucket))
+        CaptureLists.seedIfNeeded(ctx)
+        let lists = (try? ctx.fetch(FetchDescriptor<CaptureList>())) ?? []
+        let key = CaptureRules.guessKey(t, available: lists.map(\.key))
+        let listName = lists.first { $0.key == key }?.name ?? "Inbox"
+        ctx.insert(CaptureItem(text: t, list: key))
         try ctx.save()
-        return .result(dialog: "Saved to \(bucket.title).")
+        return .result(dialog: "Saved to \(listName).")
     }
 }
 

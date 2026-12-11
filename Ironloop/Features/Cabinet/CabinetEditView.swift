@@ -20,7 +20,19 @@ struct CabinetEditView: View {
     @State private var notes = ""
     @State private var confirmDelete = false
 
+    @Query private var allItems: [CabinetItem]
+
     private var tint: Color { kind.module.tint }
+
+    /// Categories you've used in this cabinet first, then the suggestions. Type anything to make a new one.
+    private var categoryOptions: [String] {
+        var list: [String] = []
+        for c in allItems.filter({ $0.kind == kind }).map(\.category) + kind.categories
+        where !c.isEmpty && !list.contains(where: { $0.caseInsensitiveCompare(c) == .orderedSame }) {
+            list.append(c)
+        }
+        return list
+    }
 
     var body: some View {
         NavigationStack {
@@ -32,8 +44,20 @@ struct CabinetEditView: View {
                     if kind == .medical {
                         TextField("What it's for, e.g. fever, headache", text: $usedFor)
                     }
-                    Picker("Category", selection: $category) {
-                        ForEach(kind.categories, id: \.self) { Text($0).tag($0) }
+                    HStack {
+                        TextField("Category", text: $category)
+                            .accessibilityIdentifier("cabinet.category")
+                        Menu {
+                            ForEach(categoryOptions, id: \.self) { c in
+                                Button(c) { category = c }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.footnote.weight(.semibold))
+                                .frame(width: 32, height: 32)
+                                .background(Color(.tertiarySystemFill), in: Circle())
+                        }
+                        .accessibilityLabel("Pick a category")
                     }
                 }
 
@@ -113,7 +137,8 @@ struct CabinetEditView: View {
             return i
         }()
         target.name = name.trimmingCharacters(in: .whitespaces)
-        target.category = category
+        let trimmed = category.trimmingCharacters(in: .whitespaces)
+        target.category = trimmed.isEmpty ? "Other" : trimmed
         target.quantity = quantity
         target.unit = unit.trimmingCharacters(in: .whitespaces)
         target.lowAt = warnLow ? lowAt : nil

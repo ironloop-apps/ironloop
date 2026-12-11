@@ -13,12 +13,20 @@ final class EmergencyInfo {
     var insurance: String = ""
     var notes: String = ""
     var contacts: [EmergencyContact] = []
+    /// Anything else you want on the card, e.g. "Organ donor: Yes".
+    var extraFields: [EmergencyField] = []
 
     init() {}
 
     var isEmpty: Bool {
-        [fullName, bloodGroup, allergies, conditions, doctor, insurance, notes].allSatisfy(\.isEmpty) && contacts.isEmpty
+        [fullName, bloodGroup, allergies, conditions, doctor, insurance, notes].allSatisfy(\.isEmpty) && contacts.isEmpty && extraFields.isEmpty
     }
+}
+
+struct EmergencyField: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var label: String
+    var value: String
 }
 
 struct EmergencyContact: Codable, Hashable, Identifiable {
@@ -48,6 +56,7 @@ struct EmergencyView: View {
                     if !info.contacts.isEmpty { contactsCard(info.contacts) }
                     if !info.doctor.isEmpty { field("Doctor", info.doctor, symbol: "stethoscope") }
                     if !info.insurance.isEmpty { field("Insurance", info.insurance, symbol: "doc.text.fill") }
+                    ForEach(info.extraFields) { f in field(f.label, f.value, symbol: "info.circle.fill") }
                     if !info.notes.isEmpty { field("Notes", info.notes, symbol: "note.text") }
                 } else {
                     emptyState
@@ -184,6 +193,7 @@ struct EmergencyEditView: View {
     @State private var insurance = ""
     @State private var notes = ""
     @State private var contacts: [EmergencyContact] = []
+    @State private var extraFields: [EmergencyField] = []
 
     private let groups = ["", "A+", "A−", "B+", "B−", "AB+", "AB−", "O+", "O−"]
 
@@ -219,6 +229,23 @@ struct EmergencyEditView: View {
                     TextField("Notes", text: $notes, axis: .vertical)
                 }
                 Section {
+                    ForEach($extraFields) { $f in
+                        VStack(spacing: 6) {
+                            TextField("Label, e.g. Organ donor", text: $f.label)
+                                .font(.subheadline.weight(.semibold))
+                            TextField("Value", text: $f.value, axis: .vertical)
+                        }
+                    }
+                    .onDelete { extraFields.remove(atOffsets: $0) }
+                    Button("Add a field", systemImage: "plus.circle.fill") {
+                        extraFields.append(EmergencyField(label: "", value: ""))
+                    }
+                } header: {
+                    Text("Your own fields")
+                } footer: {
+                    Text("For anything else a first responder should know: implants, organ donor, languages, a guardian.")
+                }
+                Section {
                     Text("Medicines are filled in automatically from Meds.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -241,6 +268,7 @@ struct EmergencyEditView: View {
                 insurance = info.insurance
                 notes = info.notes
                 contacts = info.contacts
+                extraFields = info.extraFields
             }
         }
     }
@@ -260,6 +288,9 @@ struct EmergencyEditView: View {
         target.insurance = t(insurance)
         target.notes = t(notes)
         target.contacts = contacts.filter { !t($0.name).isEmpty || !t($0.phone).isEmpty }
+        target.extraFields = extraFields
+            .map { EmergencyField(id: $0.id, label: t($0.label), value: t($0.value)) }
+            .filter { !$0.label.isEmpty && !$0.value.isEmpty }
         try? context.save()
         dismiss()
     }

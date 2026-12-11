@@ -21,9 +21,15 @@ enum ServerAPI {
         let remind_at: String?
     }
 
-    static func sortCapture(_ text: String) async throws -> Sorted {
+    struct ListInfo {
+        let key: String
+        let name: String
+    }
+
+    static func sortCapture(_ text: String, lists: [ListInfo]) async throws -> Sorted {
         let now = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.colon))
-        return try await post("v1/capture/sort", ["text": text, "now": now])
+        let body: [String: Any] = ["text": text, "now": now, "lists": lists.map { ["key": $0.key, "name": $0.name] }]
+        return try await post("v1/capture/sort", body)
     }
 
     struct Advice: Decodable { let answer: String }

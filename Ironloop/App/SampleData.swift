@@ -3,10 +3,12 @@ import SwiftData
 
 /// Made-up history used only by UI tests (in-memory store), so screenshots show real-looking screens.
 enum SampleData {
+    @MainActor
     static func seed(_ context: ModelContext) {
         let cal = Calendar.current
         let today = cal.startOfDay(for: .now)
         GymSeed.seedPlanIfNeeded(context, force: true)
+        CaptureLists.seedIfNeeded(context, force: true)
         // Six sessions over the last two weeks, alternating A/B, with steady progress.
         for n in 0..<6 {
             let daysAgo = 15 - n * 2 - (n / 2)
@@ -48,6 +50,7 @@ enum SampleData {
         e.allergies = "Penicillin"
         e.conditions = "Mild asthma"
         e.contacts = [EmergencyContact(name: "Contact One", relation: "Parent", phone: "+91 90000 00000")]
+        e.extraFields = [EmergencyField(label: "Organ donor", value: "Yes")]
         context.insert(e)
         context.insert(Countdown(title: "Goa trip", date: cal.date(byAdding: .day, value: 23, to: today)!, symbol: "airplane"))
         context.insert(Countdown(title: "Friend's wedding", date: cal.date(byAdding: .day, value: 61, to: today)!, symbol: "heart.fill"))

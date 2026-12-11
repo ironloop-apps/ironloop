@@ -22,4 +22,36 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertEqual(CaptureRules.guessKey("buy whey", available: ["inbox", "todo"]), "inbox")
         XCTAssertEqual(CaptureRules.guessKey("random thought", available: ["inbox"]), "inbox")
     }
+
+    func testRemindDateFromText() {
+        let cal = Calendar.current
+        let now = Date()
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now)!
+        let six = CaptureRules.remindDate("Call mom tomorrow at 6pm", now: now)
+        XCTAssertNotNil(six)
+        if let six {
+            XCTAssertTrue(cal.isDate(six, inSameDayAs: tomorrow))
+            XCTAssertEqual(cal.component(.hour, from: six), 18)
+        }
+        // A day without a time lands at 9 in the morning.
+        if let day = CaptureRules.remindDate("Book tickets tomorrow", now: now) {
+            XCTAssertEqual(cal.component(.hour, from: day), 9)
+        }
+        XCTAssertNil(CaptureRules.remindDate("buy whey", now: now))
+        XCTAssertNil(CaptureRules.remindDate("call 98765 43210", now: now))
+        XCTAssertNil(CaptureRules.remindDate("pay the rent from 1 January 2020", now: now))
+        XCTAssertNil(CaptureRules.remindDate("renew passport on 1 January 2099", now: now))
+    }
+
+    func testRemindChoices() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        // Wednesday 9 Dec 2026, 10:00.
+        let wed = cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 10))!
+        let titles = RemindChoice.options(now: wed, calendar: cal).map(\.title)
+        XCTAssertEqual(titles, ["In an hour", "This evening, 6 pm", "Tomorrow, 9 am", "Saturday, 10 am"])
+        // Friday 19:00: no evening slot, and Saturday is too close to offer separately.
+        let fri = cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 19))!
+        XCTAssertEqual(RemindChoice.options(now: fri, calendar: cal).map(\.title), ["In an hour", "Tomorrow, 9 am"])
+    }
 }

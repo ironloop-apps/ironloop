@@ -50,6 +50,7 @@ enum MedActions {
 enum Reminders {
     static let medCategory = "MED_DOSE"
     static let habitCategory = "HABIT"
+    static let captureCategory = "CAPTURE"
     static let refreshTask = "app.ironloop.refresh"
 
     private static var isTesting: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
@@ -59,9 +60,11 @@ enum Reminders {
         let snooze = UNNotificationAction(identifier: "snooze", title: "Remind me in 10 min", options: [])
         let skip = UNNotificationAction(identifier: "skip", title: "Skip this dose", options: [.destructive])
         let done = UNNotificationAction(identifier: "done", title: "Done", options: [])
+        let later = UNNotificationAction(identifier: "later", title: "In an hour", options: [])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: medCategory, actions: [taken, snooze, skip], intentIdentifiers: []),
             UNNotificationCategory(identifier: habitCategory, actions: [done], intentIdentifiers: []),
+            UNNotificationCategory(identifier: captureCategory, actions: [done, later], intentIdentifiers: []),
         ])
     }
 
@@ -71,6 +74,7 @@ enum Reminders {
         MedNotifier.reschedule(context: context)
         HabitNotifier.reschedule(context: context)
         CabinetNotifier.reschedule(context: context)
+        CaptureNotifier.reschedule(context: context)
         scheduleBackgroundRefresh()
     }
 
@@ -95,6 +99,7 @@ enum Reminders {
         let med: UUID?
         let slot: Date?
         let habit: UUID?
+        let capture: UUID?
         let title: String
         let body: String
 
@@ -104,6 +109,7 @@ enum Reminders {
             med = (info["med"] as? String).flatMap(UUID.init(uuidString:))
             slot = (info["slot"] as? Double).map(Date.init(timeIntervalSince1970:))
             habit = (info["habit"] as? String).flatMap(UUID.init(uuidString:))
+            capture = (info["capture"] as? String).flatMap(UUID.init(uuidString:))
             title = content.title
             body = content.body
         }
@@ -124,6 +130,15 @@ enum Reminders {
                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)))
             default: break
             }
+            return
+        }
+        if let captureID = tap.capture {
+            guard tap.action == "done" || tap.action == "later",
+                  let item = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { $0.id == captureID })))?.first
+            else { return }
+            if tap.action == "done" { item.done = true } else { item.remindAt = Date().addingTimeInterval(3600) }
+            try? context.save()
+            CaptureNotifier.reschedule(context: context)
             return
         }
         if tap.action == "done", let habitID = tap.habit {

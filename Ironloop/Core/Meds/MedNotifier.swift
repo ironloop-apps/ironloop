@@ -7,7 +7,7 @@ import UserNotifications
 enum MedNotifier {
     private static let prefix = "med-"
     /// iOS keeps at most 64 pending requests: meds 36, habits 14, cabinet 12, rest timer 1.
-    static let budget = 36
+    static let budget = 32
 
     static func content(title: String, body: String, med: UUID, slot: Date) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()

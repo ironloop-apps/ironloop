@@ -41,9 +41,11 @@ struct DuesView: View {
                 } else {
                     summary
                     ForEach(DueKind.allCases) { kind in
-                        let list = rows.filter { $0.item.kind == kind }
+                        let list = rows.filter { $0.item.kind == kind && !Self.isFinished($0.item, $0.status) }
                         if !list.isEmpty { section(kind, list) }
                     }
+                    let finished = rows.filter { Self.isFinished($0.item, $0.status) }
+                    if !finished.isEmpty { finishedList(finished) }
                 }
             }
             .padding(.horizontal, 20)
@@ -129,6 +131,46 @@ struct DuesView: View {
                        onPaid: { markPaid(row) })
             }
         }
+    }
+
+    /// Nothing left to do: a one-off renewal that's paid, or a warranty that ended over a month ago.
+    static func isFinished(_ item: DueItem, _ status: DueStatus, now: Date = .now) -> Bool {
+        isFinished(kind: item.kind, repeats: item.repeatRule, date: item.date, status: status, now: now)
+    }
+
+    static func isFinished(kind: DueKind, repeats: Repeat, date: Date, status: DueStatus, now: Date = .now) -> Bool {
+        switch kind {
+        case .bill: return false
+        case .renewal: return repeats == .none && status == .paid
+        case .warranty: return DueRule.daysUntil(date, from: now) < -30
+        }
+    }
+
+    /// Finished items, folded away at the bottom so the list stays about what's coming.
+    private func finishedList(_ list: [Row]) -> some View {
+        DisclosureGroup {
+            VStack(spacing: 0) {
+                ForEach(list) { row in
+                    Button { editing = row.item } label: {
+                        HStack {
+                            Image(systemName: row.item.kind.symbol).foregroundStyle(.secondary).frame(width: 28)
+                            Text(row.item.name).foregroundStyle(.primary)
+                            Spacer()
+                            Text(row.item.kind == .warranty ? "Ended" : "Paid").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 6)
+        } label: {
+            Text("Finished (\(list.count))").font(.headline).foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityIdentifier("dues.finished")
     }
 
     private func markPaid(_ row: Row) {

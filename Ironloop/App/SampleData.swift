@@ -43,7 +43,11 @@ enum SampleData {
         g3.current = 22000
         g3.unit = "₹"
         g3.deadline = cal.date(byAdding: .month, value: 4, to: today)
-        for g in [g1, g2, g3] { context.insert(g) }
+        let g4 = Goal(title: "Read 6 books", kind: .manual, target: 6)
+        g4.current = 6
+        g4.unit = "books"
+        g4.completedAt = cal.date(byAdding: .day, value: -9, to: today)
+        for g in [g1, g2, g3, g4] { context.insert(g) }
         let e = EmergencyInfo()
         e.fullName = "Sample Person"
         e.bloodGroup = "B+"
@@ -123,7 +127,9 @@ enum SampleData {
         laptop.date = cal.date(byAdding: .day, value: 220, to: today)!
         let hdd = DueItem(kind: .warranty, name: "External HDD")
         hdd.date = cal.date(byAdding: .year, value: 3, to: today)!
-        for i in [card1, card2, card3, insurance, stream, laptop, hdd] { context.insert(i) }
+        let oldPhone = DueItem(kind: .warranty, name: "Old phone")
+        oldPhone.date = cal.date(byAdding: .day, value: -90, to: today)!
+        for i in [card1, card2, card3, insurance, stream, laptop, hdd, oldPhone] { context.insert(i) }
     }
 
     private static func seedHabits(_ context: ModelContext, today: Date) {

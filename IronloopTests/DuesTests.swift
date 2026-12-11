@@ -47,4 +47,16 @@ final class DuesTests: XCTestCase {
         XCTAssertEqual(DueStatus.of(kind: .warranty, due: d(2026, 2, 20), paidFor: nil, now: d(2026, 3, 1), calendar: cal), .expired)
         XCTAssertEqual(DueStatus.of(kind: .warranty, due: d(2029, 10, 6), paidFor: nil, now: d(2026, 3, 1), calendar: cal), .later(days: 1315))
     }
+
+    func testFinishedDuesFoldAway() {
+        let now = Date()
+        let c = Calendar.current
+        let ago = { (days: Int) in c.date(byAdding: .day, value: -days, to: now)! }
+        XCTAssertTrue(DuesView.isFinished(kind: .renewal, repeats: .none, date: now, status: .paid, now: now))
+        XCTAssertFalse(DuesView.isFinished(kind: .renewal, repeats: .none, date: now, status: .dueSoon(days: 3), now: now))
+        XCTAssertFalse(DuesView.isFinished(kind: .renewal, repeats: .yearly, date: now, status: .paid, now: now))
+        XCTAssertFalse(DuesView.isFinished(kind: .warranty, repeats: .none, date: ago(10), status: .expired, now: now), "just ended: still shown")
+        XCTAssertTrue(DuesView.isFinished(kind: .warranty, repeats: .none, date: ago(45), status: .expired, now: now))
+        XCTAssertFalse(DuesView.isFinished(kind: .bill, repeats: .monthly, date: now, status: .paid, now: now))
+    }
 }

@@ -86,10 +86,12 @@ enum ServerAPI {
     }
 
     /// Sends up to three JPEG photos of a pack to the server, where Claude reads them.
-    static func scanMedicine(jpegs: [Data], categories: [String]) async throws -> MedScan {
+    /// Reads a medicine pack, or a household product when `home` is true (same reply shape).
+    static func scanMedicine(jpegs: [Data], categories: [String], home: Bool = false) async throws -> MedScan {
         try await post("v1/scan/medicine", [
             "images": jpegs.prefix(3).map { $0.base64EncodedString() },
             "categories": categories,
+            "kind": home ? "home" : "medicine",
         ] as [String: Any], timeout: 90)
     }
 

@@ -6,15 +6,19 @@ import UIKit
 struct MedScanSheet: View {
     let tint: Color
     var categories: [String] = []
+    /// A household product for the home cabinet rather than a medicine.
+    var home = false
     let onResult: (ServerAPI.MedScan) -> Void
 
     var body: some View {
         PhotoScanSheet(
-            title: "Scan a pack",
-            hint: "Take a photo of the front of the pack, then one of the side with the expiry date. Close-up and in focus works best.",
+            title: home ? "Scan a product" : "Scan a pack",
+            hint: home
+                ? "Take a photo of the front, then one of the label with the size and best-before date. Close-up and in focus works best."
+                : "Take a photo of the front of the pack, then one of the side with the expiry date. Close-up and in focus works best.",
             tint: tint
         ) { jpegs in
-            let r = try await ServerAPI.scanMedicine(jpegs: jpegs, categories: categories)
+            let r = try await ServerAPI.scanMedicine(jpegs: jpegs, categories: categories, home: home)
             guard !r.unreadable, !r.name.isEmpty else { return false }
             onResult(r)
             return true

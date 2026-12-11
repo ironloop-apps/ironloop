@@ -158,7 +158,14 @@ final class ScreenshotTests: XCTestCase {
 
     func testGoalsTour() {
         tap("home.goals")
+        XCTAssertTrue(app.descendants(matching: .any)["goals.done"].waitForExistence(timeout: 5), "finished goal should be in Done")
         snap("80-goals")
+        let add = app.buttons["goal.add.Save for a new phone"]
+        if add.waitForExistence(timeout: 3) {
+            add.tap()
+            _ = app.alerts.firstMatch.waitForExistence(timeout: 3)
+            snap("81-goal-add")
+        }
     }
 
     func testAirTour() {
@@ -191,7 +198,7 @@ final class ScreenshotTests: XCTestCase {
             field.tap()
             field.typeText("buy whey protein")
             tap("capture.send")
-            field.typeText("call the bank about the card fee")
+            field.typeText("call the bank about the card fee tomorrow at 11am")
             tap("capture.send")
         }
         snap("98-capture")

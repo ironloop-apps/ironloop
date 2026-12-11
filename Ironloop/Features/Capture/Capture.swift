@@ -118,6 +118,24 @@ enum CaptureRules {
         return .inbox
     }
 
+    /// A time mentioned in the text ("tomorrow at 6pm", "on Friday"), found on the phone so reminders
+    /// work even when the server can't be reached. Only future times within a year count; a day with
+    /// no time means 9 in the morning.
+    static func remindDate(_ text: String, now: Date = .now, calendar: Calendar = .current) -> Date? {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
+        let range = NSRange(text.startIndex..., in: text)
+        guard let found = detector.firstMatch(in: text, range: range)?.date else { return nil }
+        var date = found
+        let parts = calendar.dateComponents([.hour, .minute, .second], from: found)
+        let saysNoon = text.lowercased().contains("noon") || text.contains("12")
+        // The detector puts date-only mentions at midday.
+        if parts.hour == 12, parts.minute == 0, parts.second == 0, !saysNoon {
+            date = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: found) ?? found
+        }
+        guard date > now, date < now.addingTimeInterval(366 * 86400) else { return nil }
+        return date
+    }
+
     /// The guess as a list key, falling back to Inbox when that list was deleted.
     static func guessKey(_ text: String, available keys: [String]) -> String {
         let g = guess(text).rawValue
@@ -183,6 +201,14 @@ struct CaptureView: View {
                             Button { item.done = true } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
                         }
                         .contextMenu {
+                            Menu("Remind me", systemImage: "bell") {
+                                ForEach(RemindChoice.options(now: .now), id: \.title) { choice in
+                                    Button(choice.title) { item.remindAt = choice.date }
+                                }
+                                if item.remindAt != nil {
+                                    Button("No reminder", systemImage: "bell.slash") { item.remindAt = nil }
+                                }
+                            }
                             ForEach(lists.filter { $0.key != listKey(of: item) }) { l in
                                 Button("Move to \(l.name)", systemImage: l.symbol) { item.bucketRaw = l.key }
                             }
@@ -205,6 +231,11 @@ struct CaptureView: View {
         }
         .sheet(isPresented: $editingLists) { CaptureListsEditor() }
         .onAppear { CaptureLists.seedIfNeeded(context) }
+        // Any change to what's open or when it's due re-plans the reminders.
+        .onChange(of: items.map { "\($0.id)\($0.done)\($0.remindAt?.timeIntervalSince1970 ?? 0)" }) {
+            try? context.save()
+            CaptureNotifier.reschedule(context: context)
+        }
         .onChange(of: lists.map(\.key)) {
             if !lists.contains(where: { $0.key == selected }) { selected = CaptureBucket.inbox.rawValue }
         }
@@ -256,6 +287,7 @@ struct CaptureView: View {
         warning = nil
         let keys = lists.map(\.key)
         let item = CaptureItem(text: text, list: CaptureRules.guessKey(text, available: keys))
+        item.remindAt = CaptureRules.remindDate(text)
         context.insert(item)
         try? context.save()
         draft = ""
@@ -370,9 +402,45 @@ private struct CaptureRow: View {
             .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.text)
-                Text(item.createdAt, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
+                if let at = item.remindAt, !item.done {
+                    Label(RemindChoice.label(at), systemImage: "bell.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(at < .now ? Color.red : tint)
+                } else {
+                    Text(item.createdAt, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Quick reminder times offered on a long press.
+struct RemindChoice {
+    let title: String
+    let date: Date
+
+    static func options(now: Date, calendar: Calendar = .current) -> [RemindChoice] {
+        var list = [RemindChoice(title: "In an hour", date: now.addingTimeInterval(3600))]
+        if let evening = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: now), evening > now.addingTimeInterval(3600) {
+            list.append(RemindChoice(title: "This evening, 6 pm", date: evening))
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) {
+            list.append(RemindChoice(title: "Tomorrow, 9 am", date: morning))
+        }
+        if let weekend = calendar.nextDate(after: now, matching: DateComponents(hour: 10, weekday: 7), matchingPolicy: .nextTime),
+           weekend.timeIntervalSince(now) > 36 * 3600 {
+            list.append(RemindChoice(title: "Saturday, 10 am", date: weekend))
+        }
+        return list
+    }
+
+    /// "Today 6:00 PM", "Tomorrow 9:00 AM", "Sat 14 Dec, 10:00 AM".
+    static func label(_ d: Date, calendar: Calendar = .current) -> String {
+        let time = d.formatted(date: .omitted, time: .shortened)
+        if calendar.isDateInToday(d) { return "Today \(time)" }
+        if calendar.isDateInTomorrow(d) { return "Tomorrow \(time)" }
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + ", " + time
     }
 }

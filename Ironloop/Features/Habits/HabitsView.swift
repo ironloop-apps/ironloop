@@ -296,7 +296,7 @@ struct HabitEditView: View {
 /// Today's nudge is dropped once the habit is ticked off.
 enum HabitNotifier {
     private static let prefix = "habit-"
-    static let budget = 14
+    static let budget = 12
 
     @MainActor
     static func reschedule(context: ModelContext) {

@@ -91,6 +91,8 @@ struct GoalsView: View {
     @Query private var checks: [HabitCheck]
     @State private var adding = false
     @State private var editing: Goal?
+    @State private var addingTo: Goal?
+    @State private var amount = 0.0
 
     private let tint = Module.goals.tint
     private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks) }
@@ -101,10 +103,14 @@ struct GoalsView: View {
                 if goals.isEmpty {
                     emptyState
                 } else {
-                    ForEach(goals) { g in
-                        Button { editing = g } label: { GoalCard(goal: g, value: progress.value(g), fraction: progress.fraction(g)) }
-                            .buttonStyle(.plain)
+                    ForEach(active) { g in
+                        GoalCard(goal: g, value: progress.value(g), fraction: progress.fraction(g),
+                                 onAdd: g.kind == .manual ? { amount = 0; addingTo = g } : nil)
+                            .contentShape(Rectangle())
+                            .onTapGesture { editing = g }
+                            .accessibilityAddTraits(.isButton)
                     }
+                    if !done.isEmpty { doneList }
                 }
             }
             .padding(.horizontal, 20)
@@ -123,6 +129,59 @@ struct GoalsView: View {
         }
         .sheet(isPresented: $adding) { GoalEditView(goal: nil) }
         .sheet(item: $editing) { GoalEditView(goal: $0) }
+        .alert(addingTo.map { "Add to \($0.title)" } ?? "", isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
+            TextField(addingTo?.unit.isEmpty == false ? "How many \(addingTo!.unit)" : "How much", value: $amount, format: .number)
+                .keyboardType(.decimalPad)
+            Button("Add") {
+                if let g = addingTo, amount != 0 { g.current += amount; markCompleted() }
+                addingTo = nil
+            }
+            Button("Cancel", role: .cancel) { addingTo = nil }
+        } message: {
+            if let g = addingTo { Text("Now at \(GoalCard.grouped(g.current)) of \(GoalCard.grouped(g.target)).") }
+        }
+        .onAppear(perform: markCompleted)
+        .onChange(of: goals.map { [$0.target, $0.current] }) { markCompleted() }
+    }
+
+    private var active: [Goal] { goals.filter { $0.completedAt == nil } }
+    private var done: [Goal] { goals.filter { $0.completedAt != nil }.sorted { $0.completedAt! > $1.completedAt! } }
+
+    /// Goals that reached their target move to Done by themselves, and stay there.
+    private func markCompleted() {
+        var changed = false
+        for g in goals where g.completedAt == nil && progress.fraction(g) >= 1 {
+            g.completedAt = .now
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+
+    private var doneList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Done").font(.title3.bold()).padding(.leading, 4).padding(.top, 8)
+            VStack(spacing: 0) {
+                ForEach(done) { g in
+                    Button { editing = g } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "checkmark.seal.fill").font(.title3).foregroundStyle(.green)
+                            Text(g.title).foregroundStyle(.primary).lineLimit(1)
+                            Spacer()
+                            if let at = g.completedAt {
+                                Text(at, format: .dateTime.day().month(.abbreviated).year()).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if g.id != done.last?.id { Divider().padding(.leading, 50) }
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .accessibilityIdentifier("goals.done")
     }
 
     private var emptyState: some View {
@@ -146,6 +205,8 @@ private struct GoalCard: View {
     let goal: Goal
     let value: Double
     let fraction: Double
+    /// Hand-tracked goals: add progress without opening the form.
+    var onAdd: (() -> Void)?
 
     private var tint: Color { Module.goals.tint }
 
@@ -167,6 +228,18 @@ private struct GoalCard: View {
                 Text("\(Int((fraction * 100).rounded()))%")
                     .font(.title2.bold().monospacedDigit())
                     .foregroundStyle(fraction >= 1 ? .green : .primary)
+                if let onAdd {
+                    Button(action: onAdd) {
+                        Image(systemName: "plus")
+                            .font(.headline)
+                            .frame(width: 38, height: 38)
+                            .background(tint.opacity(0.15), in: Circle())
+                            .foregroundStyle(tint)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add progress")
+                    .accessibilityIdentifier("goal.add.\(goal.title)")
+                }
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -319,6 +392,7 @@ struct GoalEditView: View {
     }
 
     private func save() {
+        let targetChanged = goal.map { $0.target != self.target || $0.kind != kind } ?? true
         let target = goal ?? {
             let g = Goal(title: "", kind: kind, target: self.target)
             context.insert(g)
@@ -329,6 +403,8 @@ struct GoalEditView: View {
         target.current = current
         target.unit = unit.trimmingCharacters(in: .whitespaces)
         target.deadline = hasDeadline ? deadline : nil
+        // A new target is re-checked on the Goals screen, so a raised one goes back in progress.
+        if targetChanged { target.completedAt = nil }
         switch kind {
         case .lift:
             target.ref = exerciseID

@@ -40,12 +40,15 @@ struct CabinetEditView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if kind == .medical {
-                    Section {
+                Section {
+                    if kind == .medical {
                         ScanPackRow(tint: tint) { scanning = true }
-                    } footer: {
-                        if scanned { ScannedNote() }
+                    } else {
+                        ScanPackRow(tint: tint, title: "Scan the product",
+                                    subtitle: "Claude reads the name, size and best-before date") { scanning = true }
                     }
+                } footer: {
+                    if scanned { ScannedNote() }
                 }
                 Section {
                     TextField(kind == .medical ? "Name, e.g. Paracetamol 650" : "Name, e.g. AA batteries", text: $name)
@@ -123,7 +126,7 @@ struct CabinetEditView: View {
                 }
             }
             .sheet(isPresented: $scanning) {
-                MedScanSheet(tint: tint, categories: categoryOptions, onResult: apply)
+                MedScanSheet(tint: tint, categories: categoryOptions, home: kind == .home, onResult: apply)
             }
             .onAppear(perform: load)
         }
@@ -148,11 +151,12 @@ struct CabinetEditView: View {
     /// Fills the form from a scan. Blank scan fields leave what you typed alone.
     private func apply(_ r: ServerAPI.MedScan) {
         if !r.name.isEmpty { name = r.name }
-        if !r.used_for.isEmpty { usedFor = r.used_for }
+        if kind == .medical, !r.used_for.isEmpty { usedFor = r.used_for }
         if !r.category.isEmpty { category = r.category }
         if let q = r.quantity, q > 0 {
             quantity = q
-            lowAt = max(1, q / 4)
+            // A quarter of the pack; a single bottle or bag warns only when it runs out.
+            lowAt = q >= 4 ? q / 4 : 0
         }
         if !r.unit.isEmpty { unit = r.unit }
         if let date = MedScanLogic.expiryDate(r.expiry) {

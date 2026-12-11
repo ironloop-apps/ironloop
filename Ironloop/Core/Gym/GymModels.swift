@@ -26,6 +26,15 @@ final class WorkoutSession {
     func sets(for exerciseID: String) -> [LoggedSet] {
         sets.filter { $0.exerciseID == exerciseID }.sorted { $0.index < $1.index }
     }
+
+    /// Exercises in workout order: the saved order, then any others that have sets.
+    var exerciseIDs: [String] {
+        var ids = order
+        for set in sets.sorted(by: { $0.index < $1.index }) where !ids.contains(set.exerciseID) {
+            ids.append(set.exerciseID)
+        }
+        return ids
+    }
 }
 
 /// One set inside a session.

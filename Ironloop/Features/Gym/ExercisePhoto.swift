@@ -114,3 +114,54 @@ struct ExercisePhotoPager: View {
         .accessibilityIdentifier("detail.photos")
     }
 }
+
+/// Full-width photo that flips between the start and end positions, like a slow animation
+/// of the movement. Shows a still photo when Reduce Motion is on or there is only one photo.
+struct ExerciseMotion: View {
+    let exercise: Exercise
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var frame = 0
+
+    private var count: Int { PhotoStore.count(for: exercise) }
+    private var animates: Bool {
+        count > 1 && !reduceMotion && !ProcessInfo.processInfo.arguments.contains("-uiTesting")
+    }
+
+    var body: some View {
+        ZStack {
+            // Both frames stay loaded; only their opacity changes, so the flip never flashes.
+            ExercisePhoto(exercise: exercise, index: 0)
+            if count > 1 {
+                ExercisePhoto(exercise: exercise, index: 1).opacity(frame == 1 ? 1 : 0)
+            }
+        }
+        .aspectRatio(3 / 2, contentMode: .fit)
+        .overlay(alignment: .bottomLeading) {
+            if count > 1 {
+                Text(frame == 0 ? "Start" : "End")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(10)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "info.circle.fill")
+                .font(.title3)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.white)
+                .padding(10)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .task(id: "\(exercise.id)#\(animates)") {
+            frame = 0
+            guard animates else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.4))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.35)) { frame = 1 - frame }
+            }
+        }
+    }
+}

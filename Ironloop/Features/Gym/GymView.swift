@@ -18,7 +18,11 @@ struct GymView: View {
         ScrollView {
             VStack(spacing: 18) {
                 hero
-                if unfinished == nil, let nextDay, !nextDay.slots.isEmpty { exerciseList(nextDay) }
+                if let unfinished {
+                    if !unfinished.exerciseIDs.isEmpty { progressList(unfinished) }
+                } else if let nextDay, !nextDay.slots.isEmpty {
+                    exerciseList(nextDay)
+                }
                 HStack(spacing: 14) {
                     NavigationLink { PlanView() } label: {
                         MiniTile(symbol: "list.bullet.rectangle.fill", title: "Plan", subtitle: planLine)
@@ -142,6 +146,47 @@ struct GymView: View {
                 }
             }
         }
+    }
+
+    /// The workout in progress: every exercise with how many sets are done. Tap to resume.
+    private func progressList(_ session: WorkoutSession) -> some View {
+        let ids = session.exerciseIDs.filter { ExerciseLibrary.exercise($0) != nil && !session.sets(for: $0).isEmpty }
+        let current = ids.first { id in session.sets(for: id).contains { !$0.done } }
+        return Button { active = session } label: {
+            Card(padding: 6) {
+                VStack(spacing: 0) {
+                    ForEach(Array(ids.enumerated()), id: \.element) { i, id in
+                        let ex = ExerciseLibrary.exercise(id)!
+                        let sets = session.sets(for: id)
+                        let done = sets.filter(\.done).count
+                        let complete = done == sets.count
+                        HStack(spacing: 14) {
+                            ExerciseThumb(exercise: ex, size: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ex.name).font(.body.weight(id == current ? .semibold : .medium))
+                                Text(id == current ? "Up now · \(done) of \(sets.count) sets" : "\(done) of \(sets.count) sets")
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(id == current ? tint : .secondary)
+                            }
+                            Spacer()
+                            if complete {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(tint)
+                            }
+                        }
+                        .opacity(complete ? 0.6 : 1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        if i < ids.count - 1 {
+                            Divider().padding(.leading, 66)
+                        }
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("gym.progressList")
     }
 
     private var planLine: String {

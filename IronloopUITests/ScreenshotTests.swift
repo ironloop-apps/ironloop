@@ -80,6 +80,12 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         app.swipeUp()
         snap("11-workout-bottom")
+
+        // Closing a workout keeps it in progress; the Gym screen lists its exercises.
+        tap("workout.close")
+        XCTAssertTrue(app.buttons["gym.resume"].waitForExistence(timeout: 5), "resume missing")
+        XCTAssertTrue(app.buttons["gym.progressList"].exists, "in-progress exercise list missing")
+        snap("12-gym-in-progress")
     }
 
     func testMedsTour() {

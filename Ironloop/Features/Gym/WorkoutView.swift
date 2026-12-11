@@ -23,18 +23,17 @@ struct WorkoutView: View {
     private var doneCount: Int { session.sets.filter(\.done).count }
 
     /// Exercise ids in display order, including any from older sessions without an order.
-    private var exerciseIDs: [String] {
-        var ids = session.order
-        for set in session.sets.sorted(by: { $0.index < $1.index }) where !ids.contains(set.exerciseID) {
-            ids.append(set.exerciseID)
-        }
-        return ids
-    }
+    private var exerciseIDs: [String] { session.exerciseIDs }
 
     private func slot(for id: String) -> ProgramDay.Slot {
         if let s = planDay?.slots.first(where: { $0.exerciseID == id }) { return s }
         let measure = ExerciseLibrary.exercise(id)?.measure ?? .weightReps
         return ProgramDay.Slot(exerciseID: id, prescription: measure.defaultPrescription)
+    }
+
+    /// The exercise you are on: the first one with a set still to do.
+    private var currentID: String? {
+        exerciseIDs.first { id in session.sets(for: id).contains { !$0.done } }
     }
 
     var body: some View {
@@ -47,6 +46,7 @@ struct WorkoutView: View {
                             let slot = slot(for: id)
                             ExerciseCard(
                                 exercise: ex,
+                                isCurrent: id == currentID,
                                 target: history.target(for: slot),
                                 sets: session.sets(for: id),
                                 onGuide: { guide = ex },
@@ -82,6 +82,7 @@ struct WorkoutView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
+                        .accessibilityIdentifier("workout.close")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Finish") { confirmFinish = true }
@@ -244,6 +245,7 @@ struct WorkoutView: View {
 
 private struct ExerciseCard: View {
     let exercise: Exercise
+    let isCurrent: Bool
     let target: Target
     let sets: [LoggedSet]
     let onGuide: () -> Void
@@ -255,13 +257,25 @@ private struct ExerciseCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+            if isCurrent {
+                // The exercise you are doing gets the full-width photo, flipping between
+                // start and end so the movement is clear at a glance. Tap for the full guide.
                 Button(action: onGuide) {
-                    ExerciseThumb(exercise: exercise, size: 48)
+                    ExerciseMotion(exercise: exercise)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Form guide")
                 .accessibilityIdentifier("guide.\(exercise.id)")
+            }
+            HStack(alignment: .top, spacing: 12) {
+                if !isCurrent {
+                    Button(action: onGuide) {
+                        ExerciseThumb(exercise: exercise, size: 56)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Form guide")
+                    .accessibilityIdentifier("guide.\(exercise.id)")
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(exercise.name).font(.title3.bold())
                     Text(target.note).font(.footnote).foregroundStyle(.secondary)

@@ -23,7 +23,14 @@ enum MedActions {
             if wasTaken { return }
             log.takenAt = .now
             log.skipped = false
-            if let s = med.stock { med.stock = max(0, s - med.unitsPerDose) }
+            if let s = med.stock {
+                med.stock = max(0, s - med.unitsPerDose)
+                let perDay = med.schedule.dosesPerDay
+                let before = MedLogic.daysLeft(stock: s, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
+                let after = MedLogic.daysLeft(stock: med.stock, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
+                // Running out soon: put it on the shopping list once.
+                if before > med.refillWarnDays, after <= med.refillWarnDays { Shopping.add(med.name, context: context) }
+            }
         case .skip:
             if wasTaken, let s = med.stock { med.stock = s + med.unitsPerDose }
             log.takenAt = nil

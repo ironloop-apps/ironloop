@@ -26,3 +26,17 @@ final class CabinetTests: XCTestCase {
         XCTAssertTrue(CabinetLogic.matches("  ", name: "x", category: "", usedFor: "", location: "", notes: ""))
     }
 }
+
+final class ShoppingLogicTests: XCTestCase {
+    func testOnlyTheCrossingCounts() {
+        XCTAssertTrue(ShoppingLogic.justWentLow(before: 3, after: 2, lowAt: 2))
+        XCTAssertFalse(ShoppingLogic.justWentLow(before: 2, after: 1, lowAt: 2))
+        XCTAssertFalse(ShoppingLogic.justWentLow(before: 5, after: 4, lowAt: 2))
+        XCTAssertFalse(ShoppingLogic.justWentLow(before: 3, after: 2, lowAt: nil))
+    }
+
+    func testNoDuplicates() {
+        XCTAssertTrue(ShoppingLogic.alreadyListed("ORS sachets", in: ["Buy ors sachets", "Call mom"]))
+        XCTAssertFalse(ShoppingLogic.alreadyListed("Band-aids", in: ["Buy ORS sachets"]))
+    }
+}

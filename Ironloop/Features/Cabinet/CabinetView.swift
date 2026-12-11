@@ -98,14 +98,30 @@ struct CabinetView: View {
                     .font(.headline)
                     .foregroundStyle(.orange)
                 ForEach(attention) { item in
-                    Button { editing = item } label: {
-                        HStack {
-                            Text(item.name).foregroundStyle(.primary)
-                            Spacer()
-                            StatusPill(item: item)
+                    HStack {
+                        Button { editing = item } label: {
+                            HStack {
+                                Text(item.name).foregroundStyle(.primary)
+                                Spacer()
+                                StatusPill(item: item)
+                            }
                         }
+                        .buttonStyle(.plain)
+                        Menu {
+                            Button("Add to shopping", systemImage: "cart.badge.plus") { Shopping.add(item.name, context: context) }
+                            Button("Edit", systemImage: "pencil") { editing = item }
+                            Button("Throw it out", systemImage: "trash", role: .destructive) {
+                                context.delete(item)
+                                try? context.save()
+                                CabinetNotifier.reschedule(context: context)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.title3)
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel("Actions for \(item.name)")
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -186,9 +202,15 @@ private struct ItemRow: View {
         .padding(.vertical, 10)
     }
 
+    @Environment(\.modelContext) private var context
+
     private func change(_ by: Int) {
+        let before = item.quantity
         item.quantity = max(0, item.quantity + by)
         item.updatedAt = .now
+        if ShoppingLogic.justWentLow(before: before, after: item.quantity, lowAt: item.lowAt) {
+            Shopping.add(item.name, context: context)
+        }
     }
 }
 

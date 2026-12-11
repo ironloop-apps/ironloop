@@ -6,6 +6,7 @@ struct MedEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     let med: Medication?
+    @Query private var allMeds: [Medication]
 
     @State private var name = ""
     @State private var dose = ""
@@ -60,7 +61,8 @@ struct MedEditView: View {
                         }
                     }
                     Button("Add another time", systemImage: "plus.circle.fill") {
-                        times.append(MedEditView.date(minutes: 21 * 60))
+                        let next = MedLogic.nextTime(after: times.map(MedEditView.minutes(of:)), usual: usualTimes)
+                        times.append(MedEditView.date(minutes: next))
                     }
                     Toggle("Every day", isOn: $everyDay)
                     if !everyDay {
@@ -73,6 +75,18 @@ struct MedEditView: View {
                 }
 
                 Section("Notes") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(MedLogic.noteChips, id: \.self) { chip in
+                                let on = instructions.localizedCaseInsensitiveContains(chip)
+                                Button { instructions = MedLogic.toggled(note: instructions, chip: chip) } label: {
+                                    Chip(text: chip, tint: on ? tint : .secondary)
+                                        .overlay(Capsule().stroke(on ? tint : .clear, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                     TextField("e.g. after food, with water", text: $instructions, axis: .vertical)
                 }
 
@@ -121,8 +135,17 @@ struct MedEditView: View {
         }
     }
 
+    /// Times your other medicines use, most common first.
+    private var usualTimes: [Int] {
+        MedLogic.usualTimes(allMeds.filter { $0.isActive && $0.id != med?.id }.map(\.times))
+    }
+
     private func load() {
-        guard let med else { return }
+        guard let med else {
+            // New medicine: start on the time most of your others use.
+            if let t = usualTimes.first { times = [MedEditView.date(minutes: t)] }
+            return
+        }
         name = med.name
         dose = med.dose
         form = med.form

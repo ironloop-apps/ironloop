@@ -58,3 +58,21 @@ final class MedScheduleTests: XCTestCase {
         XCTAssertNil(MedLogic.adherence([], now: now))
     }
 }
+
+final class MedFormDefaultsTests: XCTestCase {
+    func testUsualAndNextTimes() {
+        let usual = MedLogic.usualTimes([[510, 1260], [510], [1260, 510]])
+        XCTAssertEqual(usual, [510, 1260])
+        XCTAssertEqual(MedLogic.nextTime(after: [510], usual: usual), 1260)
+        XCTAssertEqual(MedLogic.nextTime(after: [510, 1260], usual: usual), (1260 + 720) % 1440)
+        XCTAssertEqual(MedLogic.nextTime(after: [540], usual: []), 1260)
+    }
+
+    func testNoteChipsToggle() {
+        var note = MedLogic.toggled(note: "", chip: "After food")
+        XCTAssertEqual(note, "After food")
+        note = MedLogic.toggled(note: note, chip: "With water")
+        XCTAssertEqual(note, "After food, with water")
+        XCTAssertEqual(MedLogic.toggled(note: note, chip: "After food"), "with water")
+    }
+}

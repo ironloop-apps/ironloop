@@ -43,6 +43,33 @@ enum DoseState: Equatable {
 }
 
 enum MedLogic {
+    /// Times (minutes after midnight) other medicines already use, most common first, so a new
+    /// medicine lands on the same reminder as the rest.
+    static func usualTimes(_ existing: [[Int]]) -> [Int] {
+        var count: [Int: Int] = [:]
+        for times in existing { for t in Set(times) { count[t, default: 0] += 1 } }
+        return count.keys.sorted { (count[$0]!, -$0) > (count[$1]!, -$1) }
+    }
+
+    /// Time for "Add another time": a usual time not yet listed, else 12 hours after the last.
+    static func nextTime(after listed: [Int], usual: [Int]) -> Int {
+        if let t = usual.first(where: { !listed.contains($0) }) { return t }
+        return ((listed.last ?? 9 * 60) + 12 * 60) % (24 * 60)
+    }
+
+    /// One-tap notes for the medicine form.
+    static let noteChips = ["After food", "Before food", "Empty stomach", "With water", "At bedtime"]
+
+    static func toggled(note: String, chip: String) -> String {
+        var parts = note.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if let i = parts.firstIndex(where: { $0.caseInsensitiveCompare(chip) == .orderedSame }) {
+            parts.remove(at: i)
+        } else {
+            parts.append(parts.isEmpty ? chip : chip.lowercased())
+        }
+        return parts.joined(separator: ", ")
+    }
+
     /// How long after the scheduled time a dose still counts as "due" rather than "missed".
     static let grace: TimeInterval = 2 * 3600
 

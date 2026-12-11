@@ -187,16 +187,19 @@ struct ScanPackRow: View {
                     .foregroundStyle(tint)
                     .frame(width: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).foregroundStyle(.primary)
+                    Text(title).font(.headline).foregroundStyle(Color.primary)
                     Text(subtitle)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
+        // Plain, so the form's tint doesn't wash the text out to a link colour.
+        .buttonStyle(.plain)
         .accessibilityIdentifier("scan.open")
     }
 }

@@ -11,7 +11,8 @@ struct CabinetEditView: View {
     @State private var category = ""
     @State private var quantity = 1
     @State private var unit = ""
-    @State private var warnLow = false
+    // On by default, so running low lands on the shopping list without setting anything up.
+    @State private var warnLow = true
     @State private var lowAt = 1
     @State private var hasExpiry = false
     @State private var expiry = Calendar.current.date(byAdding: .year, value: 1, to: .now) ?? .now
@@ -149,7 +150,10 @@ struct CabinetEditView: View {
         if !r.name.isEmpty { name = r.name }
         if !r.used_for.isEmpty { usedFor = r.used_for }
         if !r.category.isEmpty { category = r.category }
-        if let q = r.quantity, q > 0 { quantity = q }
+        if let q = r.quantity, q > 0 {
+            quantity = q
+            lowAt = max(1, q / 4)
+        }
         if !r.unit.isEmpty { unit = r.unit }
         if let date = MedScanLogic.expiryDate(r.expiry) {
             hasExpiry = true

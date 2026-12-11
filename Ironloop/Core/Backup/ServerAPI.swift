@@ -93,6 +93,27 @@ enum ServerAPI {
         ] as [String: Any], timeout: 90)
     }
 
+    /// What Claude read off a bill, policy, receipt or invoice.
+    struct DueScan: Decodable, Equatable {
+        var kind: String
+        var name: String
+        var due_day: Int?
+        var date: String?
+        var `repeat`: String
+        var amount: Double?
+        var notes: String
+        var unreadable: Bool
+    }
+
+    static func scanDue(jpegs: [Data], kind: String) async throws -> DueScan {
+        let today = Date().formatted(.iso8601.year().month().day())
+        return try await post("v1/scan/due", [
+            "images": jpegs.prefix(3).map { $0.base64EncodedString() },
+            "kind": kind,
+            "today": today,
+        ] as [String: Any], timeout: 90)
+    }
+
     private static func post<T: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
         req.timeoutInterval = timeout

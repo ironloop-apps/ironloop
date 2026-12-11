@@ -1,3 +1,4 @@
+import ContactsUI
 import SwiftData
 import SwiftUI
 
@@ -219,7 +220,12 @@ struct EmergencyEditView: View {
                         }
                     }
                     .onDelete { contacts.remove(atOffsets: $0) }
-                    Button("Add contact", systemImage: "plus.circle.fill") {
+                    Button("Choose from Contacts", systemImage: "person.crop.circle.badge.plus") {
+                        ContactPicker.present { name, phone in
+                            contacts.append(EmergencyContact(name: name, relation: "", phone: phone))
+                        }
+                    }
+                    Button("Type one in", systemImage: "plus.circle.fill") {
                         contacts.append(EmergencyContact(name: "", relation: "", phone: ""))
                     }
                 }
@@ -293,5 +299,43 @@ struct EmergencyEditView: View {
             .filter { !$0.label.isEmpty && !$0.value.isEmpty }
         try? context.save()
         dismiss()
+    }
+}
+
+/// The system contact picker. It needs no Contacts permission: only the person you pick is shared.
+/// Presented from UIKit directly, because inside a SwiftUI sheet it closes itself and leaves a blank sheet.
+@MainActor
+enum ContactPicker {
+    private static var delegate: Delegate?
+
+    static func present(onPick: @escaping (_ name: String, _ phone: String) -> Void) {
+        let picker = CNContactPickerViewController()
+        let d = Delegate(onPick)
+        delegate = d
+        picker.delegate = d
+        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
+        picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+        // One number: picked straight away. Several: you tap the number you want.
+        picker.predicateForSelectionOfContact = NSPredicate(format: "phoneNumbers.@count == 1")
+        var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        top?.present(picker, animated: true)
+    }
+
+    final class Delegate: NSObject, CNContactPickerDelegate {
+        let onPick: (String, String) -> Void
+        init(_ onPick: @escaping (String, String) -> Void) { self.onPick = onPick }
+
+        func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) {
+            pick(contact, number: contact.phoneNumbers.first?.value)
+        }
+
+        func contactPicker(_ picker: CNContactPickerViewController, didSelect contactProperty: CNContactProperty) {
+            pick(contactProperty.contact, number: contactProperty.value as? CNPhoneNumber)
+        }
+
+        private func pick(_ contact: CNContact, number: CNPhoneNumber?) {
+            onPick(CNContactFormatter.string(from: contact, style: .fullName) ?? "", number?.stringValue ?? "")
+        }
     }
 }

@@ -14,12 +14,19 @@ struct DueEditView: View {
     @State private var amountText = ""
     @State private var notes = ""
     @State private var confirmDelete = false
+    @State private var scanning = false
+    @State private var scanned = false
 
     private var tint: Color { Module.dues.tint }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    ScanPackRow(tint: tint, title: scanTitle, subtitle: "Claude fills in the name, date and amount") { scanning = true }
+                } footer: {
+                    if scanned { ScannedNote() }
+                }
                 Section {
                     TextField(placeholder, text: $name)
                         .font(.title3.weight(.semibold))
@@ -75,8 +82,54 @@ struct DueEditView: View {
             } message: {
                 Text("Its calendar reminder is removed too.")
             }
+            .sheet(isPresented: $scanning) {
+                PhotoScanSheet(title: scanTitle, hint: scanHint, tint: tint) { jpegs in
+                    let r = try await ServerAPI.scanDue(jpegs: jpegs, kind: kind.rawValue)
+                    guard !r.unreadable, !r.name.isEmpty else { return false }
+                    apply(r)
+                    return true
+                }
+            }
             .onAppear(perform: load)
         }
+    }
+
+    private var scanTitle: String {
+        switch kind {
+        case .bill: "Scan a statement"
+        case .renewal: "Scan the policy or receipt"
+        case .warranty: "Scan the invoice"
+        }
+    }
+
+    private var scanHint: String {
+        switch kind {
+        case .bill: "Photograph the part of the statement with the due date and amount. Card numbers are never kept."
+        case .renewal: "Photograph the page with the renewal or expiry date and the amount."
+        case .warranty: "Photograph the invoice, and the warranty card if there is one."
+        }
+    }
+
+    /// Fills the form from a scan. Blank scan fields leave what you typed alone.
+    private func apply(_ r: ServerAPI.DueScan) {
+        if !r.name.isEmpty { name = r.name }
+        if kind == .bill, let d = r.due_day, (1...31).contains(d) { dueDay = d }
+        if let s = r.date, let d = Self.isoDay(s) { date = d }
+        if kind == .renewal, let rule = Repeat(rawValue: r.repeat) { repeatRule = rule }
+        if kind != .warranty, let a = r.amount, a > 0 { amountText = String(Int(a.rounded())) }
+        if !r.notes.isEmpty {
+            notes = MedScanLogic.merge(existing: notes, scanned: r.notes)
+        }
+        scanned = true
+    }
+
+    static func isoDay(_ s: String) -> Date? {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: s)
     }
 
     private var placeholder: String {

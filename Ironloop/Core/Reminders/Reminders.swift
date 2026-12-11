@@ -1,0 +1,150 @@
+import BackgroundTasks
+import Foundation
+import SwiftData
+import UIKit
+import UserNotifications
+
+/// Logging a dose, shared by the Meds screen and the reminder buttons.
+@MainActor
+enum MedActions {
+    enum Action { case take, skip, undo }
+
+    static func apply(_ action: Action, med: Medication, scheduled: Date, context: ModelContext) {
+        let id = med.id
+        let existing = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled })))?.first
+        let log = existing ?? {
+            let l = DoseLog(medicationID: id, scheduledFor: scheduled)
+            context.insert(l)
+            return l
+        }()
+        let wasTaken = log.takenAt != nil
+        switch action {
+        case .take:
+            if wasTaken { return }
+            log.takenAt = .now
+            log.skipped = false
+            if let s = med.stock { med.stock = max(0, s - med.unitsPerDose) }
+        case .skip:
+            if wasTaken, let s = med.stock { med.stock = s + med.unitsPerDose }
+            log.takenAt = nil
+            log.skipped = true
+        case .undo:
+            if wasTaken, let s = med.stock { med.stock = s + med.unitsPerDose }
+            context.delete(log)
+        }
+        try? context.save()
+        Reminders.cancelSnooze(med: id, scheduled: scheduled)
+        MedNotifier.reschedule(context: context)
+    }
+}
+
+/// Notification buttons, so most things can be done from the lock screen without opening the app.
+@MainActor
+enum Reminders {
+    static let medCategory = "MED_DOSE"
+    static let habitCategory = "HABIT"
+    static let refreshTask = "app.ironloop.refresh"
+
+    private static var isTesting: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
+
+    static func registerCategories() {
+        let taken = UNNotificationAction(identifier: "taken", title: "Taken", options: [])
+        let snooze = UNNotificationAction(identifier: "snooze", title: "Remind me in 10 min", options: [])
+        let skip = UNNotificationAction(identifier: "skip", title: "Skip this dose", options: [.destructive])
+        let done = UNNotificationAction(identifier: "done", title: "Done", options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: medCategory, actions: [taken, snooze, skip], intentIdentifiers: []),
+            UNNotificationCategory(identifier: habitCategory, actions: [done], intentIdentifiers: []),
+        ])
+    }
+
+    /// Re-plans everything. Called at launch, when the app comes forward and on background refresh.
+    static func refreshAll(context: ModelContext) {
+        guard !isTesting else { return }
+        MedNotifier.reschedule(context: context)
+        HabitNotifier.reschedule(context: context)
+        CabinetNotifier.reschedule(context: context)
+        scheduleBackgroundRefresh()
+    }
+
+    static func scheduleBackgroundRefresh() {
+        guard !isTesting else { return }
+        let req = BGAppRefreshTaskRequest(identifier: refreshTask)
+        req.earliestBeginDate = Date().addingTimeInterval(6 * 3600)
+        try? BGTaskScheduler.shared.submit(req)
+    }
+
+    static func snoozeID(med: UUID, scheduled: Date) -> String {
+        "medsnooze-\(ReminderPlan.doseKey(med, scheduled))"
+    }
+
+    static func cancelSnooze(med: UUID, scheduled: Date) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [snoozeID(med: med, scheduled: scheduled)])
+    }
+
+    /// What a reminder button tap is about, pulled out of the notification.
+    struct Tap: Sendable {
+        let action: String
+        let med: UUID?
+        let slot: Date?
+        let habit: UUID?
+        let title: String
+        let body: String
+
+        init(action: String, content: UNNotificationContent) {
+            self.action = action
+            let info = content.userInfo
+            med = (info["med"] as? String).flatMap(UUID.init(uuidString:))
+            slot = (info["slot"] as? Double).map(Date.init(timeIntervalSince1970:))
+            habit = (info["habit"] as? String).flatMap(UUID.init(uuidString:))
+            title = content.title
+            body = content.body
+        }
+    }
+
+    /// Handles a tap on a reminder button. Runs in the background; the app does not open.
+    static func handle(_ tap: Tap) {
+        let context = IntentStore.container.mainContext
+        if let medID = tap.med, let scheduled = tap.slot {
+            let med = (try? context.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == medID })))?.first
+            switch tap.action {
+            case "taken": if let med { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
+            case "skip": if let med { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
+            case "snooze":
+                let again = MedNotifier.content(title: tap.title, body: tap.body, med: medID, slot: scheduled)
+                UNUserNotificationCenter.current().add(UNNotificationRequest(
+                    identifier: snoozeID(med: medID, scheduled: scheduled), content: again,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)))
+            default: break
+            }
+            return
+        }
+        if tap.action == "done", let habitID = tap.habit {
+            let today = Calendar.current.startOfDay(for: .now)
+            let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.habitID == habitID }))) ?? []
+            if !checks.contains(where: { $0.day == today }) {
+                context.insert(HabitCheck(habitID: habitID, day: today))
+                try? context.save()
+            }
+            HabitNotifier.reschedule(context: context)
+        }
+    }
+}
+
+/// Receives reminder button taps and shows reminders while the app is open.
+final class ReminderDelegate: NSObject, UNUserNotificationCenterDelegate, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        MainActor.assumeIsolated { Reminders.registerCategories() }
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let tap = Reminders.Tap(action: response.actionIdentifier, content: response.notification.request.content)
+        await MainActor.run { Reminders.handle(tap) }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+}

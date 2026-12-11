@@ -125,9 +125,26 @@ struct MedsView: View {
                 } else if taken == items.count {
                     Text("All done").font(.title2.bold())
                 } else if let next {
+                    let due = items.filter { $0.state(now: now) == .due }
                     Text(next.state(now: now) == .due ? "Due now" : "Next at \(next.time.formatted(date: .omitted, time: .shortened))")
                         .font(.title2.bold())
-                    Text(next.med.name).font(.subheadline).opacity(0.85)
+                    Text(due.count > 1 ? due.map(\.med.name).joined(separator: ", ") : next.med.name)
+                        .font(.subheadline).opacity(0.85).lineLimit(2)
+                    if due.count > 1 {
+                        Button {
+                            for item in due { apply(.take, to: item) }
+                        } label: {
+                            Label("Take all \(due.count)", systemImage: "checkmark")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(.white, in: Capsule())
+                                .foregroundStyle(tint)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 4)
+                        .accessibilityIdentifier("meds.takeAll")
+                    }
                 } else {
                     Text("\(items.count - taken) not taken").font(.title2.bold())
                 }
@@ -222,26 +239,12 @@ struct MedsView: View {
     enum DoseAction { case take, skip, undo }
 
     private func apply(_ action: DoseAction, to item: DoseItem) {
-        let log = item.log ?? {
-            let l = DoseLog(medicationID: item.med.id, scheduledFor: item.time)
-            context.insert(l)
-            return l
-        }()
-        let wasTaken = log.takenAt != nil
-        switch action {
-        case .take:
-            log.takenAt = .now
-            log.skipped = false
-            if !wasTaken, let s = item.med.stock { item.med.stock = max(0, s - item.med.unitsPerDose) }
-        case .skip:
-            if wasTaken, let s = item.med.stock { item.med.stock = s + item.med.unitsPerDose }
-            log.takenAt = nil
-            log.skipped = true
-        case .undo:
-            if wasTaken, let s = item.med.stock { item.med.stock = s + item.med.unitsPerDose }
-            context.delete(log)
+        let a: MedActions.Action = switch action {
+        case .take: .take
+        case .skip: .skip
+        case .undo: .undo
         }
-        try? context.save()
+        MedActions.apply(a, med: item.med, scheduled: item.time, context: context)
     }
 }
 

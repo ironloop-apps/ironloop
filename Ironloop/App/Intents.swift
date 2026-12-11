@@ -103,6 +103,7 @@ struct HabitDoneIntent: AppIntent {
             ctx.insert(HabitCheck(habitID: id, day: today))
             try ctx.save()
         }
+        HabitNotifier.reschedule(context: ctx)
         return .result(dialog: "\(habit.name): done for today.")
     }
 }

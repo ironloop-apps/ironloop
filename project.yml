@@ -28,6 +28,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        BGTaskSchedulerPermittedIdentifiers: [app.ironloop.refresh]
+        UIBackgroundModes: [fetch]
         NSFaceIDUsageDescription: Unlock your document vault.
         NSCalendarsFullAccessUsageDescription: Add bill and renewal reminders to your calendar.
         NSCalendarsWriteOnlyAccessUsageDescription: Add bill and renewal reminders to your calendar.

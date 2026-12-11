@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct IronloopApp: App {
+    @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminderDelegate
+    @Environment(\.scenePhase) private var phase
     let container: ModelContainer
 
     init() {
@@ -16,6 +18,13 @@ struct IronloopApp: App {
             RootView()
         }
         .modelContainer(container)
+        .onChange(of: phase) { _, now in
+            // Re-plan reminders whenever the app comes forward, so they never run out.
+            if now == .active { Reminders.refreshAll(context: container.mainContext) }
+        }
+        .backgroundTask(.appRefresh(Reminders.refreshTask)) {
+            await MainActor.run { Reminders.refreshAll(context: IntentStore.container.mainContext) }
+        }
     }
 }
 

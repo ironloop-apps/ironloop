@@ -4,10 +4,32 @@ import UIKit
 
 /// Photograph a medicine pack; Claude (on your server) reads it and fills in the form.
 struct MedScanSheet: View {
-    @Environment(\.dismiss) private var dismiss
     let tint: Color
     var categories: [String] = []
     let onResult: (ServerAPI.MedScan) -> Void
+
+    var body: some View {
+        PhotoScanSheet(
+            title: "Scan a pack",
+            hint: "Take a photo of the front of the pack, then one of the side with the expiry date. Close-up and in focus works best.",
+            tint: tint
+        ) { jpegs in
+            let r = try await ServerAPI.scanMedicine(jpegs: jpegs, categories: categories)
+            guard !r.unreadable, !r.name.isEmpty else { return false }
+            onResult(r)
+            return true
+        }
+    }
+}
+
+/// Take or pick up to three photos and hand them to `read`, which returns false when
+/// nothing useful could be read.
+struct PhotoScanSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let hint: String
+    let tint: Color
+    let read: ([Data]) async throws -> Bool
 
     @State private var photos: [UIImage] = []
     @State private var showCamera = false
@@ -22,7 +44,7 @@ struct MedScanSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Take a photo of the front of the pack, then one of the side with the expiry date. Close-up and in focus works best.")
+                    Text(hint)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
@@ -56,10 +78,10 @@ struct MedScanSheet: View {
                             .foregroundStyle(.orange)
                     }
 
-                    Button(action: read) {
+                    Button(action: send) {
                         HStack(spacing: 10) {
                             if reading { ProgressView().tint(.white) }
-                            Text(reading ? "Reading the pack…" : "Read the pack")
+                            Text(reading ? "Reading…" : "Read it")
                         }
                         .font(.headline)
                         .frame(maxWidth: .infinity)
@@ -77,7 +99,7 @@ struct MedScanSheet: View {
                 .padding(20)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Scan a pack")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -131,20 +153,18 @@ struct MedScanSheet: View {
         .tint(tint)
     }
 
-    private func read() {
+    private func send() {
         error = nil
         reading = true
         let jpegs = photos.compactMap { $0.shrunk(maxSide: MedScanLogic.maxPhotoSide).jpegData(compressionQuality: 0.75) }
         Task {
             defer { reading = false }
             do {
-                let result = try await ServerAPI.scanMedicine(jpegs: jpegs, categories: categories)
-                if result.unreadable || result.name.isEmpty {
-                    error = "Couldn't make out the pack. Try a closer, sharper photo of the side with the name."
-                    return
+                if try await read(jpegs) {
+                    dismiss()
+                } else {
+                    error = "Couldn't make it out. Try a closer, sharper photo."
                 }
-                onResult(result)
-                dismiss()
             } catch {
                 self.error = error.localizedDescription
             }
@@ -155,6 +175,8 @@ struct MedScanSheet: View {
 /// The row at the top of a medicine form that opens the scanner.
 struct ScanPackRow: View {
     let tint: Color
+    var title = "Scan the pack"
+    var subtitle = "Claude reads the name, strength and expiry for you"
     let action: () -> Void
 
     var body: some View {
@@ -165,8 +187,8 @@ struct ScanPackRow: View {
                     .foregroundStyle(tint)
                     .frame(width: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Scan the pack").font(.headline).foregroundStyle(.primary)
-                    Text("Claude reads the name, strength and expiry for you")
+                    Text(title).font(.headline).foregroundStyle(.primary)
+                    Text(subtitle)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -182,7 +204,7 @@ struct ScanPackRow: View {
 /// Note shown after a scan filled the form.
 struct ScannedNote: View {
     var body: some View {
-        Label("Filled from the pack. Check it before saving.", systemImage: "sparkles")
+        Label("Filled in from your photo. Check it before saving.", systemImage: "sparkles")
             .font(.footnote)
             .foregroundStyle(.secondary)
     }

@@ -104,6 +104,7 @@ struct HabitsView: View {
             context.insert(HabitCheck(habitID: habit.id, day: today))
         }
         try? context.save()
+        HabitNotifier.reschedule(context: context)
     }
 }
 
@@ -291,24 +292,34 @@ struct HabitEditView: View {
     }
 }
 
-/// One repeating nudge per habit with a reminder time.
+/// One-off nudges for the next week, only on the habit's days, with a Done button.
+/// Today's nudge is dropped once the habit is ticked off.
 enum HabitNotifier {
     private static let prefix = "habit-"
+    static let budget = 14
 
+    @MainActor
     static func reschedule(context: ModelContext) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
         let habits = ((try? context.fetch(FetchDescriptor<Habit>())) ?? []).filter { !$0.archived && $0.reminder != nil }
-        let requests: [UNNotificationRequest] = habits.prefix(8).map { h in
+        let today = Calendar.current.startOfDay(for: .now)
+        let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day >= today }))) ?? []
+        let byID = Dictionary(habits.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let plan = ReminderPlan.habits(
+            habits.map { .init(id: $0.id, weekdays: $0.weekdays, reminder: $0.reminder ?? 0) },
+            doneToday: Set(checks.filter { $0.day == today }.map(\.habitID)), now: .now, budget: budget)
+        let requests: [UNNotificationRequest] = plan.compactMap { item in
+            guard let id = item.subject, let h = byID[id] else { return nil }
             let content = UNMutableNotificationContent()
             content.title = h.name
-            content.body = "Tick it off in Habits."
+            content.body = "Done? Tap and hold to tick it off."
             content.sound = .default
             content.threadIdentifier = "habits"
-            var c = DateComponents()
-            c.hour = (h.reminder ?? 0) / 60
-            c.minute = (h.reminder ?? 0) % 60
-            return UNNotificationRequest(identifier: prefix + h.id.uuidString, content: content,
-                                         trigger: UNCalendarNotificationTrigger(dateMatching: c, repeats: true))
+            content.categoryIdentifier = Reminders.habitCategory
+            content.userInfo = ["habit": id.uuidString]
+            let fire = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: item.fireAt)
+            return UNNotificationRequest(identifier: item.id, content: content,
+                                         trigger: UNCalendarNotificationTrigger(dateMatching: fire, repeats: false))
         }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in

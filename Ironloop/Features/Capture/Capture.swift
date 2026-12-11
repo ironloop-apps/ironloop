@@ -164,16 +164,6 @@ struct CaptureView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Button { editingLists = true } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit lists")
-                    .accessibilityIdentifier("capture.editLists")
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 10)
@@ -207,6 +197,12 @@ struct CaptureView: View {
         .navigationTitle("Capture")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { editingLists = true } label: { Label("Lists", systemImage: "slider.horizontal.3") }
+                    .accessibilityIdentifier("capture.editLists")
+            }
+        }
         .sheet(isPresented: $editingLists) { CaptureListsEditor() }
         .onAppear { CaptureLists.seedIfNeeded(context) }
         .onChange(of: lists.map(\.key)) {

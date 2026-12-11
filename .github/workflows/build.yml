@@ -46,7 +46,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath build/Test.xcresult \
             CURRENT_PROJECT_VERSION=$BUILD_NUMBER > build/test.log 2>&1 \
-            || { grep -E "error:|failed|Failing|XCTAssert" build/test.log | head -80; tail -n 40 build/test.log; exit 1; }
+            || { grep -v CoreData build/test.log | grep -E "error:|failed|Failing|XCTAssert" | head -80 || true; grep -v CoreData build/test.log | tail -n 40 || true; exit 1; }
           grep -E "Executed|passed|failed" build/test.log | tail -n 30
 
       - name: Export screenshots
@@ -57,7 +57,9 @@ jobs:
         if: always()
         with:
           name: screenshots-${{ github.run_number }}
-          path: build/shots
+          path: |
+            build/shots
+            build/test.log
           retention-days: 14
           if-no-files-found: warn
 

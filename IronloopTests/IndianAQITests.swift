@@ -38,4 +38,11 @@ final class IndianAQITests: XCTestCase {
         XCTAssertEqual(IndianAQI.Category.of(301), .veryPoor)
         XCTAssertEqual(IndianAQI.Category.of(450), .severe)
     }
+
+    func testCPCBStationShortName() {
+        XCTAssertEqual("Anand Vihar, Delhi - DPCC".cpcbShortName, "Anand Vihar")
+        XCTAssertEqual("DM Office_Kasipur, Samastipur - BSPCB".cpcbShortName, "DM Office_Kasipur")
+        XCTAssertEqual("Sector-62, Noida - IMD".cpcbShortName, "Sector-62")
+        XCTAssertEqual("Plain".cpcbShortName, "Plain")
+    }
 }

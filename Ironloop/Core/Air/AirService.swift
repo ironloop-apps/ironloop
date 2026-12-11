@@ -1,7 +1,8 @@
 import CoreLocation
 import Foundation
 
-/// What the Air screen shows. Built from Open-Meteo (free, no account, no key).
+/// What the Air screen shows. AQI comes from the nearest CPCB station (through your server) when
+/// one is available, otherwise from Open-Meteo's model estimate. Weather is always Open-Meteo.
 struct AirReport: Codable, Equatable {
     var place: String
     var fetchedAt: Date
@@ -18,6 +19,10 @@ struct AirReport: Codable, Equatable {
     var uvMax: Double
     /// Hourly AQI-ish forecast (PM2.5 sub-index) for the next 12 hours.
     var hourly: [HourPoint]
+    /// Nearby CPCB stations, nearest first. Empty means the AQI is a model estimate.
+    var stations: [ServerAPI.AirStation]? = nil
+
+    var station: ServerAPI.AirStation? { stations?.first }
 
     struct HourPoint: Codable, Equatable, Hashable {
         var time: Date
@@ -30,7 +35,11 @@ struct AirReport: Codable, Equatable {
     static let sample = AirReport(
         place: "Your area", fetchedAt: .now, aqi: 168, dominant: "PM2.5", pm25: 79, pm10: 142,
         temperature: 24, feelsLike: 25, weatherCode: 2, todayHigh: 28, todayLow: 16, rainChanceNext12h: 10, uvMax: 6,
-        hourly: (0..<12).map { HourPoint(time: Date().addingTimeInterval(Double($0) * 3600), aqi: 150 + ($0 % 5) * 9, temp: 24 - Double($0) * 0.6) })
+        hourly: (0..<12).map { HourPoint(time: Date().addingTimeInterval(Double($0) * 3600), aqi: 150 + ($0 % 5) * 9, temp: 24 - Double($0) * 0.6) },
+        stations: [
+            .init(station: "Civic Centre - CPCB", city: "Your area", updated: Date().addingTimeInterval(-1800), aqi: 168, dominant: "PM2.5", distance_km: 2.4),
+            .init(station: "Ring Road - SPCB", city: "Your area", updated: Date().addingTimeInterval(-1800), aqi: 191, dominant: "PM10", distance_km: 5.8),
+        ])
 }
 
 enum WeatherCode {
@@ -91,8 +100,17 @@ final class AirService: NSObject, ObservableObject, CLLocationManagerDelegate {
         // Round to 0.1° (~11 km) so the exact spot never leaves the phone.
         let lat = (loc.coordinate.latitude * 10).rounded() / 10
         let lon = (loc.coordinate.longitude * 10).rounded() / 10
+        // Your own server gets a finer position (~1 km) so it can pick the right station.
+        let fineLat = (loc.coordinate.latitude * 100).rounded() / 100
+        let fineLon = (loc.coordinate.longitude * 100).rounded() / 100
+        async let stations = try? ServerAPI.airStations(lat: fineLat, lon: fineLon)
         do {
             var r = try await Self.fetch(lat: lat, lon: lon)
+            if let near = await stations, let first = near.first {
+                r.stations = near
+                r.aqi = first.aqi
+                r.dominant = first.dominant
+            }
             r.place = await Self.placeName(CLLocation(latitude: lat, longitude: lon)) ?? r.place
             report = r
             error = nil

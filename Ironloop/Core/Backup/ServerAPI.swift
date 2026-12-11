@@ -32,6 +32,35 @@ enum ServerAPI {
         try await post("v1/gym/advice", ["question": question, "history": history] as [String: Any])
     }
 
+    struct AirStation: Codable, Equatable, Hashable {
+        let station: String
+        let city: String
+        let updated: Date
+        let aqi: Int
+        let dominant: String
+        let distance_km: Double
+    }
+
+    /// Nearest CPCB stations with a current AQI, read on the server from CPCB's real-time feed.
+    static func airStations(lat: Double, lon: Double) async throws -> [AirStation] {
+        guard var req = ServerConfig.request("v1/air"), let url = req.url,
+              var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw Failure.notConfigured }
+        comps.queryItems = [.init(name: "lat", value: String(lat)), .init(name: "lon", value: String(lon))]
+        req.url = comps.url
+        req.timeoutInterval = 15
+        let data: Data, resp: URLResponse
+        do {
+            (data, resp) = try await URLSession.shared.data(for: req)
+        } catch {
+            throw Failure.unreachable
+        }
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.unreachable }
+        struct Body: Decodable { let stations: [AirStation]? }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Body.self, from: data).stations ?? []
+    }
+
     private static func post<T: Decodable>(_ path: String, _ body: [String: Any]) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

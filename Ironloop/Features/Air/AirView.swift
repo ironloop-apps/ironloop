@@ -11,9 +11,10 @@ struct AirView: View {
                 if let r = service.report {
                     aqiHero(r)
                     adviceCard(r)
+                    if let stations = r.stations, !stations.isEmpty { stationsCard(stations) }
                     weatherCard(r)
-                    if !r.hourly.isEmpty { forecastCard(r) }
-                    Text("Air and weather from Open-Meteo for your area (location rounded to about 10 km). AQI uses India's CPCB scale.")
+                    if !r.hourly.isEmpty, r.station == nil { forecastCard(r) }
+                    Text(sourceNote(r))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
@@ -68,8 +69,13 @@ struct AirView: View {
                     Text(r.category?.title ?? "No data").font(.title3.weight(.semibold))
                 }
             }
-            if let dominant = r.dominant {
-                Text("Mostly \(dominant)" + (r.pm25.map { " · PM2.5 \(Int($0)) µg/m³" } ?? ""))
+            if let st = r.station {
+                Text("Mostly \(st.dominant) · \(st.station.cpcbShortName)")
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .opacity(0.9)
+            } else if let dominant = r.dominant {
+                Text("Estimate · mostly \(dominant)")
                     .font(.subheadline)
                     .opacity(0.9)
             }
@@ -82,6 +88,39 @@ struct AirView: View {
             in: RoundedRectangle(cornerRadius: 28, style: .continuous)
         )
         .accessibilityIdentifier("air.hero")
+    }
+
+    private func sourceNote(_ r: AirReport) -> String {
+        if let st = r.station {
+            let time = st.updated.formatted(.dateTime.hour().minute())
+            return "AQI from CPCB's nearest station, \(st.distance_km.formatted(.number.precision(.fractionLength(1)))) km away, 24-hour average as of \(time). Weather from Open-Meteo."
+        }
+        return "AQI is a model estimate from Open-Meteo, not a station reading. Connect your server in Settings for real CPCB station data. Weather from Open-Meteo."
+    }
+
+    private func stationsCard(_ stations: [ServerAPI.AirStation]) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Nearby stations").font(.headline)
+                ForEach(stations, id: \.self) { st in
+                    HStack(spacing: 12) {
+                        Text("\(st.aqi)")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 30)
+                            .background(Self.color(IndianAQI.Category.of(st.aqi)), in: Capsule())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(st.station.cpcbShortName).font(.subheadline).lineLimit(1)
+                            Text("\(st.distance_km.formatted(.number.precision(.fractionLength(1)))) km · mostly \(st.dominant)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("air.stations")
     }
 
     private func adviceCard(_ r: AirReport) -> some View {
@@ -140,7 +179,7 @@ struct AirView: View {
                     }
                 }
                 .frame(height: 130)
-                Text("Estimate from PM2.5").font(.caption).foregroundStyle(.secondary)
+                Text("Model forecast from PM2.5").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -154,5 +193,14 @@ struct AirView: View {
                 .buttonBorderShape(.capsule)
         }
         .padding(.top, 60)
+    }
+}
+
+extension String {
+    /// "Anand Vihar, Delhi - DPCC" → "Anand Vihar". CPCB names end in the city and agency.
+    var cpcbShortName: String {
+        let noAgency = components(separatedBy: " - ").first ?? self
+        let first = noAgency.components(separatedBy: ",").first ?? noAgency
+        return first.trimmingCharacters(in: .whitespaces)
     }
 }

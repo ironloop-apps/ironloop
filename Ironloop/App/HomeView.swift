@@ -187,7 +187,7 @@ struct HomeView: View {
             return e.bloodGroup.isEmpty ? "Ready to show" : "Blood group \(e.bloodGroup)"
         case .goals:
             if goals.isEmpty { return "Set your first goal" }
-            let p = GoalProgress(sessions: sessions, habits: habits, checks: habitChecks)
+            let p = GoalProgress(sessions: sessions, habits: habits, checks: habitChecks, body: bodyReadings)
             let done = goals.filter { $0.completedAt != nil || p.fraction($0) >= 1 }.count
             return TileStatus(stringLiteral: "\(goals.count - done) in progress" + (done > 0 ? " · \(done) done" : ""))
         case .air:

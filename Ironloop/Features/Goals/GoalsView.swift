@@ -10,6 +10,8 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
     case streak
     /// Anything else, progress entered by hand.
     case manual
+    /// Reach a body weight (from Body readings). `current` holds the starting weight.
+    case weight
 
     var id: String { rawValue }
 
@@ -19,6 +21,7 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
         case .workouts: "Workouts done"
         case .streak: "Habit streak"
         case .manual: "Custom"
+        case .weight: "Body weight"
         }
     }
 
@@ -28,6 +31,7 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
         case .workouts: "figure.strengthtraining.traditional"
         case .streak: "flame.fill"
         case .manual: "flag.fill"
+        case .weight: "scalemass.fill"
         }
     }
 }
@@ -61,9 +65,15 @@ struct GoalProgress {
     let sessions: [WorkoutSession]
     let habits: [Habit]
     let checks: [HabitCheck]
+    var body: [BodyReading] = []
+
+    /// Most recent weight from Body, if any.
+    var latestWeight: Double? { body.filter { $0.kind == .weight }.max { $0.date < $1.date }?.value }
 
     func value(_ g: Goal) -> Double {
         switch g.kind {
+        case .weight:
+            return latestWeight ?? g.current
         case .manual:
             return g.current
         case .lift:
@@ -78,8 +88,24 @@ struct GoalProgress {
     }
 
     func fraction(_ g: Goal) -> Double {
+        if g.kind == .weight {
+            // Set before any weight was logged: start from the first one logged after.
+            let start = g.current > 0 ? g.current
+                : body.filter { $0.kind == .weight && $0.date >= g.createdAt }.min { $0.date < $1.date }?.value
+            guard let start, let now = latestWeight else { return 0 }
+            return Self.weightFraction(start: start, now: now, target: g.target)
+        }
         guard g.target > 0 else { return 0 }
         return min(1, max(0, value(g) / g.target))
+    }
+}
+
+extension GoalProgress {
+    /// Share of the way from the starting weight to the target, losing or gaining.
+    static func weightFraction(start: Double, now: Double, target: Double) -> Double {
+        let span = target - start
+        guard abs(span) > 0.05 else { return abs(now - target) <= 0.05 ? 1 : 0 }
+        return min(1, max(0, (now - start) / span))
     }
 }
 
@@ -89,13 +115,14 @@ struct GoalsView: View {
     @Query private var sessions: [WorkoutSession]
     @Query private var habits: [Habit]
     @Query private var checks: [HabitCheck]
+    @Query private var bodyReadings: [BodyReading]
     @State private var adding = false
     @State private var editing: Goal?
     @State private var addingTo: Goal?
     @State private var amount = ""
 
     private let tint = Module.goals.tint
-    private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks) }
+    private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks, body: bodyReadings) }
 
     var body: some View {
         ScrollView {
@@ -266,6 +293,7 @@ private struct GoalCard: View {
         case .lift: s = "\(v) of \(t) kg"
         case .workouts: s = "\(v) of \(t) workouts"
         case .streak: s = "\(v) of \(t) days"
+        case .weight: s = "\(v) kg now · target \(t) kg"
         case .manual:
             s = Self.isMoney(goal.unit)
                 ? "\(Self.amount(value, unit: goal.unit)) of \(Self.amount(goal.target, unit: goal.unit))"
@@ -298,7 +326,10 @@ struct GoalEditView: View {
     @Query(filter: #Predicate<Habit> { !$0.archived }) private var habits: [Habit]
     @Query private var planSlots: [DaySlot]
     @Query private var loggedSets: [LoggedSet]
+    @Query(sort: \BodyReading.date, order: .reverse) private var bodyReadings: [BodyReading]
     let goal: Goal?
+
+    private var latestWeight: Double? { bodyReadings.first { $0.kind == .weight }?.value }
 
     @State private var kind: GoalKind = .lift
     @State private var title = ""
@@ -344,6 +375,13 @@ struct GoalEditView: View {
                             ForEach(habits) { Text($0.name).tag($0.id.uuidString) }
                         }
                         Stepper("Target: \(Int(target)) days", value: $target, in: 2...365, step: 1)
+                    case .weight:
+                        Stepper("Target: \(GoalCard.fmt(target)) kg", value: $target, in: 30...200, step: 0.5)
+                        if let w = latestWeight {
+                            LabeledContent("Now", value: "\(GoalCard.fmt((w * 10).rounded() / 10)) kg")
+                        } else {
+                            Text("Add a weight in Body and progress fills in from there.").font(.footnote).foregroundStyle(.secondary)
+                        }
                     case .manual:
                         TextField("Goal, e.g. Save for a laptop", text: $title)
                         TextField("Unit, e.g. ₹, km, books", text: $unit)
@@ -386,6 +424,17 @@ struct GoalEditView: View {
                     dismiss()
                 }
             }
+            .onChange(of: kind) { _, k in
+                // New goals start on a sensible target for the type.
+                guard goal == nil else { return }
+                switch k {
+                case .weight: target = ((latestWeight ?? 75) - 3).rounded()
+                case .lift: target = 40
+                case .workouts: target = 30
+                case .streak: target = 21
+                case .manual: target = 1
+                }
+            }
             .onAppear {
                 guard let goal else { return }
                 kind = goal.kind
@@ -410,7 +459,12 @@ struct GoalEditView: View {
         }()
         target.kindRaw = kind.rawValue
         target.target = self.target
-        target.current = current
+        if kind == .weight {
+            // Progress is measured from the weight when the goal was set (or its target changed).
+            if targetChanged { target.current = latestWeight ?? 0 }
+        } else {
+            target.current = current
+        }
         target.unit = unit.trimmingCharacters(in: .whitespaces)
         target.deadline = hasDeadline ? deadline : nil
         // A new target is re-checked on the Goals screen, so a raised one goes back in progress.
@@ -429,6 +483,9 @@ struct GoalEditView: View {
         case .manual:
             target.ref = ""
             target.title = title.trimmingCharacters(in: .whitespaces)
+        case .weight:
+            target.ref = ""
+            target.title = "Reach \(GoalCard.fmt(self.target)) kg"
         }
         try? context.save()
         dismiss()

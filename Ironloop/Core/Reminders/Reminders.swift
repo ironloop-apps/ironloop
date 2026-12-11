@@ -141,6 +141,8 @@ enum Reminders {
 /// Receives reminder button taps and shows reminders while the app is open.
 final class ReminderDelegate: NSObject, UNUserNotificationCenterDelegate, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // UI tests never touch notifications (a permission alert would block them).
+        guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return true }
         UNUserNotificationCenter.current().delegate = self
         MainActor.assumeIsolated { Reminders.registerCategories() }
         return true

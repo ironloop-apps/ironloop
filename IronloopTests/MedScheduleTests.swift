@@ -73,6 +73,6 @@ final class MedFormDefaultsTests: XCTestCase {
         XCTAssertEqual(note, "After food")
         note = MedLogic.toggled(note: note, chip: "With water")
         XCTAssertEqual(note, "After food, with water")
-        XCTAssertEqual(MedLogic.toggled(note: note, chip: "After food"), "with water")
+        XCTAssertEqual(MedLogic.toggled(note: note, chip: "After food"), "With water")
     }
 }

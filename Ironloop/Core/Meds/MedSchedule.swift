@@ -67,7 +67,8 @@ enum MedLogic {
         } else {
             parts.append(parts.isEmpty ? chip : chip.lowercased())
         }
-        return parts.joined(separator: ", ")
+        let joined = parts.joined(separator: ", ")
+        return joined.prefix(1).uppercased() + joined.dropFirst()
     }
 
     /// How long after the scheduled time a dose still counts as "due" rather than "missed".

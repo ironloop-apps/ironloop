@@ -10,9 +10,15 @@ enum DueCalendar {
 
     static var isUITesting: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
 
-    /// Re-creates calendar events for every item. Safe to call after any change.
-    static func sync(context: ModelContext) async {
-        guard !isUITesting, await requestAccess() else { return }
+    /// Brings calendar events in line with every item. Safe to call after any change.
+    /// `ask: false` (launch and background refresh) never shows the permission prompt.
+    static func sync(context: ModelContext, ask: Bool = true) async {
+        guard !isUITesting else { return }
+        if ask {
+            guard await requestAccess() else { return }
+        } else {
+            guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
+        }
         let items = (try? context.fetch(FetchDescriptor<DueItem>())) ?? []
         for item in items { sync(item) }
         try? context.save()
@@ -34,14 +40,20 @@ enum DueCalendar {
     }
 
     private static func sync(_ item: DueItem) {
+        let due = item.rule.currentDue(now: .now, paidFor: item.paidCycle)
+        let status = DueStatus.of(kind: item.kind, due: due, paidFor: item.paidCycle)
+        let wanted = status != .paid && status != .expired
+        // Already right: one event on the current due date with the current title.
+        if wanted, item.eventIDs.count == 1, let e = store.event(withIdentifier: item.eventIDs[0]),
+           Calendar.current.isDate(e.startDate, inSameDayAs: due), e.title == title(for: item) {
+            return
+        }
         for id in item.eventIDs {
             if let e = store.event(withIdentifier: id) { try? store.remove(e, span: .thisEvent, commit: false) }
         }
         item.eventIDs = []
 
-        let due = item.rule.currentDue(now: .now, paidFor: item.paidCycle)
-        let status = DueStatus.of(kind: item.kind, due: due, paidFor: item.paidCycle)
-        guard status != .paid, status != .expired, let calendar = store.defaultCalendarForNewEvents else {
+        guard wanted, let calendar = store.defaultCalendarForNewEvents else {
             try? store.commit()
             return
         }

@@ -38,6 +38,7 @@ struct WorkoutView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 16) {
                     progressHeader
@@ -51,14 +52,23 @@ struct WorkoutView: View {
                                 sets: session.sets(for: id),
                                 onGuide: { guide = ex },
                                 onToggle: { completed in
-                                    if completed { startRest(slot.restSeconds) }
                                     try? context.save()
+                                    guard completed else { return }
+                                    if session.sets.allSatisfy(\.done) {
+                                        // Last set of the workout: no rest needed, offer to finish.
+                                        restEnds = nil
+                                        RestNotifier.cancel()
+                                        confirmFinish = true
+                                    } else {
+                                        startRest(slot.restSeconds)
+                                    }
                                 },
                                 onAddSet: { addSet(id) },
                                 onRemoveSet: { removeLastSet(id) },
                                 onSwap: { swapping = id },
                                 onRemove: { remove(id) }
                             )
+                            .id(id)
                         }
                     }
                     Button { adding = true } label: {
@@ -74,6 +84,12 @@ struct WorkoutView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 120)
+            }
+            // Finishing an exercise brings the next one into view.
+            .onChange(of: currentID) { old, new in
+                guard old != nil, let new else { return }
+                withAnimation(.snappy) { proxy.scrollTo(new, anchor: .top) }
+            }
             }
             .moduleBackground()
             .navigationTitle(Self.title(of: session, days: days.map(\.program)))
@@ -299,7 +315,14 @@ private struct ExerciseCard: View {
             }
             VStack(spacing: 8) {
                 ForEach(sets) { set in
-                    SetRow(set: set, exercise: exercise, onToggle: onToggle)
+                    SetRow(set: set, exercise: exercise, onToggle: onToggle) { old, weight in
+                        // Carry the change to the later sets that still had the old value.
+                        let rows = sets.map { SetCarry.Row(index: $0.index, done: $0.done, value: weight ? $0.weight : Double($0.reps)) }
+                        let follow = Set(SetCarry.followers(after: set.index, old: old, in: rows))
+                        for other in sets where follow.contains(other.index) {
+                            if weight { other.weight = set.weight } else { other.reps = set.reps }
+                        }
+                    }
                 }
             }
             Button(action: onAddSet) {
@@ -317,6 +340,8 @@ private struct SetRow: View {
     @Bindable var set: LoggedSet
     let exercise: Exercise
     let onToggle: (Bool) -> Void
+    /// Called after a stepper changes this set: the old value, and whether it was the weight.
+    var onEdit: (Double, Bool) -> Void = { _, _ in }
 
     private var tint: Color { Module.gym.tint }
 
@@ -327,10 +352,18 @@ private struct SetRow: View {
                 .frame(width: 26, height: 26)
                 .background(Color(.tertiarySystemFill), in: Circle())
             if exercise.measure == .weightReps {
-                Stepper(value: $set.weight, step: ExerciseLibrary.increment(for: exercise.id), unit: "kg", id: "w.\(exercise.id).\(set.index)")
+                Stepper(value: Binding(get: { set.weight }, set: { new in
+                    let old = set.weight
+                    set.weight = new
+                    onEdit(old, true)
+                }), step: ExerciseLibrary.increment(for: exercise.id), unit: "kg", id: "w.\(exercise.id).\(set.index)")
             }
             Stepper(
-                value: Binding(get: { Double(set.reps) }, set: { set.reps = max(0, Int($0)) }),
+                value: Binding(get: { Double(set.reps) }, set: { new in
+                    let old = Double(set.reps)
+                    set.reps = max(0, Int(new))
+                    onEdit(old, false)
+                }),
                 step: exercise.measure.step,
                 unit: exercise.measure.unit,
                 id: "r.\(exercise.id).\(set.index)"

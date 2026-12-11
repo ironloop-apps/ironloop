@@ -139,3 +139,17 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(ExerciseLibrary.increment(for: "push-up"), 2.5)
     }
 }
+
+final class SetCarryTests: XCTestCase {
+    func testChangeCarriesToLaterUndoneSetsWithTheOldValue() {
+        let rows: [SetCarry.Row] = [
+            .init(index: 0, done: true, value: 50),
+            .init(index: 1, done: false, value: 50),
+            .init(index: 2, done: false, value: 50),
+            .init(index: 3, done: false, value: 45),
+        ]
+        // Set 2 (index 1) bumped from 50: index 2 follows, index 3 was set apart, index 0 is earlier and done.
+        XCTAssertEqual(SetCarry.followers(after: 1, old: 50, in: rows), [2])
+        XCTAssertEqual(SetCarry.followers(after: 3, old: 45, in: rows), [])
+    }
+}

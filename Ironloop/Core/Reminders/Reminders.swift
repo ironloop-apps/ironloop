@@ -77,8 +77,6 @@ enum Reminders {
         HabitNotifier.reschedule(context: context)
         CabinetNotifier.reschedule(context: context)
         CaptureNotifier.reschedule(context: context)
-        // A paid bill's next cycle needs its calendar alarm even if Dues is never opened.
-        Task { await DueCalendar.sync(context: context, ask: false) }
         scheduleBackgroundRefresh()
     }
 

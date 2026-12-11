@@ -20,10 +20,14 @@ struct IronloopApp: App {
         .modelContainer(container)
         .onChange(of: phase) { _, now in
             // Re-plan reminders whenever the app comes forward, so they never run out.
-            if now == .active { Reminders.refreshAll(context: container.mainContext) }
+            guard now == .active else { return }
+            Reminders.refreshAll(context: container.mainContext)
+            // A paid bill's next cycle needs its calendar alarm even if Dues is never opened.
+            Task { await DueCalendar.sync(context: container.mainContext, ask: false) }
         }
         .backgroundTask(.appRefresh(Reminders.refreshTask)) {
             await MainActor.run { Reminders.refreshAll(context: IntentStore.container.mainContext) }
+            await DueCalendar.sync(context: IntentStore.container.mainContext, ask: false)
         }
     }
 }

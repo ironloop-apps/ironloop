@@ -118,11 +118,11 @@ struct HomeView: View {
         }
     }
 
-    private func status(for module: Module) -> String {
+    private func status(for module: Module) -> TileStatus {
         switch module {
         case .gym:
             let history = GymHistory(sessions)
-            if sessions.contains(where: { !$0.isFinished }) { return "Workout in progress" }
+            if sessions.contains(where: { !$0.isFinished }) { return .urgent("Workout in progress") }
             guard let next = GymPlan.nextDay(gymDays.map(\.program), afterLast: history.lastDayID) else { return "Set up your plan" }
             return "Next: \(next.title)"
         case .meds:
@@ -133,15 +133,22 @@ struct HomeView: View {
                 m.schedule.doses(on: day).filter { $0 >= m.createdAt.addingTimeInterval(-60) }.map { (m.id, $0) }
             }
             let taken = doses.filter { id, t in doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
-            return doses.isEmpty ? "Nothing due today" : "\(taken) of \(doses.count) taken today"
+            if doses.isEmpty { return "Nothing due today" }
+            // A dose more than half an hour late, neither taken nor skipped.
+            let late = doses.filter { id, t in
+                t < Date.now.addingTimeInterval(-30 * 60)
+                    && !doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
+            }.count
+            if late > 0 { return .urgent("\(late) dose\(late == 1 ? "" : "s") late · \(taken) of \(doses.count) taken") }
+            return "\(taken) of \(doses.count) taken today"
         case .medCabinet, .homeCabinet:
             let kind: CabinetKind = module == .medCabinet ? .medical : .home
             let items = cabinet.filter { $0.kindRaw == kind.rawValue }
             if items.isEmpty { return "Nothing added yet" }
             let expired = items.filter { ExpiryStatus.of($0.expiry) == .expired }.count
             let low = items.filter { CabinetLogic.isLow(quantity: $0.quantity, lowAt: $0.lowAt) }.count
-            if expired > 0 { return "\(expired) expired" }
-            if low > 0 { return "\(low) running low" }
+            if expired > 0 { return .urgent("\(expired) expired") }
+            if low > 0 { return .urgent("\(low) running low") }
             return "\(items.count) item\(items.count == 1 ? "" : "s")"
         case .dues:
             if dues.isEmpty { return "Add card bills & renewals" }
@@ -151,13 +158,14 @@ struct HomeView: View {
             }
             let overdue = statuses.filter { if case .overdue = $0 { return true }; return false }.count
             let soon = statuses.filter { if case .dueSoon = $0 { return true }; return $0 == .dueToday }.count
-            if overdue > 0 { return "\(overdue) overdue" }
-            if soon > 0 { return "\(soon) due this week" }
+            if overdue > 0 { return .urgent("\(overdue) overdue") }
+            if soon > 0 { return .urgent("\(soon) due this week") }
             return "All clear this week"
         case .habits:
             let today = Calendar.current.startOfDay(for: .now)
             let due = habits.filter { !$0.archived && HabitLogic.isScheduled($0.weekdays, on: today) }
             if habits.isEmpty { return "Start a habit" }
+            if due.isEmpty { return "Nothing due today" }
             let done = due.filter { h in habitChecks.contains { $0.habitID == h.id && $0.day == today } }.count
             return done == due.count ? "All done today" : "\(done) of \(due.count) done today"
         case .countdowns:
@@ -172,7 +180,7 @@ struct HomeView: View {
         case .goals:
             if goals.isEmpty { return "Set your first goal" }
             let p = GoalProgress(sessions: sessions, habits: habits, checks: habitChecks)
-            let done = goals.filter { p.fraction($0) >= 1 }.count
+            let done = goals.filter { $0.completedAt != nil || p.fraction($0) >= 1 }.count
             return "\(goals.count - done) in progress" + (done > 0 ? " · \(done) done" : "")
         case .air:
             guard let r = AirService.cached() else { return "Air quality & weather" }
@@ -186,9 +194,20 @@ struct HomeView: View {
     }
 }
 
+/// A tile's one-line status. Urgent ones (late, overdue, expired, running low) are tinted so they stand out at a glance.
+struct TileStatus: ExpressibleByStringInterpolation {
+    var text: String
+    var urgent = false
+
+    init(stringLiteral value: String) { text = value }
+    init(stringInterpolation: DefaultStringInterpolation) { text = String(stringInterpolation: stringInterpolation) }
+    private init(text: String, urgent: Bool) { self.text = text; self.urgent = urgent }
+    static func urgent(_ text: String) -> TileStatus { TileStatus(text: text, urgent: true) }
+}
+
 private struct ModuleTile: View {
     let module: Module
-    let status: String
+    let status: TileStatus
     var wide = false
 
     var body: some View {
@@ -201,8 +220,9 @@ private struct ModuleTile: View {
             IconBadge(symbol: module.symbol, tint: module.tint, size: 52)
             VStack(alignment: .leading, spacing: 3) {
                 Text(module.title).font(.title3.bold())
-                if !status.isEmpty {
-                    Text(status).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                if !status.text.isEmpty {
+                    Text(status.text).font(.footnote.weight(status.urgent ? .semibold : .regular))
+                        .foregroundStyle(status.urgent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -219,10 +239,10 @@ private struct ModuleTile: View {
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 3) {
                 Text(module.title).font(.title3.bold())
-                if !status.isEmpty {
-                    Text(status)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if !status.text.isEmpty {
+                    Text(status.text)
+                        .font(.footnote.weight(status.urgent ? .semibold : .regular))
+                        .foregroundStyle(status.urgent ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                         .lineLimit(2)
                 }
             }

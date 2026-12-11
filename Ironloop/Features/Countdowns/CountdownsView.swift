@@ -126,7 +126,22 @@ struct CountdownsView: View {
             Text(title).font(.title3.bold()).padding(.leading, 4)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 ForEach(list) { c in
-                    Button { editing = c } label: { tile(c) }.buttonStyle(.plain)
+                    Button { editing = c } label: { tile(c) }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            if c.since {
+                                // "Days since" things repeat: one press instead of editing the date.
+                                Button("Did it today", systemImage: "arrow.counterclockwise") {
+                                    c.date = Calendar.current.startOfDay(for: .now)
+                                    try? context.save()
+                                }
+                            }
+                            Button("Edit", systemImage: "pencil") { editing = c }
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                context.delete(c)
+                                try? context.save()
+                            }
+                        }
                 }
             }
         }

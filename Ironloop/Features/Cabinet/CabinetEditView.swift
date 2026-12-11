@@ -13,7 +13,7 @@ struct CabinetEditView: View {
     @State private var unit = ""
     // On by default, so running low lands on the shopping list without setting anything up.
     @State private var warnLow = true
-    @State private var lowAt = 1
+    @State private var lowAt = 0
     @State private var hasExpiry = false
     @State private var expiry = Calendar.current.date(byAdding: .year, value: 1, to: .now) ?? .now
     @State private var location = ""

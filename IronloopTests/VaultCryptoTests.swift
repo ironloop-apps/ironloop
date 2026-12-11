@@ -46,3 +46,19 @@ final class VaultCryptoTests: XCTestCase {
         XCTAssertEqual(hex, "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc")
     }
 }
+
+final class VaultExpiryTests: XCTestCase {
+    func testDocumentAndCardDates() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let doc = VaultEntry(kind: .document, title: "Passport", fields: ["expiry": "2031-05-01"])
+        let card = VaultEntry(kind: .card, title: "Card", fields: ["expiry": "02/28"])
+        let d = cal.dateComponents([.year, .month, .day], from: VaultExpiry.date(doc, calendar: cal)!)
+        XCTAssertEqual([d.year, d.month, d.day], [2031, 5, 1])
+        let c = cal.dateComponents([.year, .month, .day], from: VaultExpiry.date(card, calendar: cal)!)
+        XCTAssertEqual([c.year, c.month, c.day], [2028, 2, 29])
+        XCTAssertNil(VaultExpiry.date(VaultEntry(kind: .card, title: "x", fields: ["expiry": "13/28"]), calendar: cal))
+        XCTAssertNil(VaultExpiry.date(VaultEntry(kind: .note, title: "x", fields: ["expiry": "2031-05-01"]), calendar: cal))
+        XCTAssertEqual(VaultExpiry.alarmDays(.document).first, 180)
+    }
+}

@@ -44,6 +44,10 @@ struct VaultView: View {
         .onChange(of: phase) { _, new in
             if new == .background { store.lock() }
         }
+        .onChange(of: store.isUnlocked) { _, unlocked in
+            // Entries saved before reminders existed get their calendar entry now.
+            if unlocked { VaultReminders.syncMissing(store.normal) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             captured = UIScreen.main.isCaptured
         }
@@ -302,6 +306,7 @@ struct VaultDetailView: View {
             .confirmationDialog("Delete \(entry.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     store.delete(entry, tier: tier)
+                    VaultReminders.remove(entry)
                     dismiss()
                 }
             }
@@ -490,6 +495,7 @@ struct VaultEditView: View {
         e.fields = fields.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
         e.files = files
         store.save(e, tier: tier)
+        VaultReminders.sync(e, tier: tier)
         dismiss()
     }
 }

@@ -54,7 +54,7 @@ enum SampleData {
         context.insert(e)
         context.insert(Countdown(title: "Goa trip", date: cal.date(byAdding: .day, value: 23, to: today)!, symbol: "airplane"))
         context.insert(Countdown(title: "Friend's wedding", date: cal.date(byAdding: .day, value: 61, to: today)!, symbol: "heart.fill"))
-        context.insert(Countdown(title: "New year", date: cal.date(byAdding: .day, value: 95, to: today)!, symbol: "party.popper.fill"))
+        context.insert(Countdown(title: "Holi", date: cal.date(byAdding: .day, value: 95, to: today)!, symbol: "party.popper.fill"))
         context.insert(Countdown(title: "Last haircut", date: cal.date(byAdding: .day, value: -26, to: today)!, since: true, symbol: "scissors"))
         context.insert(Countdown(title: "Started gym", date: cal.date(byAdding: .day, value: -15, to: today)!, since: true, symbol: "dumbbell.fill"))
         try? context.save()

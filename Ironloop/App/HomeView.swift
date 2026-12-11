@@ -139,7 +139,7 @@ struct HomeView: View {
                 t < Date.now.addingTimeInterval(-30 * 60)
                     && !doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
             }.count
-            if late > 0 { return .urgent("\(late) dose\(late == 1 ? "" : "s") late · \(taken) of \(doses.count) taken") }
+            if late > 0 { return .urgent("\(late) dose\(late == 1 ? "" : "s") late") }
             return "\(taken) of \(doses.count) taken today"
         case .medCabinet, .homeCabinet:
             let kind: CabinetKind = module == .medCabinet ? .medical : .home

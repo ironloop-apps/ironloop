@@ -290,7 +290,7 @@ private struct MiniTile: View {
 
 enum TargetFormat {
     static func weight(_ kg: Double) -> String {
-        kg.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(kg)) kg" : String(format: "%.1f kg", kg)
+        "\(WeightFormat.short(kg)) kg"
     }
 
     static func short(_ t: Target, prescription p: Prescription, measure: Exercise.Measure) -> String {

@@ -43,8 +43,19 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         snap("05b-form-guide-bottom")
         back()
-        app.buttons["All"].firstMatch.tap()
-        snap("05c-library-all")
+        // Equipment filter and gym-floor names.
+        tap("library.gear.machine")
+        XCTAssertTrue(app.staticTexts["Chest Press Machine"].waitForExistence(timeout: 3) || app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Machine'")).count > 3, "machine filter shows no machines")
+        snap("05c-library-machines")
+        tap("library.gear.machine")
+        let field = app.searchFields.firstMatch
+        if field.waitForExistence(timeout: 3) {
+            field.tap()
+            field.typeText("pec deck")
+            XCTAssertTrue(app.staticTexts["Pec Deck (Machine Fly)"].waitForExistence(timeout: 3), "pec deck not found")
+            snap("05e-library-search")
+            app.buttons["Cancel"].firstMatch.tap()
+        }
         tap("library.new")
         _ = app.buttons["custom.save"].waitForExistence(timeout: 3)
         snap("05d-new-exercise")
@@ -67,6 +78,19 @@ final class ScreenshotTests: XCTestCase {
         (firstDone.exists ? firstDone : alt).tap()
         XCTAssertTrue(app.otherElements["rest.banner"].waitForExistence(timeout: 3) || app.staticTexts["Rest"].exists, "rest timer missing")
         snap("08-rest-timer")
+
+        // Tap a weight to type it: any value, no step gaps.
+        let weight = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'edit.w.'")).element(boundBy: 1)
+        if weight.waitForExistence(timeout: 3) {
+            weight.tap()
+            let entry = app.textFields["entry.field"]
+            XCTAssertTrue(entry.waitForExistence(timeout: 3), "weight entry missing")
+            entry.typeText("21.25")
+            snap("08b-weight-entry")
+            tap("entry.done")
+            XCTAssertTrue(app.staticTexts["21.25"].waitForExistence(timeout: 3), "typed weight not shown")
+            snap("08c-weight-typed")
+        }
 
         let guide = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'guide.'")).firstMatch
         if guide.waitForExistence(timeout: 3) {

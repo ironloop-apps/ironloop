@@ -100,6 +100,8 @@ struct Exercise: Codable, Identifiable, Hashable {
     var level: String?
     /// Default smallest weight jump in kg. You can change it per exercise.
     var increment: Double
+    /// Other names to find it by ("pec deck" for the Butterfly machine).
+    var aliases: [String] = []
 
     var source: Source {
         if id.hasPrefix(ExerciseLibrary.databasePrefix) { return .database }
@@ -128,7 +130,7 @@ struct Exercise: Codable, Identifiable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, category, equipment, measure, primaryMuscles, secondaryMuscles, setup, cues, mistakes
-        case safety, easier, harder, instructions, images, level, increment
+        case safety, easier, harder, instructions, images, level, increment, aliases
     }
 
     init(from decoder: Decoder) throws {
@@ -150,6 +152,7 @@ struct Exercise: Codable, Identifiable, Hashable {
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
         level = try c.decodeIfPresent(String.self, forKey: .level)
         increment = try c.decodeIfPresent(Double.self, forKey: .increment) ?? 2.5
+        aliases = try c.decodeIfPresent([String].self, forKey: .aliases) ?? []
     }
 }
 
@@ -223,7 +226,7 @@ enum ExerciseLibrary {
     }()
 
     private static func loadDatabase() -> (list: [Exercise], base: URL?) {
-        (databaseFile?.exercises ?? [], databaseFile.flatMap { URL(string: $0.photoBase) })
+        (GymNames.adjusted(databaseFile?.exercises ?? []), databaseFile.flatMap { URL(string: $0.photoBase) })
     }
 
     private final class Token {}

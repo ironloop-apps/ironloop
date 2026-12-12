@@ -5,7 +5,7 @@ import SwiftUI
 /// Browse every exercise, or pick one (when `onPick` is set).
 struct LibraryView: View {
     enum Scope: String, CaseIterable, Identifiable {
-        case guided, mine, all
+        case all, guided, mine
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -20,8 +20,9 @@ struct LibraryView: View {
 
     @Query(sort: \CustomExercise.createdAt) private var customs: [CustomExercise]
     @State private var search = ""
-    @State private var scope: Scope = .guided
+    @State private var scope: Scope = .all
     @State private var category: Exercise.Category?
+    @State private var gear: Exercise.Gear?
     @State private var creating = false
 
     private var pool: [Exercise] {
@@ -39,9 +40,8 @@ struct LibraryView: View {
         let base = q.isEmpty ? pool : ExerciseLibrary.guided + customs.map(\.exercise) + ExerciseLibrary.database
         return base.filter { ex in
             (category == nil || ex.category == category)
-                && (q.isEmpty || ex.name.lowercased().contains(q)
-                    || ex.equipment.lowercased().contains(q)
-                    || (ex.primaryMuscles + ex.secondaryMuscles).contains { $0.lowercased().contains(q) })
+                && (gear == nil || ex.gear == gear)
+                && ex.matches(q)
         }
     }
 
@@ -57,9 +57,18 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library.scope")
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            FilterChip(title: "Any", selected: category == nil) { category = nil }
+                            FilterChip(title: "Any muscle", selected: category == nil) { category = nil }
                             ForEach(Exercise.Category.allCases) { c in
                                 FilterChip(title: c.title, selected: category == c) { category = category == c ? nil : c }
+                            }
+                        }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            FilterChip(title: "Any equipment", selected: gear == nil) { gear = nil }
+                            ForEach(Exercise.Gear.filters) { g in
+                                FilterChip(title: g.title, selected: gear == g) { gear = gear == g ? nil : g }
+                                    .accessibilityIdentifier("library.gear.\(g.rawValue)")
                             }
                         }
                     }

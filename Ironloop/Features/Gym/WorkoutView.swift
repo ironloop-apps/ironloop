@@ -437,30 +437,44 @@ private struct SetRow: View {
     var onEdit: (Double, Bool) -> Void = { _, _ in }
 
     private var tint: Color { Module.gym.tint }
+    @State private var entering: Field?
+
+    private enum Field: String, Identifiable {
+        case weight, reps
+        var id: String { rawValue }
+    }
+
+    private func setWeight(_ new: Double) {
+        let old = set.weight
+        guard new != old else { return }
+        set.weight = new
+        onEdit(old, true)
+    }
+
+    private func setReps(_ new: Double) {
+        let old = Double(set.reps)
+        guard Int(new) != set.reps else { return }
+        set.reps = max(0, Int(new.rounded()))
+        onEdit(old, false)
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text("\(set.index + 1)")
                 .font(.footnote.bold())
                 .frame(width: 26, height: 26)
                 .background(Color(.tertiarySystemFill), in: Circle())
             if exercise.measure == .weightReps {
-                Stepper(value: Binding(get: { set.weight }, set: { new in
-                    let old = set.weight
-                    set.weight = new
-                    onEdit(old, true)
-                }), step: ExerciseLibrary.increment(for: exercise.id), unit: "kg", id: "w.\(exercise.id).\(set.index)")
+                Stepper(value: Binding(get: { set.weight }, set: setWeight),
+                        step: ExerciseLibrary.increment(for: exercise.id), unit: "kg",
+                        id: "w.\(exercise.id).\(set.index)") { entering = .weight }
             }
             Stepper(
-                value: Binding(get: { Double(set.reps) }, set: { new in
-                    let old = Double(set.reps)
-                    set.reps = max(0, Int(new))
-                    onEdit(old, false)
-                }),
+                value: Binding(get: { Double(set.reps) }, set: setReps),
                 step: exercise.measure.step,
                 unit: exercise.measure.unit,
                 id: "r.\(exercise.id).\(set.index)"
-            )
+            ) { entering = .reps }
             Spacer(minLength: 0)
             Button {
                 set.done.toggle()
@@ -479,37 +493,146 @@ private struct SetRow: View {
             .accessibilityIdentifier("done.\(exercise.id).\(set.index)")
         }
         .opacity(set.done ? 0.75 : 1)
+        .sheet(item: $entering) { field in
+            switch field {
+            case .weight:
+                let inc = ExerciseLibrary.increment(for: exercise.id)
+                ValueEntrySheet(title: "Set \(set.index + 1) weight", unit: "kg", current: set.weight, decimals: true,
+                                nudges: inc == 2.5 || inc == 5 ? [-5, -2.5, -1, 1, 2.5, 5] : [-5, -inc, -1, 1, inc, 5].uniqued()) { setWeight($0) }
+            case .reps:
+                let big: Double = exercise.measure == .seconds ? 15 : 5
+                let small = exercise.measure.step
+                ValueEntrySheet(title: "Set \(set.index + 1) \(exercise.measure == .weightReps || exercise.measure == .reps ? "reps" : "time")",
+                                unit: exercise.measure.unit, current: Double(set.reps), decimals: false,
+                                nudges: [-big, -small, small, big]) { setReps($0) }
+            }
+        }
     }
 
-    /// Pill-shaped − value + control.
+    /// Pill-shaped − value + control. Tap the value to type any number; hold − or + to keep going.
     private struct Stepper: View {
         @Binding var value: Double
         let step: Double
         let unit: String
         let id: String
+        var onTapValue: () -> Void = {}
 
         var body: some View {
             HStack(spacing: 0) {
-                Button { value = max(0, value - step) } label: {
-                    Image(systemName: "minus").frame(width: 30, height: 36)
+                RepeatButton(symbol: "minus", label: "Less \(unit)") { value = max(0, value - step) }
+                Button(action: onTapValue) {
+                    VStack(spacing: -2) {
+                        Text(WeightFormat.short(value)).font(.callout.weight(.semibold).monospacedDigit()).accessibilityIdentifier(id)
+                        Text(unit).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .frame(minWidth: 40, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                VStack(spacing: -2) {
-                    Text(display).font(.callout.weight(.semibold).monospacedDigit()).accessibilityIdentifier(id)
-                    Text(unit).font(.caption2).foregroundStyle(.secondary)
-                }
-                .frame(minWidth: 38)
-                Button { value += step } label: {
-                    Image(systemName: "plus").frame(width: 30, height: 36)
-                }
+                .accessibilityLabel("\(WeightFormat.short(value)) \(unit)")
+                .accessibilityHint("Type a value")
+                .accessibilityIdentifier("edit.\(id)")
+                RepeatButton(symbol: "plus", label: "More \(unit)") { value += step }
             }
             .font(.footnote.weight(.bold))
             .buttonStyle(.plain)
             .background(Color(.tertiarySystemFill), in: Capsule())
+            .sensoryFeedback(.selection, trigger: value)
         }
+    }
 
-        private var display: String {
-            value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(format: "%.1f", value)
+    /// A − or + that steps once on a tap and keeps stepping while held.
+    private struct RepeatButton: View {
+        let symbol: String
+        let label: String
+        let action: () -> Void
+        @State private var timer: Timer?
+
+        var body: some View {
+            Image(systemName: symbol)
+                .frame(width: 34, height: 44)
+                .contentShape(Rectangle())
+                .onTapGesture { action() }
+                .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 14) {
+                    action()
+                    timer?.invalidate()
+                    timer = Timer.scheduledTimer(withTimeInterval: 0.11, repeats: true) { _ in
+                        MainActor.assumeIsolated { action() }
+                    }
+                } onPressingChanged: { pressing in
+                    if !pressing { timer?.invalidate(); timer = nil }
+                }
+                .onDisappear { timer?.invalidate(); timer = nil }
+                .accessibilityElement()
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(label)
+                .accessibilityAction { action() }
         }
+    }
+}
+
+/// Type a weight, reps or time directly, or nudge it with the chips. Empty means keep.
+private struct ValueEntrySheet: View {
+    let title: String
+    let unit: String
+    let current: Double
+    let decimals: Bool
+    let nudges: [Double]
+    let onDone: (Double) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var typed: Double? { Double(text.replacingOccurrences(of: ",", with: ".")) }
+    private var result: Double { max(0, typed ?? current) }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 22) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    TextField(WeightFormat.short(current), text: $text)
+                        .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
+                        .multilineTextAlignment(.center)
+                        .keyboardType(decimals ? .decimalPad : .numberPad)
+                        .focused($focused)
+                        .frame(maxWidth: 200)
+                        .accessibilityIdentifier("entry.field")
+                    Text(unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    ForEach(nudges, id: \.self) { n in
+                        Button {
+                            text = WeightFormat.short(max(0, result + n))
+                        } label: {
+                            Text((n > 0 ? "+" : "−") + WeightFormat.short(abs(n)))
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .background(Color(.tertiarySystemFill), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        onDone(result)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("entry.done")
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .tint(Module.gym.tint)
+        .presentationDetents([.medium])
     }
 }
 
@@ -574,5 +697,13 @@ enum RestNotifier {
 
     static func cancel() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+    }
+}
+
+private extension Array where Element == Double {
+    /// Keeps the first of each value, in order.
+    func uniqued() -> [Double] {
+        var seen = Set<Double>()
+        return filter { seen.insert($0).inserted }
     }
 }

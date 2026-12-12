@@ -106,6 +106,32 @@ final class ScreenshotTests: XCTestCase {
         snap("12-gym-in-progress")
     }
 
+    func testGymPickDayAndLogPast() {
+        tap("home.gym")
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "gym did not open")
+        // Pick the other plan day for today.
+        tap("gym.day.1")
+        snap("13-gym-picked-day")
+        XCTAssertTrue(app.staticTexts["TODAY"].exists, "picked day not shown")
+
+        // Log a workout done yesterday.
+        tap("gym.startMenu")
+        app.buttons["Log a past workout"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["past.next"].waitForExistence(timeout: 3), "past sheet missing")
+        snap("14-gym-log-past")
+        tap("past.next")
+        XCTAssertTrue(app.buttons["workout.save"].waitForExistence(timeout: 5), "past workout did not open")
+        XCTAssertFalse(app.buttons["workout.finish"].exists, "past log shows the live Finish button")
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'done.'")).firstMatch.tap()
+        XCTAssertFalse(app.otherElements["rest.banner"].waitForExistence(timeout: 2), "rest timer ran for a past workout")
+        snap("15-gym-past-sets")
+        tap("workout.save")
+        // Saved straight into history: nothing is left in progress.
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "past workout left in progress")
+        XCTAssertFalse(app.buttons["gym.resume"].exists)
+        snap("16-gym-after-past")
+    }
+
     func testMedsTour() {
         tap("home.meds")
         XCTAssertTrue(app.otherElements["meds.summary"].waitForExistence(timeout: 5) || app.staticTexts["TODAY"].exists, "meds summary missing")

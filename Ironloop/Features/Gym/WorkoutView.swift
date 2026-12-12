@@ -9,6 +9,15 @@ struct WorkoutView: View {
     @Environment(\.modelContext) private var context
     @Bindable var session: WorkoutSession
     let history: GymHistory
+    /// Set when logging a workout done earlier: no rest timer, and saving moves it to that
+    /// date. Until then it stays dated now, so the stale-workout tidy never sweeps it away.
+    var past: PastLog? = nil
+    private var isPast: Bool { past != nil }
+
+    struct PastLog: Equatable {
+        let start: Date
+        let duration: TimeInterval
+    }
 
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
     @State private var restEnds: Date?
@@ -55,7 +64,7 @@ struct WorkoutView: View {
                                 onGuide: { guide = ex },
                                 onToggle: { completed in
                                     try? context.save()
-                                    guard completed else { return }
+                                    guard completed, !isPast else { return }
                                     if session.sets.allSatisfy(\.done) {
                                         // Last set of the workout: no rest needed, offer to finish.
                                         restEnds = nil
@@ -98,30 +107,43 @@ struct WorkoutView: View {
             .navigationBarTitleDisplayMode(.inline)
             .tint(tint)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                        .accessibilityIdentifier("workout.close")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { confirmReset = true } label: {
-                            Label("Start over", systemImage: "arrow.counterclockwise")
-                        }
-                        .accessibilityIdentifier("workout.reset")
-                        Button(role: .destructive) { confirmDiscard = true } label: {
-                            Label("Discard workout", systemImage: "trash")
-                        }
-                        .accessibilityIdentifier("workout.discard")
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                if isPast {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { if doneCount > 0 { confirmDiscard = true } else { discard() } }
+                            .accessibilityIdentifier("workout.cancelPast")
                     }
-                    .accessibilityLabel("More")
-                    .accessibilityIdentifier("workout.more")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Finish") { confirmFinish = true }
-                        .fontWeight(.semibold)
-                        .accessibilityIdentifier("workout.finish")
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { finish() }
+                            .fontWeight(.semibold)
+                            .disabled(doneCount == 0)
+                            .accessibilityIdentifier("workout.save")
+                    }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { dismiss() }
+                            .accessibilityIdentifier("workout.close")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button { confirmReset = true } label: {
+                                Label("Start over", systemImage: "arrow.counterclockwise")
+                            }
+                            .accessibilityIdentifier("workout.reset")
+                            Button(role: .destructive) { confirmDiscard = true } label: {
+                                Label("Discard workout", systemImage: "trash")
+                            }
+                            .accessibilityIdentifier("workout.discard")
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("More")
+                        .accessibilityIdentifier("workout.more")
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Finish") { confirmFinish = true }
+                            .fontWeight(.semibold)
+                            .accessibilityIdentifier("workout.finish")
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -212,9 +234,15 @@ struct WorkoutView: View {
                 Text("\(doneCount) of \(session.sets.count) sets")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(session.startedAt, style: .timer)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                if isPast {
+                    Text((past?.start ?? session.startedAt).formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(session.startedAt, style: .timer)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
             ProgressView(value: Double(doneCount), total: Double(max(session.sets.count, 1)))
                 .tint(tint)
@@ -278,7 +306,17 @@ struct WorkoutView: View {
         for set in session.sets where !set.done {
             context.delete(set)
         }
-        session.finishedAt = .now
+        if let past {
+            // Move it to the real date and spread the ticked sets over the visit.
+            session.startedAt = past.start
+            let done = session.exerciseIDs.flatMap { session.sets(for: $0) }.filter(\.done)
+            for (i, set) in done.enumerated() {
+                set.loggedAt = past.start.addingTimeInterval(past.duration * Double(i + 1) / Double(done.count + 1))
+            }
+            session.finishedAt = past.start.addingTimeInterval(past.duration)
+        } else {
+            session.finishedAt = .now
+        }
         try? context.save()
         RestNotifier.cancel()
         dismiss()

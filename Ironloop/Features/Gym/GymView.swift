@@ -7,11 +7,19 @@ struct GymView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
     @State private var active: WorkoutSession?
+    /// Set while logging a workout done earlier: when it was and how long it took.
+    @State private var past: WorkoutView.PastLog?
+    @State private var loggingPast = false
+    @State private var pendingPast: (WorkoutSession, WorkoutView.PastLog)?
+    /// The plan day you picked for today; nil follows the rotation.
+    @State private var chosenDayID: String?
 
     private var history: GymHistory { GymHistory(sessions) }
     private var unfinished: WorkoutSession? { sessions.first { !$0.isFinished } }
     private var plan: [ProgramDay] { days.map(\.program) }
-    private var nextDay: ProgramDay? { GymPlan.nextDay(plan, afterLast: history.lastDayID) }
+    private var suggestedDay: ProgramDay? { GymPlan.nextDay(plan, afterLast: history.lastDayID) }
+    /// Today's day: your pick if you made one, otherwise the next in the rotation.
+    private var nextDay: ProgramDay? { plan.first { $0.id == chosenDayID } ?? suggestedDay }
     private let tint = Module.gym.tint
 
     var body: some View {
@@ -53,15 +61,28 @@ struct GymView: View {
         .navigationTitle("Gym")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
-        .fullScreenCover(item: $active) { session in
-            WorkoutView(session: session, history: history)
+        .fullScreenCover(item: $active, onDismiss: { past = nil; chosenDayID = nil }) { session in
+            WorkoutView(session: session, history: history, past: past)
+        }
+        .sheet(isPresented: $loggingPast, onDismiss: {
+            // Open the set list once the sheet is gone; two covers can't animate at once.
+            guard let (session, log) = pendingPast else { return }
+            pendingPast = nil
+            past = log
+            active = session
+        }) {
+            LogPastWorkoutSheet(plan: plan, suggested: suggestedDay) { day, date, duration in
+                pendingPast = (start(day), WorkoutView.PastLog(start: date, duration: duration))
+                loggingPast = false
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(unfinished == nil ? "NEXT UP" : "IN PROGRESS")
+                Text(unfinished != nil ? "IN PROGRESS" : (nextDay?.id == suggestedDay?.id ? "NEXT UP" : "TODAY"))
                     .font(.caption.weight(.bold))
                     .opacity(0.8)
                 Text(heroTitle).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.7)
@@ -69,6 +90,7 @@ struct GymView: View {
                     .font(.subheadline)
                     .opacity(0.85)
             }
+            if unfinished == nil && plan.count > 1 { dayChips }
             HStack(spacing: 10) {
                 Button {
                     active = unfinished ?? start(nextDay)
@@ -83,11 +105,11 @@ struct GymView: View {
                 .accessibilityIdentifier(unfinished == nil ? "gym.start" : "gym.resume")
                 if unfinished == nil {
                     Menu {
-                        ForEach(plan) { day in
+                        if plan.count == 1, let day = plan.first {
                             Button(day.title.isEmpty ? "Untitled day" : day.title) { active = start(day) }
                         }
-                        Divider()
                         Button { active = start(nil) } label: { Label("Empty workout", systemImage: "plus") }
+                        Button { loggingPast = true } label: { Label("Log a past workout", systemImage: "calendar.badge.clock") }
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.headline)
@@ -106,6 +128,32 @@ struct GymView: View {
             LinearGradient(colors: [tint, .red.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: 28, style: .continuous)
         )
+    }
+
+    /// Every plan day as a chip; tap one to do it today instead of the suggested day.
+    private var dayChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
+                    let selected = day.id == nextDay?.id
+                    Button {
+                        withAnimation(.snappy) { chosenDayID = day.id == suggestedDay?.id ? nil : day.id }
+                    } label: {
+                        Text(day.title.isEmpty ? "Untitled day" : day.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.22)), in: Capsule())
+                            .foregroundStyle(selected ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("gym.day.\(i)")
+                }
+            }
+        }
+        .scrollClipDisabled()
     }
 
     private var heroTitle: String {
@@ -243,5 +291,57 @@ enum TargetFormat {
         case .weightReps:
             return t.reason == .firstTime ? "\(p.label) · pick a weight" : "\(p.sets) × \(t.reps) · \(weight(t.weight))"
         }
+    }
+}
+
+/// Pick when an earlier workout happened, which day it was and how long it took; the set
+/// list opens next so you can tick off what you did.
+private struct LogPastWorkoutSheet: View {
+    let plan: [ProgramDay]
+    let suggested: ProgramDay?
+    let onStart: (ProgramDay?, Date, TimeInterval) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var date = Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now
+    @State private var dayID: String = GymPlan.freeDayID
+    @State private var minutes = 60
+
+    private var day: ProgramDay? { plan.first { $0.id == dayID } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("When", selection: $date, in: ...Date.now)
+                        .accessibilityIdentifier("past.date")
+                    Picker("Workout", selection: $dayID) {
+                        ForEach(plan) { d in Text(d.title.isEmpty ? "Untitled day" : d.title).tag(d.id) }
+                        Text("Empty workout").tag(GymPlan.freeDayID)
+                    }
+                    Stepper("Took about \(minutes) min", value: $minutes, in: 10...240, step: 5)
+                } footer: {
+                    Text("Next you tick off the sets you did and adjust weights. It goes into your history and progress on that date.")
+                }
+            }
+            .navigationTitle("Log a past workout")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Next") { onStart(day, date, TimeInterval(minutes * 60)) }
+                        .fontWeight(.semibold)
+                        .accessibilityIdentifier("past.next")
+                }
+            }
+            .onAppear {
+                guard let d = suggested ?? plan.first else { return }
+                dayID = d.id
+                minutes = GymPlan.estimatedMinutes(d)
+            }
+            .onChange(of: dayID) { _, _ in
+                if let day { minutes = GymPlan.estimatedMinutes(day) }
+            }
+        }
+        .tint(Module.gym.tint)
     }
 }

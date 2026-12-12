@@ -309,9 +309,11 @@ final class ScreenshotTests: XCTestCase {
 
     /// Taps the navigation back button only (never another toolbar button such as Settings).
     private func back() {
-        let b = app.navigationBars.buttons["BackButton"]
-        if b.waitForExistence(timeout: 3) {
-            b.tap()
+        // A sheet over a pushed screen leaves two back buttons; tap the one on top.
+        let all = app.navigationBars.buttons.matching(identifier: "BackButton")
+        if all.firstMatch.waitForExistence(timeout: 3) {
+            let hittable = all.allElementsBoundByIndex.filter(\.isHittable)
+            (hittable.last ?? all.firstMatch).tap()
         } else {
             app.swipeRight()  // edge-swipe fallback
         }

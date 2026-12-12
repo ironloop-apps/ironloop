@@ -30,7 +30,7 @@ final class ScreenshotTests: XCTestCase {
         tap("slot.photo")
         snap("03d-plan-slot-guide")
         back()
-        app.buttons["Done"].firstMatch.tap()
+        press("Done")
         back()
         back()
 
@@ -54,14 +54,12 @@ final class ScreenshotTests: XCTestCase {
             field.typeText("pec deck")
             XCTAssertTrue(app.staticTexts["Pec Deck (Machine Fly)"].waitForExistence(timeout: 3), "pec deck not found")
             snap("05e-library-search")
-            // Newer iOS closes search with an X ("Close") instead of "Cancel".
-            let close = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'} OR identifier IN {'Cancel', 'Close'}")).firstMatch
-            if close.exists { close.tap() } else { field.buttons.firstMatch.tap() }
+            press("close", "cancel")  // newer iOS closes search with an X labelled "close"
         }
         tap("library.new")
         _ = app.buttons["custom.save"].waitForExistence(timeout: 3)
         snap("05d-new-exercise")
-        app.buttons["Cancel"].firstMatch.tap()
+        press("Cancel")
         back()
 
         tap("gym.progress")
@@ -98,14 +96,14 @@ final class ScreenshotTests: XCTestCase {
         if guide.waitForExistence(timeout: 3) {
             guide.tap()
             snap("09-guide-sheet")
-            app.buttons["Done"].firstMatch.tap()
+            press("Done")
         }
 
         let menu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'menu.'")).firstMatch
         if menu.waitForExistence(timeout: 3) {
             menu.tap()
             snap("10-exercise-menu")
-            app.buttons["Add a set"].firstMatch.tap()
+            press("Add a set")
         }
         app.swipeUp()
         app.swipeUp()
@@ -115,9 +113,7 @@ final class ScreenshotTests: XCTestCase {
         tap("workout.more")
         tap("workout.reset")
         snap("11b-workout-reset-confirm")
-        let byID = app.buttons.matching(identifier: "workout.resetConfirm").firstMatch
-        let confirm = byID.exists ? byID : app.buttons["Start over"].firstMatch
-        confirm.tap()
+        press("workout.resetConfirm", "Start over")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '0 of '")).firstMatch.waitForExistence(timeout: 3), "workout did not reset")
         XCTAssertTrue(app.buttons["workout.finish"].exists, "workout closed after reset")
         snap("11c-workout-reset")
@@ -142,7 +138,7 @@ final class ScreenshotTests: XCTestCase {
 
         // Log a workout done yesterday.
         tap("gym.startMenu")
-        app.buttons["Log a past workout"].firstMatch.tap()
+        press("Log a past workout")
         XCTAssertTrue(app.buttons["past.next"].waitForExistence(timeout: 3), "past sheet missing")
         snap("14-gym-log-past")
         tap("past.next")
@@ -186,8 +182,8 @@ final class ScreenshotTests: XCTestCase {
         tap("scan.open")
         XCTAssertTrue(app.buttons["scan.read"].waitForExistence(timeout: 5), "scanner did not open")
         snap("31c-scan-sheet")
-        app.buttons["Cancel"].firstMatch.tap()
-        app.buttons["Cancel"].firstMatch.tap()
+        press("Cancel")
+        press("Cancel")
         back()
         tap("home.homeCabinet")
         snap("32-home-cabinet")
@@ -284,7 +280,7 @@ final class ScreenshotTests: XCTestCase {
         _ = app.buttons["lists.add"].waitForExistence(timeout: 3)
         tap("lists.add")
         snap("99-capture-lists")
-        app.buttons["Done"].firstMatch.tap()
+        press("Done")
         snap("99b-capture-new-list")
     }
 
@@ -305,7 +301,7 @@ final class ScreenshotTests: XCTestCase {
         snap("64-body-bp")
         back()
         tap("body.add")
-        app.buttons["Weight"].firstMatch.tap()
+        press("Weight")
         snap("65-body-add")
     }
 
@@ -320,7 +316,7 @@ final class ScreenshotTests: XCTestCase {
         snap("69-cook")
         tap("cook.next")
         snap("69b-cook-step2")
-        app.buttons["Close"].firstMatch.tap()
+        press("Close", "Done", "Cancel")
         back()
         tap("recipes.add")
         snap("70-recipe-add")
@@ -341,6 +337,24 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// Taps an element, scrolling the screen until it is on screen and tappable.
+    /// Taps a button by identifier or label, ignoring case, trying each name in turn (iOS
+    /// versions rename things: "Cancel" vs "close"). With duplicates (a sheet over a screen,
+    /// a dialog listed twice) it taps the top-most visible one.
+    private func press(_ names: String..., file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(4)
+        repeat {
+            for name in names {
+                let q = app.buttons.matching(NSPredicate(format: "identifier ==[c] %@ OR label ==[c] %@", name, name))
+                if let hit = q.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable }) {
+                    hit.tap()
+                    return
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < deadline
+        XCTFail("no button named \(names.joined(separator: " / "))", file: file, line: line)
+    }
+
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let el = app.descendants(matching: .any).matching(identifier: id).firstMatch
         var looks = 0

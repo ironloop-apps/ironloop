@@ -101,48 +101,6 @@ final class CaptureItem {
     }
 }
 
-/// Simple on-device sorting until the Claude endpoint exists. Never guesses on sensitive text.
-enum CaptureRules {
-    /// Card-like digit runs (13–19 digits, spaces or dashes allowed) — refuse to file these.
-    static func looksLikeCardNumber(_ s: String) -> Bool {
-        s.range(of: #"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"#, options: .regularExpression) != nil
-    }
-
-    static func guess(_ text: String) -> CaptureBucket {
-        let t = text.lowercased()
-        let starts = { (words: [String]) in words.contains { t.hasPrefix($0 + " ") || t == $0 } }
-        if starts(["buy", "get", "order", "pick up"]) { return .shopping }
-        if starts(["remind", "remember"]) || t.contains(" tomorrow") || t.contains(" tonight") { return .reminder }
-        if starts(["idea", "maybe", "what if"]) || t.hasPrefix("idea:") { return .idea }
-        if starts(["call", "pay", "book", "email", "fix", "send", "renew", "clean", "finish"]) { return .todo }
-        return .inbox
-    }
-
-    /// A time mentioned in the text ("tomorrow at 6pm", "on Friday"), found on the phone so reminders
-    /// work even when the server can't be reached. Only future times within a year count; a day with
-    /// no time means 9 in the morning.
-    static func remindDate(_ text: String, now: Date = .now, calendar: Calendar = .current) -> Date? {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
-        let range = NSRange(text.startIndex..., in: text)
-        guard let found = detector.firstMatch(in: text, range: range)?.date else { return nil }
-        var date = found
-        let parts = calendar.dateComponents([.hour, .minute, .second], from: found)
-        let saysNoon = text.lowercased().contains("noon") || text.contains("12")
-        // The detector puts date-only mentions at midday.
-        if parts.hour == 12, parts.minute == 0, parts.second == 0, !saysNoon {
-            date = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: found) ?? found
-        }
-        guard date > now, date < now.addingTimeInterval(366 * 86400) else { return nil }
-        return date
-    }
-
-    /// The guess as a list key, falling back to Inbox when that list was deleted.
-    static func guessKey(_ text: String, available keys: [String]) -> String {
-        let g = guess(text).rawValue
-        return keys.contains(g) ? g : CaptureBucket.inbox.rawValue
-    }
-}
-
 struct CaptureView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \CaptureItem.createdAt, order: .reverse) private var items: [CaptureItem]
@@ -446,43 +404,5 @@ private struct CaptureRow: View {
             }
         }
         .padding(.vertical, 2)
-    }
-}
-
-/// Quick reminder times offered on a long press.
-struct RemindChoice {
-    let title: String
-    let date: Date
-
-    static func options(now: Date, calendar: Calendar = .current) -> [RemindChoice] {
-        var list = [RemindChoice(title: "In an hour", date: now.addingTimeInterval(3600))]
-        if let evening = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: now), evening > now.addingTimeInterval(3600) {
-            list.append(RemindChoice(title: "This evening, 6 pm", date: evening))
-        }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
-           let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) {
-            list.append(RemindChoice(title: "Tomorrow, 9 am", date: morning))
-        }
-        if let weekend = calendar.nextDate(after: now, matching: DateComponents(hour: 10, weekday: 7), matchingPolicy: .nextTime),
-           weekend.timeIntervalSince(now) > 36 * 3600 {
-            list.append(RemindChoice(title: "Saturday, 10 am", date: weekend))
-        }
-        return list
-    }
-
-    /// "Today 6:00 PM", "Tomorrow 9:00 AM", "Sat 14 Dec, 10:00 AM".
-    static func label(_ d: Date, calendar: Calendar = .current) -> String {
-        let time = d.formatted(date: .omitted, time: .shortened)
-        if calendar.isDateInToday(d) { return "Today \(time)" }
-        if calendar.isDateInTomorrow(d) { return "Tomorrow \(time)" }
-        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + ", " + time
-    }
-
-    /// For Siri's reply: "at 6:00 PM", "tomorrow at 11:00 AM", "on Sat 14 Dec at 10:00 AM".
-    static func spoken(_ d: Date, calendar: Calendar = .current) -> String {
-        let time = d.formatted(date: .omitted, time: .shortened)
-        if calendar.isDateInToday(d) { return "at \(time)" }
-        if calendar.isDateInTomorrow(d) { return "tomorrow at \(time)" }
-        return "on " + d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " at " + time
     }
 }

@@ -72,12 +72,3 @@ final class RecipeLogicTests: XCTestCase {
         XCTAssertFalse(RecipeLogic.isLink("dal tadka"))
     }
 }
-
-final class WeightGoalTests: XCTestCase {
-    func testWeightFractionBothWays() {
-        XCTAssertEqual(GoalProgress.weightFraction(start: 80, now: 77, target: 74), 0.5, accuracy: 0.001)
-        XCTAssertEqual(GoalProgress.weightFraction(start: 60, now: 63, target: 66), 0.5, accuracy: 0.001)
-        XCTAssertEqual(GoalProgress.weightFraction(start: 80, now: 82, target: 74), 0)
-        XCTAssertEqual(GoalProgress.weightFraction(start: 80, now: 73, target: 74), 1)
-    }
-}

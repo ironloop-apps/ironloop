@@ -89,7 +89,8 @@ final class ScreenshotTests: XCTestCase {
         tap("workout.more")
         tap("workout.reset")
         snap("11b-workout-reset-confirm")
-        let confirm = app.buttons["workout.resetConfirm"].exists ? app.buttons["workout.resetConfirm"] : app.buttons["Start over"].firstMatch
+        let byID = app.buttons.matching(identifier: "workout.resetConfirm").firstMatch
+        let confirm = byID.exists ? byID : app.buttons["Start over"].firstMatch
         confirm.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '0 of '")).firstMatch.waitForExistence(timeout: 3), "workout did not reset")
         XCTAssertTrue(app.buttons["workout.finish"].exists, "workout closed after reset")

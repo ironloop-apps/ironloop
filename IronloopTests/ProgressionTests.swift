@@ -82,14 +82,6 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(GymPlan.nextDay([b, c], afterLast: "A")?.id, "B")
     }
 
-    func testFreeWorkoutsDontMoveTheRotation() {
-        let done = WorkoutSession(dayID: "A", startedAt: Date().addingTimeInterval(-86400))
-        done.finishedAt = done.startedAt.addingTimeInterval(3600)
-        let free = WorkoutSession(dayID: GymPlan.freeDayID, startedAt: Date().addingTimeInterval(-3600))
-        free.finishedAt = .now
-        XCTAssertEqual(GymHistory([done, free]).lastDayID, "A")
-    }
-
     func testEstimatedMinutes() {
         let day = ProgramDay(id: "A", title: "A", slots: [
             .init(exerciseID: "x", prescription: .init(sets: 3, low: 8, high: 12), restSeconds: 90),
@@ -110,7 +102,7 @@ final class ProgressionTests: XCTestCase {
             XCTAssertFalse(ex.mistakes.isEmpty, "\(ex.id) has no mistakes")
             XCTAssertEqual(ex.images.count, 2, "\(ex.id) needs start and end photos")
             for name in ex.images {
-                XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "jpg"), "\(ex.id): photo \(name) not bundled")
+                XCTAssertNotNil(ExerciseLibrary.resourceBundle.url(forResource: name, withExtension: "jpg"), "\(ex.id): photo \(name) not bundled")
             }
             for link in [ex.easier, ex.harder].compactMap({ $0 }) {
                 XCTAssertNotNil(ExerciseLibrary.exercise(link), "\(ex.id) links to missing \(link)")

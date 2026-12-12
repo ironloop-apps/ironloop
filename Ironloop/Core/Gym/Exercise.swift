@@ -192,8 +192,18 @@ enum ExerciseLibrary {
 
     private static let builtIn: [String: Exercise] = Dictionary((guided + database).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
+    /// Where the exercise JSON and bundled photos live: the app bundle, or the package's
+    /// resource bundle when the logic tests run with `swift test` on Linux.
+    static var resourceBundle: Bundle {
+        #if SWIFT_PACKAGE
+        Bundle.module
+        #else
+        Bundle.main
+        #endif
+    }
+
     private static func url(_ name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "json") ?? Bundle(for: Token.self).url(forResource: name, withExtension: "json")
+        resourceBundle.url(forResource: name, withExtension: "json") ?? Bundle(for: Token.self).url(forResource: name, withExtension: "json")
     }
 
     private static func loadGuided() -> [Exercise] {

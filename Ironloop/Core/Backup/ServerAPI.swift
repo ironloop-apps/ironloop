@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Calls to ironloop-server's Claude endpoints. Everything degrades gracefully when the server
 /// isn't set up or can't be reached.

@@ -81,3 +81,12 @@ enum IndianAQI {
         return (min(top.1, 500), top.0)
     }
 }
+
+extension String {
+    /// "Anand Vihar, Delhi - DPCC" → "Anand Vihar". CPCB names end in the city and agency.
+    var cpcbShortName: String {
+        let noAgency = components(separatedBy: " - ").first ?? self
+        let first = noAgency.components(separatedBy: ",").first ?? noAgency
+        return first.trimmingCharacters(in: .whitespaces)
+    }
+}

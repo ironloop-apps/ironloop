@@ -21,54 +21,6 @@ final class Countdown {
     }
 }
 
-enum CountdownLogic {
-    /// Whole days between today and the date: positive in the future.
-    static func days(to date: Date, from now: Date = .now, calendar: Calendar = .current) -> Int {
-        calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
-    }
-
-    /// A yearly date that has passed moves to its next occurrence (29 Feb lands on 28 Feb).
-    static func nextYearly(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> Date {
-        let today = calendar.startOfDay(for: now)
-        var d = date
-        var n = 0
-        while calendar.startOfDay(for: d) < today, n < 200,
-              let next = calendar.date(byAdding: .year, value: 1, to: d) {
-            d = next
-            n += 1
-        }
-        return d
-    }
-
-    /// Titles that are almost always yearly.
-    static func looksYearly(_ title: String) -> Bool {
-        let t = title.lowercased()
-        return ["birthday", "bday", "anniversary", "diwali", "holi", "christmas", "new year"].contains { t.contains($0) }
-    }
-
-    /// Rolls every passed yearly countdown forward. Run when the app comes forward.
-    @MainActor
-    static func rollYearly(context: ModelContext) {
-        let items = (try? context.fetch(FetchDescriptor<Countdown>(predicate: #Predicate { $0.yearly && !$0.since }))) ?? []
-        var changed = false
-        for c in items {
-            let next = nextYearly(c.date)
-            if next != c.date { c.date = next; changed = true }
-        }
-        if changed { try? context.save() }
-    }
-
-    static func label(days: Int, since: Bool) -> String {
-        if since { return days == 0 ? "Today" : "\(abs(days)) day\(abs(days) == 1 ? "" : "s") ago" }
-        switch days {
-        case 0: return "Today"
-        case 1: return "Tomorrow"
-        case ..<0: return "\(-days) day\(days == -1 ? "" : "s") ago"
-        default: return "in \(days) days"
-        }
-    }
-}
-
 struct CountdownsView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Countdown.date) private var items: [Countdown]
@@ -301,5 +253,19 @@ struct CountdownEditView: View {
         target.symbol = symbol
         try? context.save()
         dismiss()
+    }
+}
+
+extension CountdownLogic {
+    /// Rolls every passed yearly countdown forward. Run when the app comes forward.
+    @MainActor
+    static func rollYearly(context: ModelContext) {
+        let items = (try? context.fetch(FetchDescriptor<Countdown>(predicate: #Predicate { $0.yearly && !$0.since }))) ?? []
+        var changed = false
+        for c in items {
+            let next = nextYearly(c.date)
+            if next != c.date { c.date = next; changed = true }
+        }
+        if changed { try? context.save() }
     }
 }

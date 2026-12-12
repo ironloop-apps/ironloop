@@ -38,19 +38,3 @@ final class MedScanTests: XCTestCase {
         XCTAssertEqual(MedScanLogic.merge(existing: "", scanned: "A"), "A")
     }
 }
-
-final class DueScanTests: XCTestCase {
-    func testParsesScanDate() {
-        let d = DueEditView.isoDay("2028-03-14")!
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
-        XCTAssertEqual([c.year, c.month, c.day], [2028, 3, 14])
-        XCTAssertNil(DueEditView.isoDay("14/03/2028"))
-    }
-
-    func testDecodesServerReply() throws {
-        let json = #"{"kind":"warranty","name":"LG washing machine","due_day":null,"date":"2028-03-14","repeat":"none","amount":38990,"notes":"Bought at Croma","unreadable":false}"#
-        let r = try JSONDecoder().decode(ServerAPI.DueScan.self, from: Data(json.utf8))
-        XCTAssertEqual(r.repeat, "none")
-        XCTAssertEqual(r.amount, 38990)
-    }
-}

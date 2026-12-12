@@ -18,7 +18,18 @@ final class GymNamesTests: XCTestCase {
         XCTAssertTrue(found("chest press machine").contains("Chest Press Machine"))
         XCTAssertTrue(found("cable fly").contains("Cable Crossover (Cable Fly)"))
         XCTAssertTrue(found("lateral raise machine").contains("Machine Lateral Raise"))
+        XCTAssertTrue(found("rdl").contains("Barbell Romanian Deadlift"), "guided aliases are searchable")
         XCTAssertTrue(found("glutes machine").count >= 3, "muscle + equipment words combine")
+    }
+
+    func testPromotedExercisesKeepTheirIDs() {
+        // Plans and history saved with database ids still find the exercise, now guided.
+        for id in ["db.Butterfly", "db.Leverage_Chest_Press", "db.Romanian_Deadlift", "db.Walking_Treadmill"] {
+            let ex = ExerciseLibrary.exercise(id)
+            XCTAssertEqual(ex?.source, .guided, id)
+            XCTAssertEqual(ex?.images.count, 2, id)
+        }
+        XCTAssertFalse(ExerciseLibrary.database.contains { $0.id == "db.Butterfly" }, "listed twice")
     }
 
     func testMissingMachinesAreAdded() {

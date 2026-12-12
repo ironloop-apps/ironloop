@@ -92,7 +92,7 @@ final class ProgressionTests: XCTestCase {
     }
 
     func testGuidedLibraryIsCompleteWithPhotos() {
-        XCTAssertEqual(ExerciseLibrary.guided.count, 24)
+        XCTAssertEqual(ExerciseLibrary.guided.count, 68)
         for slot in BeginnerProgram.days.flatMap(\.slots) {
             XCTAssertNotNil(ExerciseLibrary.exercise(slot.exerciseID), "missing \(slot.exerciseID)")
         }

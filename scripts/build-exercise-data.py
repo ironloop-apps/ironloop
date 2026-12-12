@@ -3,7 +3,9 @@
 
 Usage: build-exercise-data.py <free-exercise-db dist/exercises.json> <dir with downloaded photos> <commit sha>
 
-- Resizes the start/end photos of our 24 guided exercises into Ironloop/Resources/ExercisePhotos.
+- Resizes the start/end photos of the guided exercises into Ironloop/Resources/ExercisePhotos
+  (existing ones are kept). Guided exercises promoted from the database keep their "db.<id>" id
+  so plans and history that used them carry over.
 - Writes Ironloop/Resources/exercise-db.json: every other exercise, trimmed, with photo paths
   that the app loads from GitHub (pinned to <commit sha>) on demand.
 """
@@ -27,22 +29,25 @@ CATEGORY = {
     "triceps-pushdown": "arms",
 }
 # Photo shown first: the plank's first photo is the kneeling setup, so lead with the hold.
-LEAD_SECOND = {"plank"}
+LEAD_SECOND = {"plank", "db.Butterfly", "db.Smith_Machine_Squat", "db.Romanian_Deadlift"}
 
 guided_path = os.path.join(res, "exercises.json")
 guided = json.load(open(guided_path))
 out_dir = os.path.join(res, "ExercisePhotos")
 os.makedirs(out_dir, exist_ok=True)
 for ex in guided:
-    ex["category"] = CATEGORY[ex["id"]]
-    srcid = photo_map[ex["id"]]
+    ex["category"] = CATEGORY.get(ex["id"], ex.get("category"))
+    srcid = photo_map.get(ex["id"]) or ex["source"]
     names = []
     for n in (0, 1):
+        name = f"{ex['id']}-{n}" if not ex["id"].startswith("db.") else f"g-{srcid}-{n}"
+        dest = os.path.join(out_dir, name + ".jpg")
+        names.append(name)
+        if os.path.exists(dest):
+            continue  # already bundled; keep the file as it is
         im = Image.open(os.path.join(photos, f"{srcid}_{n}.jpg")).convert("RGB")
         im.thumbnail((720, 720), Image.LANCZOS)
-        name = f"{ex['id']}-{n}"
-        im.save(os.path.join(out_dir, name + ".jpg"), quality=78, optimize=True, progressive=True)
-        names.append(name)
+        im.save(dest, quality=78, optimize=True, progressive=True)
     ex["images"] = list(reversed(names)) if ex["id"] in LEAD_SECOND else names
     ex["source"] = srcid
 json.dump(guided, open(guided_path, "w"), indent=2, ensure_ascii=False)
@@ -55,7 +60,7 @@ MUSCLE_GROUP = {
     "forearms": "arms", "neck": "other",
 }
 HOLD_WORDS = ("plank", "hold", "hang", "wall sit", "isometric", "l-sit", "bridge hold")
-taken = set(photo_map.values())
+taken = {ex["source"] for ex in guided}
 
 def measure(x):
     if x["category"] == "cardio":

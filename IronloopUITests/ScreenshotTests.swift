@@ -54,6 +54,11 @@ final class ScreenshotTests: XCTestCase {
             field.typeText("pec deck")
             XCTAssertTrue(app.staticTexts["Pec Deck (Machine Fly)"].waitForExistence(timeout: 3), "pec deck not found")
             snap("05e-library-search")
+            // A guide promoted from the database: full form guide with bundled photos.
+            tap("library.db.Butterfly")
+            XCTAssertTrue(app.descendants(matching: .any)["detail.photos"].waitForExistence(timeout: 3), "pec deck has no bundled photos")
+            snap("05f-guide-pec-deck")
+            back()
             press("close", "cancel")  // newer iOS closes search with an X labelled "close"
         }
         tap("library.new")

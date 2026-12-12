@@ -926,5 +926,1774 @@
       "triceps-pushdown-1"
     ],
     "source": "Triceps_Pushdown"
+  },
+  {
+    "id": "db.Butterfly",
+    "source": "Butterfly",
+    "name": "Pec Deck (Machine Fly)",
+    "category": "chest",
+    "equipment": "Pec deck machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders"
+    ],
+    "setup": [
+      "Set the seat so the handles are at chest height when you sit tall.",
+      "Back flat against the pad, feet flat on the floor.",
+      "Grip the handles (or put your forearms on the pads) with a slight bend in the elbows."
+    ],
+    "cues": [
+      "Bring the handles together in a wide arc, as if hugging a big tree.",
+      "Squeeze your chest for a moment when the handles meet.",
+      "Open slowly until you feel a stretch across the chest, not further."
+    ],
+    "mistakes": [
+      "Bending and straightening the elbows, turning it into a press.",
+      "Letting the weight pull your arms far behind your body.",
+      "Shoulders rolling forward off the pad at the end."
+    ],
+    "safety": "Stop the stretch where your shoulders feel comfortable; going too far back strains the front of the shoulder.",
+    "easier": null,
+    "harder": "db.Cable_Crossover",
+    "aliases": [
+      "pec deck",
+      "chest fly machine",
+      "machine fly",
+      "butterfly"
+    ],
+    "images": [
+      "g-Butterfly-1",
+      "g-Butterfly-0"
+    ]
+  },
+  {
+    "id": "db.Leverage_Chest_Press",
+    "source": "Leverage_Chest_Press",
+    "name": "Chest Press Machine",
+    "category": "chest",
+    "equipment": "Chest press machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders",
+      "Triceps"
+    ],
+    "setup": [
+      "Set the seat so the handles line up with the middle of your chest.",
+      "Sit tall with your back against the pad and shoulder blades pulled back.",
+      "Feet flat on the floor."
+    ],
+    "cues": [
+      "Press the handles forward until your arms are straight but not locked hard.",
+      "Bring them back until your hands are just in front of your chest.",
+      "Keep your shoulder blades pinned to the pad the whole set."
+    ],
+    "mistakes": [
+      "Seat too low or high, so the handles start at the neck or belly.",
+      "Shoulders lifting off the pad as you push.",
+      "Letting the stack slam between reps."
+    ],
+    "safety": "A good first chest exercise: the machine guides the path, so you can push close to failure safely.",
+    "easier": "push-up",
+    "harder": "db-bench-press",
+    "aliases": [
+      "machine chest press",
+      "seated chest press",
+      "leverage chest press"
+    ],
+    "images": [
+      "g-Leverage_Chest_Press-0",
+      "g-Leverage_Chest_Press-1"
+    ]
+  },
+  {
+    "id": "db.Incline_Dumbbell_Press",
+    "source": "Incline_Dumbbell_Press",
+    "name": "Incline Dumbbell Press",
+    "category": "chest",
+    "equipment": "Incline bench, pair of dumbbells",
+    "measure": "weightReps",
+    "increment": 2,
+    "primaryMuscles": [
+      "Upper chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders",
+      "Triceps"
+    ],
+    "setup": [
+      "Set the bench to a low incline, about 30 degrees.",
+      "Sit with the dumbbells on your thighs, then lie back and kick them up one at a time.",
+      "Shoulder blades pulled back and down into the bench, feet flat."
+    ],
+    "cues": [
+      "Lower the dumbbells to the sides of your upper chest, elbows about 45° from your body.",
+      "Press up and slightly in over your collarbones.",
+      "Keep your wrists stacked over your elbows."
+    ],
+    "mistakes": [
+      "Bench set too steep, turning it into a shoulder press.",
+      "Elbows flared straight out to the sides.",
+      "Arching your lower back off the bench to finish reps."
+    ],
+    "safety": "Finish by bringing the dumbbells to your chest and sitting up with them on your thighs.",
+    "easier": "db-bench-press",
+    "harder": "barbell-bench-press",
+    "aliases": [
+      "incline press",
+      "incline db press"
+    ],
+    "images": [
+      "g-Incline_Dumbbell_Press-0",
+      "g-Incline_Dumbbell_Press-1"
+    ]
+  },
+  {
+    "id": "db.Cable_Crossover",
+    "source": "Cable_Crossover",
+    "name": "Cable Crossover (Cable Fly)",
+    "category": "chest",
+    "equipment": "Cable machine, two handles",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders"
+    ],
+    "setup": [
+      "Set both pulleys high and take a handle in each hand.",
+      "Step forward to the middle with one foot in front for balance.",
+      "Lean slightly forward with a soft bend in your elbows."
+    ],
+    "cues": [
+      "Bring your hands down and together in front of your hips in a wide arc.",
+      "Squeeze your chest when your hands meet, then let them return slowly.",
+      "Keep the elbow angle the same throughout; the movement is at the shoulder."
+    ],
+    "mistakes": [
+      "Pressing the handles instead of hugging them together.",
+      "Using your body weight to swing the handles down.",
+      "Letting the handles yank your arms back at the top."
+    ],
+    "safety": "Use a weight you can control on the way back; the stretched position is where shoulders get strained.",
+    "easier": "db.Butterfly",
+    "harder": null,
+    "aliases": [
+      "cable fly",
+      "cable chest fly",
+      "crossover"
+    ],
+    "images": [
+      "g-Cable_Crossover-0",
+      "g-Cable_Crossover-1"
+    ]
+  },
+  {
+    "id": "db.Dips_-_Chest_Version",
+    "source": "Dips_-_Chest_Version",
+    "name": "Chest Dip",
+    "category": "chest",
+    "equipment": "Dip bars",
+    "measure": "reps",
+    "increment": 0,
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Triceps",
+      "Front shoulders"
+    ],
+    "setup": [
+      "Grip the bars and jump or step up to straight arms.",
+      "Lean your body forward a little and bend your knees, crossing your feet behind you."
+    ],
+    "cues": [
+      "Lower yourself until your upper arms are about parallel to the floor.",
+      "Keep the forward lean and press back up to straight arms.",
+      "Elbows point back and slightly out."
+    ],
+    "mistakes": [
+      "Dropping too deep, so the shoulders roll forward.",
+      "Shrugging your shoulders up to your ears.",
+      "Kicking your legs to get up."
+    ],
+    "safety": "If dips hurt the front of your shoulder, use an assisted dip machine or stop higher.",
+    "easier": "db.Leverage_Chest_Press",
+    "harder": null,
+    "aliases": [
+      "dips",
+      "parallel bar dip"
+    ],
+    "images": [
+      "g-Dips_-_Chest_Version-0",
+      "g-Dips_-_Chest_Version-1"
+    ]
+  },
+  {
+    "id": "db.Dumbbell_Flyes",
+    "source": "Dumbbell_Flyes",
+    "name": "Dumbbell Fly",
+    "category": "chest",
+    "equipment": "Flat bench, pair of dumbbells",
+    "measure": "weightReps",
+    "increment": 1,
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders"
+    ],
+    "setup": [
+      "Lie on a flat bench with the dumbbells pressed up over your chest, palms facing each other.",
+      "Feet flat, shoulder blades pulled back into the bench.",
+      "Bend your elbows slightly and keep them that way."
+    ],
+    "cues": [
+      "Open your arms out to the sides in a wide arc until you feel a chest stretch.",
+      "Bring the dumbbells back up over your chest along the same arc.",
+      "Think of hugging a barrel, not pressing."
+    ],
+    "mistakes": [
+      "Straight arms, which loads the elbows.",
+      "Going so deep the dumbbells drop below the bench.",
+      "Using weights so heavy it turns into a press."
+    ],
+    "safety": "Light weights work well here; the stretch at the bottom is hard on the shoulders if overloaded.",
+    "easier": "db.Butterfly",
+    "harder": "db.Cable_Crossover",
+    "aliases": [
+      "db fly",
+      "chest fly"
+    ],
+    "images": [
+      "g-Dumbbell_Flyes-0",
+      "g-Dumbbell_Flyes-1"
+    ]
+  },
+  {
+    "id": "db.Smith_Machine_Bench_Press",
+    "source": "Smith_Machine_Bench_Press",
+    "name": "Smith Machine Bench Press",
+    "category": "chest",
+    "equipment": "Smith machine, flat bench",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Chest"
+    ],
+    "secondaryMuscles": [
+      "Front shoulders",
+      "Triceps"
+    ],
+    "setup": [
+      "Place a flat bench under the Smith bar so the bar lines up with your lower chest.",
+      "Lie back, grip slightly wider than shoulder width, feet flat.",
+      "Pull your shoulder blades together and down into the bench."
+    ],
+    "cues": [
+      "Twist the bar to unhook it, then lower it to your lower chest.",
+      "Press straight up to straight arms.",
+      "Elbows about 45° from your body, wrists straight."
+    ],
+    "mistakes": [
+      "Bench in the wrong spot, so the bar comes down on your neck or belly.",
+      "Bouncing the bar off your chest.",
+      "Forgetting to set the safety stops."
+    ],
+    "safety": "Set the safety stops just below chest height so a failed rep can't pin you.",
+    "easier": "db.Leverage_Chest_Press",
+    "harder": "barbell-bench-press",
+    "aliases": [
+      "smith bench",
+      "smith press"
+    ],
+    "images": [
+      "g-Smith_Machine_Bench_Press-0",
+      "g-Smith_Machine_Bench_Press-1"
+    ]
+  },
+  {
+    "id": "db.Leverage_Iso_Row",
+    "source": "Leverage_Iso_Row",
+    "name": "Seated Row Machine",
+    "category": "back",
+    "equipment": "Row machine with chest pad",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Mid back",
+      "Lats"
+    ],
+    "secondaryMuscles": [
+      "Biceps",
+      "Rear shoulders"
+    ],
+    "setup": [
+      "Set the chest pad so you can just reach the handles with straight arms.",
+      "Sit tall with your chest against the pad and feet planted."
+    ],
+    "cues": [
+      "Pull the handles toward your lower ribs, driving your elbows back.",
+      "Squeeze your shoulder blades together at the end.",
+      "Let your arms straighten fully on the way back, feeling the stretch."
+    ],
+    "mistakes": [
+      "Leaning back off the pad to move more weight.",
+      "Shrugging the shoulders up instead of back.",
+      "Short, jerky reps."
+    ],
+    "easier": null,
+    "harder": "barbell-row",
+    "aliases": [
+      "machine row",
+      "chest supported row",
+      "iso row",
+      "leverage row"
+    ],
+    "images": [
+      "g-Leverage_Iso_Row-0",
+      "g-Leverage_Iso_Row-1"
+    ]
+  },
+  {
+    "id": "db.Lying_T-Bar_Row",
+    "source": "Lying_T-Bar_Row",
+    "name": "Chest-Supported T-Bar Row",
+    "category": "back",
+    "equipment": "T-bar row machine with chest pad",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Mid back",
+      "Lats"
+    ],
+    "secondaryMuscles": [
+      "Biceps",
+      "Rear shoulders",
+      "Lower back"
+    ],
+    "setup": [
+      "Lie face down on the pad with your chest at the top edge.",
+      "Feet on the platform, grab the handles with straight arms."
+    ],
+    "cues": [
+      "Row the handles up toward your chest, elbows travelling back.",
+      "Squeeze your shoulder blades together at the top.",
+      "Lower until your arms are straight again."
+    ],
+    "mistakes": [
+      "Lifting your chest off the pad to heave the weight.",
+      "Cutting the range short at the bottom.",
+      "Neck craned up; keep it in line with your back."
+    ],
+    "easier": "seated-cable-row",
+    "harder": "barbell-row",
+    "aliases": [
+      "t-bar row",
+      "t bar",
+      "t-bar row machine"
+    ],
+    "images": [
+      "g-Lying_T-Bar_Row-0",
+      "g-Lying_T-Bar_Row-1"
+    ]
+  },
+  {
+    "id": "db.One-Arm_Dumbbell_Row",
+    "source": "One-Arm_Dumbbell_Row",
+    "name": "One-Arm Dumbbell Row",
+    "category": "back",
+    "equipment": "Flat bench, one dumbbell",
+    "measure": "weightReps",
+    "increment": 2,
+    "primaryMuscles": [
+      "Lats",
+      "Mid back"
+    ],
+    "secondaryMuscles": [
+      "Biceps",
+      "Rear shoulders"
+    ],
+    "setup": [
+      "Put one knee and the same hand on a flat bench.",
+      "Other foot on the floor, back flat and roughly parallel to the floor.",
+      "Hold the dumbbell in the free hand with a straight arm."
+    ],
+    "cues": [
+      "Pull the dumbbell toward your hip, elbow close to your side.",
+      "Pause with the elbow just past your body, then lower all the way.",
+      "Keep your hips and shoulders square to the floor."
+    ],
+    "mistakes": [
+      "Twisting the torso to swing the weight up.",
+      "Pulling toward the shoulder instead of the hip.",
+      "Rounding the lower back."
+    ],
+    "easier": "seated-cable-row",
+    "harder": "barbell-row",
+    "aliases": [
+      "db row",
+      "single arm row",
+      "dumbbell row"
+    ],
+    "images": [
+      "g-One-Arm_Dumbbell_Row-0",
+      "g-One-Arm_Dumbbell_Row-1"
+    ]
+  },
+  {
+    "id": "db.Straight-Arm_Pulldown",
+    "source": "Straight-Arm_Pulldown",
+    "name": "Straight-Arm Cable Pulldown",
+    "category": "back",
+    "equipment": "Cable machine, straight bar or rope",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Lats"
+    ],
+    "secondaryMuscles": [
+      "Triceps",
+      "Core"
+    ],
+    "setup": [
+      "Set the pulley high with a straight bar or rope.",
+      "Stand a step back, hinge forward slightly, arms straight in front at head height."
+    ],
+    "cues": [
+      "Sweep the bar down in an arc to your thighs, arms straight.",
+      "Squeeze your lats at the bottom, then let the bar rise slowly.",
+      "Keep your torso still; only the arms move."
+    ],
+    "mistakes": [
+      "Bending the elbows and turning it into a pushdown.",
+      "Rocking the body to move the weight.",
+      "Shrugging the shoulders up at the top."
+    ],
+    "easier": null,
+    "harder": "lat-pulldown",
+    "aliases": [
+      "straight arm pulldown",
+      "lat prayer",
+      "pullover cable"
+    ],
+    "images": [
+      "g-Straight-Arm_Pulldown-0",
+      "g-Straight-Arm_Pulldown-1"
+    ]
+  },
+  {
+    "id": "db.Face_Pull",
+    "source": "Face_Pull",
+    "name": "Face Pull",
+    "category": "shoulders",
+    "equipment": "Cable machine, rope",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Rear shoulders"
+    ],
+    "secondaryMuscles": [
+      "Upper back"
+    ],
+    "setup": [
+      "Set the pulley at upper-chest to face height with a rope.",
+      "Hold the rope ends with thumbs pointing back toward you and step back until the arms are straight."
+    ],
+    "cues": [
+      "Pull the rope toward your face, splitting the ends apart beside your ears.",
+      "Finish with your elbows high and hands level with or above them.",
+      "Return slowly to straight arms."
+    ],
+    "mistakes": [
+      "Pulling to the chest with the elbows low; that's a row.",
+      "Leaning back to move heavy weight.",
+      "Too heavy to reach the face."
+    ],
+    "safety": "Light and controlled is the point; this is a shoulder-health exercise, not a strength test.",
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "rear delt rope",
+      "face pulls"
+    ],
+    "images": [
+      "g-Face_Pull-0",
+      "g-Face_Pull-1"
+    ]
+  },
+  {
+    "id": "db.Hyperextensions_Back_Extensions",
+    "source": "Hyperextensions_Back_Extensions",
+    "name": "Back Extension (Hyperextension)",
+    "category": "back",
+    "equipment": "45° back extension bench",
+    "measure": "reps",
+    "increment": 0,
+    "primaryMuscles": [
+      "Lower back",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings"
+    ],
+    "setup": [
+      "Set the pad so it sits just below your hip bones and you can bend freely at the hips.",
+      "Hook your ankles under the foot pads, arms crossed over your chest."
+    ],
+    "cues": [
+      "Lower your upper body by bending at the hips, back straight.",
+      "Rise until your body forms a straight line, squeezing your glutes.",
+      "Hold a plate to your chest once bodyweight reps get easy."
+    ],
+    "mistakes": [
+      "Swinging up fast.",
+      "Over-arching past straight at the top.",
+      "Pad too high, so you can't bend at the hips."
+    ],
+    "safety": "Stop at a straight line; leaning back past it compresses the lower back.",
+    "easier": "glute-bridge",
+    "harder": "db-romanian-deadlift",
+    "aliases": [
+      "back extension",
+      "roman chair",
+      "hyperextension",
+      "45 degree"
+    ],
+    "images": [
+      "g-Hyperextensions_Back_Extensions-0",
+      "g-Hyperextensions_Back_Extensions-1"
+    ]
+  },
+  {
+    "id": "db.Chin-Up",
+    "source": "Chin-Up",
+    "name": "Chin-up",
+    "category": "back",
+    "equipment": "Pull-up bar",
+    "measure": "reps",
+    "increment": 0,
+    "primaryMuscles": [
+      "Lats",
+      "Biceps"
+    ],
+    "secondaryMuscles": [
+      "Mid back",
+      "Forearms"
+    ],
+    "setup": [
+      "Grip the bar with palms facing you, hands shoulder-width.",
+      "Hang with straight arms, legs still."
+    ],
+    "cues": [
+      "Pull your chest toward the bar until your chin is over it.",
+      "Lead with your chest, elbows driving down to your sides.",
+      "Lower all the way to straight arms."
+    ],
+    "mistakes": [
+      "Half reps that never reach straight arms.",
+      "Kicking or swinging to get up.",
+      "Craning the neck to get the chin over."
+    ],
+    "safety": "Use the assisted machine or a band until you can do 5 clean reps.",
+    "easier": "lat-pulldown",
+    "harder": "pull-up",
+    "aliases": [
+      "chin up",
+      "chinups",
+      "underhand pull-up"
+    ],
+    "images": [
+      "g-Chin-Up-0",
+      "g-Chin-Up-1"
+    ]
+  },
+  {
+    "id": "db.Leverage_Shoulder_Press",
+    "source": "Leverage_Shoulder_Press",
+    "name": "Shoulder Press Machine",
+    "category": "shoulders",
+    "equipment": "Shoulder press machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Front shoulders"
+    ],
+    "secondaryMuscles": [
+      "Triceps",
+      "Upper chest"
+    ],
+    "setup": [
+      "Set the seat so the handles start at about shoulder height.",
+      "Sit tall, back against the pad, feet flat."
+    ],
+    "cues": [
+      "Press the handles up until your arms are straight but not locked hard.",
+      "Lower until your hands are back at shoulder height.",
+      "Keep your ribs down; don't arch away from the pad."
+    ],
+    "mistakes": [
+      "Arching the lower back off the pad.",
+      "Seat so low the start position is below the shoulders.",
+      "Letting the stack bounce at the bottom."
+    ],
+    "easier": null,
+    "harder": "db-shoulder-press",
+    "aliases": [
+      "machine shoulder press",
+      "leverage shoulder press",
+      "overhead press machine"
+    ],
+    "images": [
+      "g-Leverage_Shoulder_Press-0",
+      "g-Leverage_Shoulder_Press-1"
+    ]
+  },
+  {
+    "id": "db.Side_Lateral_Raise",
+    "source": "Side_Lateral_Raise",
+    "name": "Dumbbell Lateral Raise",
+    "category": "shoulders",
+    "equipment": "Pair of light dumbbells",
+    "measure": "weightReps",
+    "increment": 1,
+    "primaryMuscles": [
+      "Shoulders"
+    ],
+    "secondaryMuscles": [
+      "Upper back"
+    ],
+    "setup": [
+      "Stand tall with a light dumbbell in each hand at your sides.",
+      "Slight bend in the elbows, palms facing your body."
+    ],
+    "cues": [
+      "Raise your arms out to the sides until they reach shoulder height.",
+      "Lead with your elbows; hands stay level with them.",
+      "Lower slowly over two to three seconds."
+    ],
+    "mistakes": [
+      "Swinging the body to get the weights up.",
+      "Shrugging the shoulders toward the ears.",
+      "Raising above shoulder height with heavy weights."
+    ],
+    "safety": "Start light: even 2–5 kg is plenty for most people.",
+    "easier": null,
+    "harder": "db.Cable_Seated_Lateral_Raise",
+    "aliases": [
+      "side raise",
+      "lateral raise",
+      "lat raise"
+    ],
+    "images": [
+      "g-Side_Lateral_Raise-0",
+      "g-Side_Lateral_Raise-1"
+    ]
+  },
+  {
+    "id": "db.Cable_Seated_Lateral_Raise",
+    "source": "Cable_Seated_Lateral_Raise",
+    "name": "Cable Lateral Raise",
+    "category": "shoulders",
+    "equipment": "Cable machine, low pulley",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Shoulders"
+    ],
+    "setup": [
+      "Set the pulley at its lowest point and attach a single handle.",
+      "Stand or sit side-on to the machine, holding the handle in the far hand across your body."
+    ],
+    "cues": [
+      "Raise the arm out to the side to shoulder height, slight bend in the elbow.",
+      "Pause, then lower slowly back across your body.",
+      "Do all reps on one side, then switch."
+    ],
+    "mistakes": [
+      "Leaning away from the machine to swing the weight.",
+      "Shrugging the shoulder up.",
+      "Bending the elbow more as you lift."
+    ],
+    "easier": "db.Side_Lateral_Raise",
+    "harder": null,
+    "aliases": [
+      "cable lateral",
+      "side raise cable",
+      "single arm lateral raise"
+    ],
+    "images": [
+      "g-Cable_Seated_Lateral_Raise-0",
+      "g-Cable_Seated_Lateral_Raise-1"
+    ]
+  },
+  {
+    "id": "db.Reverse_Machine_Flyes",
+    "source": "Reverse_Machine_Flyes",
+    "name": "Reverse Pec Deck (Rear Delt Fly)",
+    "category": "shoulders",
+    "equipment": "Pec deck machine (reverse)",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Rear shoulders"
+    ],
+    "secondaryMuscles": [
+      "Upper back"
+    ],
+    "setup": [
+      "Sit facing the pad with your chest against it.",
+      "Set the handles to the rear position and grab them at shoulder height, arms straight in front."
+    ],
+    "cues": [
+      "Open your arms out and back in a wide arc until they're in line with your body.",
+      "Squeeze between your shoulder blades for a moment.",
+      "Return slowly to the front."
+    ],
+    "mistakes": [
+      "Bending the elbows and rowing the handles back.",
+      "Leaning off the pad.",
+      "Too heavy, so the shoulders shrug up."
+    ],
+    "easier": "db.Face_Pull",
+    "harder": null,
+    "aliases": [
+      "rear delt machine",
+      "reverse fly machine",
+      "rear delt fly",
+      "reverse pec deck"
+    ],
+    "images": [
+      "g-Reverse_Machine_Flyes-0",
+      "g-Reverse_Machine_Flyes-1"
+    ]
+  },
+  {
+    "id": "db.Hammer_Curls",
+    "source": "Hammer_Curls",
+    "name": "Hammer Curl",
+    "category": "arms",
+    "equipment": "Pair of dumbbells",
+    "measure": "weightReps",
+    "increment": 1,
+    "primaryMuscles": [
+      "Biceps",
+      "Forearms"
+    ],
+    "setup": [
+      "Stand tall with a dumbbell in each hand, palms facing your thighs."
+    ],
+    "cues": [
+      "Curl the dumbbells up keeping your palms facing each other.",
+      "Elbows stay pinned at your sides.",
+      "Lower all the way to straight arms."
+    ],
+    "mistakes": [
+      "Swinging the body to start the rep.",
+      "Elbows drifting forward.",
+      "Half reps at the bottom."
+    ],
+    "easier": "db-curl",
+    "harder": null,
+    "aliases": [
+      "hammer curls",
+      "neutral grip curl"
+    ],
+    "images": [
+      "g-Hammer_Curls-0",
+      "g-Hammer_Curls-1"
+    ]
+  },
+  {
+    "id": "db.Preacher_Curl",
+    "source": "Preacher_Curl",
+    "name": "Preacher Curl",
+    "category": "arms",
+    "equipment": "Preacher bench, EZ or straight bar",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Biceps"
+    ],
+    "secondaryMuscles": [
+      "Forearms"
+    ],
+    "setup": [
+      "Sit at the preacher bench with the top of the pad under your armpits.",
+      "Back of your upper arms flat on the pad, bar held with an underhand grip."
+    ],
+    "cues": [
+      "Curl the bar up until your forearms are nearly vertical.",
+      "Lower slowly until your arms are almost straight.",
+      "Upper arms never leave the pad."
+    ],
+    "mistakes": [
+      "Dropping fast into the bottom; that's where elbows get strained.",
+      "Lifting your elbows off the pad.",
+      "Leaning back to finish the rep."
+    ],
+    "safety": "Stop just short of locking out at the bottom, and lower slowly, to protect the elbows.",
+    "easier": "db-curl",
+    "harder": null,
+    "aliases": [
+      "preacher curls",
+      "scott curl"
+    ],
+    "images": [
+      "g-Preacher_Curl-0",
+      "g-Preacher_Curl-1"
+    ]
+  },
+  {
+    "id": "db.Standing_Biceps_Cable_Curl",
+    "source": "Standing_Biceps_Cable_Curl",
+    "name": "Cable Biceps Curl",
+    "category": "arms",
+    "equipment": "Cable machine, straight bar",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Biceps"
+    ],
+    "secondaryMuscles": [
+      "Forearms"
+    ],
+    "setup": [
+      "Set the pulley at its lowest point with a straight or EZ bar.",
+      "Stand close, grip underhand at shoulder width, arms straight."
+    ],
+    "cues": [
+      "Curl the bar up to your upper chest.",
+      "Keep your elbows by your sides.",
+      "Lower slowly; the cable keeps tension the whole way."
+    ],
+    "mistakes": [
+      "Leaning back to pull the weight up.",
+      "Elbows moving forward as you curl.",
+      "Letting the stack drop between reps."
+    ],
+    "easier": "db-curl",
+    "harder": null,
+    "aliases": [
+      "cable curl",
+      "bicep cable curl"
+    ],
+    "images": [
+      "g-Standing_Biceps_Cable_Curl-0",
+      "g-Standing_Biceps_Cable_Curl-1"
+    ]
+  },
+  {
+    "id": "db.Machine_Bicep_Curl",
+    "source": "Machine_Bicep_Curl",
+    "name": "Biceps Curl Machine",
+    "category": "arms",
+    "equipment": "Arm curl machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Biceps"
+    ],
+    "setup": [
+      "Set the seat so your elbows line up with the machine's pivot.",
+      "Upper arms flat on the pad, grab the handles."
+    ],
+    "cues": [
+      "Curl the handles up as far as the machine allows.",
+      "Squeeze, then lower all the way down slowly.",
+      "Keep your upper arms on the pad."
+    ],
+    "mistakes": [
+      "Seat at the wrong height, so the elbows aren't at the pivot.",
+      "Lifting your hips or shoulders to finish the rep."
+    ],
+    "easier": null,
+    "harder": "db-curl",
+    "aliases": [
+      "arm curl machine",
+      "bicep machine"
+    ],
+    "images": [
+      "g-Machine_Bicep_Curl-0",
+      "g-Machine_Bicep_Curl-1"
+    ]
+  },
+  {
+    "id": "db.Cable_Rope_Overhead_Triceps_Extension",
+    "source": "Cable_Rope_Overhead_Triceps_Extension",
+    "name": "Overhead Cable Triceps Extension",
+    "category": "arms",
+    "equipment": "Cable machine, rope",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Triceps"
+    ],
+    "setup": [
+      "Attach a rope to a pulley at about head height.",
+      "Face away from the machine, holding the rope behind your head, and take a split stance.",
+      "Lean forward slightly with your elbows pointing forward."
+    ],
+    "cues": [
+      "Straighten your arms forward and up until they're in line with your body.",
+      "Spread the rope ends a little at the end.",
+      "Bend back slowly until you feel a stretch in the back of the arms."
+    ],
+    "mistakes": [
+      "Elbows flaring wide.",
+      "Moving the upper arms instead of just the forearms.",
+      "Arching the lower back."
+    ],
+    "easier": "triceps-pushdown",
+    "harder": "db.EZ-Bar_Skullcrusher",
+    "aliases": [
+      "overhead extension",
+      "rope overhead",
+      "french press cable"
+    ],
+    "images": [
+      "g-Cable_Rope_Overhead_Triceps_Extension-0",
+      "g-Cable_Rope_Overhead_Triceps_Extension-1"
+    ]
+  },
+  {
+    "id": "db.EZ-Bar_Skullcrusher",
+    "source": "EZ-Bar_Skullcrusher",
+    "name": "EZ-Bar Skull Crusher",
+    "category": "arms",
+    "equipment": "Flat bench, EZ bar",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Triceps"
+    ],
+    "setup": [
+      "Lie on a flat bench holding an EZ bar over your chest with straight arms, narrow grip.",
+      "Tilt your arms back slightly so the bar is over your forehead or just behind."
+    ],
+    "cues": [
+      "Bend only at the elbows to lower the bar toward your forehead or just behind your head.",
+      "Straighten your arms back to the start.",
+      "Keep your elbows pointing up, not out."
+    ],
+    "mistakes": [
+      "Elbows flaring out to the sides.",
+      "Moving the upper arms so it becomes a press.",
+      "Going heavy and fast near your face."
+    ],
+    "safety": "Lower slowly and stop the bar a few centimetres from your head; use a spotter for heavier sets.",
+    "easier": "triceps-pushdown",
+    "harder": "db.Close-Grip_Barbell_Bench_Press",
+    "aliases": [
+      "skullcrusher",
+      "lying triceps extension",
+      "skull crushers"
+    ],
+    "images": [
+      "g-EZ-Bar_Skullcrusher-0",
+      "g-EZ-Bar_Skullcrusher-1"
+    ]
+  },
+  {
+    "id": "db.Close-Grip_Barbell_Bench_Press",
+    "source": "Close-Grip_Barbell_Bench_Press",
+    "name": "Close-Grip Bench Press",
+    "category": "arms",
+    "equipment": "Barbell, flat bench, rack",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Triceps"
+    ],
+    "secondaryMuscles": [
+      "Chest",
+      "Front shoulders"
+    ],
+    "setup": [
+      "Lie on the bench with your eyes under the bar.",
+      "Grip the bar about shoulder-width, feet flat, shoulder blades pulled back."
+    ],
+    "cues": [
+      "Lower the bar to your lower chest with elbows close to your sides.",
+      "Press back up to straight arms.",
+      "Wrists straight, stacked over the elbows."
+    ],
+    "mistakes": [
+      "Grip so narrow the wrists bend.",
+      "Elbows flaring out like a normal bench press.",
+      "Bouncing the bar off the chest."
+    ],
+    "safety": "Use the rack's safety arms or a spotter.",
+    "easier": "triceps-pushdown",
+    "harder": null,
+    "aliases": [
+      "close grip bench",
+      "cgbp"
+    ],
+    "images": [
+      "g-Close-Grip_Barbell_Bench_Press-0",
+      "g-Close-Grip_Barbell_Bench_Press-1"
+    ]
+  },
+  {
+    "id": "db.Hack_Squat",
+    "source": "Hack_Squat",
+    "name": "Hack Squat Machine",
+    "category": "legs",
+    "equipment": "Hack squat machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Quads"
+    ],
+    "secondaryMuscles": [
+      "Glutes"
+    ],
+    "setup": [
+      "Stand on the platform with your back flat on the pad and shoulders under the pads.",
+      "Feet shoulder-width, in the middle of the platform.",
+      "Release the safety handles."
+    ],
+    "cues": [
+      "Bend your knees and lower until your thighs are at least parallel to the platform.",
+      "Push through your whole foot to stand back up.",
+      "Knees track over your toes; back stays on the pad."
+    ],
+    "mistakes": [
+      "Heels lifting at the bottom (move your feet up the platform).",
+      "Knees caving inward.",
+      "Locking the knees hard at the top."
+    ],
+    "safety": "Re-engage the safety handles before you step out.",
+    "easier": "leg-press",
+    "harder": "barbell-back-squat",
+    "aliases": [
+      "hack squat",
+      "hack machine"
+    ],
+    "images": [
+      "g-Hack_Squat-0",
+      "g-Hack_Squat-1"
+    ]
+  },
+  {
+    "id": "db.Smith_Machine_Squat",
+    "source": "Smith_Machine_Squat",
+    "name": "Smith Machine Squat",
+    "category": "legs",
+    "equipment": "Smith machine",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Core"
+    ],
+    "setup": [
+      "Set the bar at upper-chest height and step under it so it rests on your upper back.",
+      "Feet shoulder-width and slightly in front of the bar.",
+      "Twist the bar to unhook it."
+    ],
+    "cues": [
+      "Sit down and back until your thighs are about parallel to the floor.",
+      "Drive up through your whole foot.",
+      "Chest up, knees following your toes."
+    ],
+    "mistakes": [
+      "Feet directly under the bar, which pushes the knees far forward.",
+      "Rounding the lower back at the bottom.",
+      "Forgetting the safety stops."
+    ],
+    "safety": "Set the safety stops just below your lowest squat position.",
+    "easier": "goblet-squat",
+    "harder": "barbell-back-squat",
+    "aliases": [
+      "smith squat"
+    ],
+    "images": [
+      "g-Smith_Machine_Squat-1",
+      "g-Smith_Machine_Squat-0"
+    ]
+  },
+  {
+    "id": "db.Split_Squat_with_Dumbbells",
+    "source": "Split_Squat_with_Dumbbells",
+    "name": "Dumbbell Split Squat",
+    "category": "legs",
+    "equipment": "Pair of dumbbells (bench optional)",
+    "measure": "weightReps",
+    "increment": 2,
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Adductors"
+    ],
+    "setup": [
+      "Hold a dumbbell in each hand and take a long step forward into a split stance.",
+      "Back heel up; for a Bulgarian split squat, rest the back foot on a bench."
+    ],
+    "cues": [
+      "Lower straight down until the back knee is just above the floor.",
+      "Push through the front foot to rise.",
+      "Do all reps on one leg, then switch."
+    ],
+    "mistakes": [
+      "Stance too short, so the front heel lifts.",
+      "Front knee caving inward.",
+      "Pushing mostly off the back leg."
+    ],
+    "easier": "walking-lunge",
+    "harder": null,
+    "aliases": [
+      "split squat",
+      "bulgarian split squat",
+      "rear foot elevated"
+    ],
+    "images": [
+      "g-Split_Squat_with_Dumbbells-0",
+      "g-Split_Squat_with_Dumbbells-1"
+    ]
+  },
+  {
+    "id": "db.Barbell_Hip_Thrust",
+    "source": "Barbell_Hip_Thrust",
+    "name": "Barbell Hip Thrust",
+    "category": "legs",
+    "equipment": "Barbell, bench, bar pad",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Quads"
+    ],
+    "setup": [
+      "Sit on the floor with your upper back against a bench.",
+      "Roll a padded barbell over your hips.",
+      "Feet flat, hip-width, close enough that your shins are vertical at the top."
+    ],
+    "cues": [
+      "Drive through your heels to lift your hips until your body is straight from shoulders to knees.",
+      "Squeeze your glutes hard at the top, chin tucked.",
+      "Lower until your hips are just above the floor."
+    ],
+    "mistakes": [
+      "Arching the lower back at the top instead of squeezing the glutes.",
+      "Feet too far forward (hamstrings take over) or too close (quads take over).",
+      "Head tipping back."
+    ],
+    "safety": "Use a bar pad or folded mat; the bar sits right on the hip bones.",
+    "easier": "glute-bridge",
+    "harder": null,
+    "aliases": [
+      "hip thrust",
+      "glute thrust"
+    ],
+    "images": [
+      "g-Barbell_Hip_Thrust-0",
+      "g-Barbell_Hip_Thrust-1"
+    ]
+  },
+  {
+    "id": "db.Thigh_Abductor",
+    "source": "Thigh_Abductor",
+    "name": "Hip Abduction Machine",
+    "category": "legs",
+    "equipment": "Hip abduction machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Glutes"
+    ],
+    "setup": [
+      "Sit in the machine with the pads on the outside of your knees.",
+      "Back against the pad, hold the handles."
+    ],
+    "cues": [
+      "Push your knees out as wide as the machine allows.",
+      "Pause for a moment, then bring them back slowly.",
+      "Don't let the plates touch between reps."
+    ],
+    "mistakes": [
+      "Rocking the body forward and back to move the weight.",
+      "Letting the pads snap back together."
+    ],
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "abductor",
+      "outer thigh",
+      "hip abduction"
+    ],
+    "images": [
+      "g-Thigh_Abductor-0",
+      "g-Thigh_Abductor-1"
+    ]
+  },
+  {
+    "id": "db.Thigh_Adductor",
+    "source": "Thigh_Adductor",
+    "name": "Hip Adduction Machine",
+    "category": "legs",
+    "equipment": "Hip adduction machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Adductors"
+    ],
+    "setup": [
+      "Sit in the machine with the pads on the inside of your knees.",
+      "Set the start width to a comfortable stretch, not your maximum."
+    ],
+    "cues": [
+      "Squeeze your knees together until the pads meet.",
+      "Return slowly to the start width.",
+      "Keep your back against the pad."
+    ],
+    "mistakes": [
+      "Starting too wide, which strains the groin.",
+      "Bouncing out of the stretched position."
+    ],
+    "safety": "Start with a narrow range and light weight; groin strains come from too much stretch too soon.",
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "adductor",
+      "inner thigh",
+      "hip adduction"
+    ],
+    "images": [
+      "g-Thigh_Adductor-0",
+      "g-Thigh_Adductor-1"
+    ]
+  },
+  {
+    "id": "db.Seated_Calf_Raise",
+    "source": "Seated_Calf_Raise",
+    "name": "Seated Calf Raise Machine",
+    "category": "legs",
+    "equipment": "Seated calf raise machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Calves"
+    ],
+    "setup": [
+      "Sit with the balls of your feet on the platform edge and the pad snug on your lower thighs.",
+      "Release the safety lever."
+    ],
+    "cues": [
+      "Lower your heels as far as they'll go for a full stretch.",
+      "Push up onto your toes as high as you can.",
+      "Pause at the top and the bottom of every rep."
+    ],
+    "mistakes": [
+      "Bouncing quick half reps.",
+      "Rolling onto the outside of the feet."
+    ],
+    "easier": "standing-calf-raise",
+    "harder": null,
+    "aliases": [
+      "seated calf",
+      "calf machine"
+    ],
+    "images": [
+      "g-Seated_Calf_Raise-0",
+      "g-Seated_Calf_Raise-1"
+    ]
+  },
+  {
+    "id": "db.Dumbbell_Step_Ups",
+    "source": "Dumbbell_Step_Ups",
+    "name": "Dumbbell Step-up",
+    "category": "legs",
+    "equipment": "Box or bench, pair of dumbbells",
+    "measure": "weightReps",
+    "increment": 2,
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings"
+    ],
+    "setup": [
+      "Stand facing a box or bench about knee height, a dumbbell in each hand."
+    ],
+    "cues": [
+      "Place one whole foot on the box and drive up through it to stand on top.",
+      "Step down with the other foot under control.",
+      "Do all reps on one leg, then switch."
+    ],
+    "mistakes": [
+      "Pushing off the bottom foot instead of the top one.",
+      "Box so high your knee goes far above your hip.",
+      "Front knee caving inward."
+    ],
+    "easier": "walking-lunge",
+    "harder": "db.Split_Squat_with_Dumbbells",
+    "aliases": [
+      "step up",
+      "box step up"
+    ],
+    "images": [
+      "g-Dumbbell_Step_Ups-0",
+      "g-Dumbbell_Step_Ups-1"
+    ]
+  },
+  {
+    "id": "db.Romanian_Deadlift",
+    "source": "Romanian_Deadlift",
+    "name": "Barbell Romanian Deadlift",
+    "category": "legs",
+    "equipment": "Barbell",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Hamstrings",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Lower back",
+      "Grip"
+    ],
+    "setup": [
+      "Stand tall holding the bar at your thighs, hands just outside your legs.",
+      "Feet hip-width, knees slightly bent."
+    ],
+    "cues": [
+      "Push your hips back and let the bar slide down your thighs.",
+      "Stop when you feel a strong hamstring stretch, usually around mid-shin.",
+      "Drive your hips forward to stand back up."
+    ],
+    "mistakes": [
+      "Rounding the back to reach lower.",
+      "Bending the knees more as you go down; it becomes a squat.",
+      "Bar drifting away from the legs."
+    ],
+    "safety": "Your flexibility sets the depth, not the floor.",
+    "easier": "db-romanian-deadlift",
+    "harder": "barbell-deadlift",
+    "aliases": [
+      "rdl",
+      "romanian deadlift",
+      "stiff leg deadlift"
+    ],
+    "images": [
+      "g-Romanian_Deadlift-1",
+      "g-Romanian_Deadlift-0"
+    ]
+  },
+  {
+    "id": "db.Cable_Crunch",
+    "source": "Cable_Crunch",
+    "name": "Cable Crunch",
+    "category": "core",
+    "equipment": "Cable machine, rope",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Abs"
+    ],
+    "setup": [
+      "Attach a rope to a high pulley and kneel facing the machine.",
+      "Hold the rope ends beside your head."
+    ],
+    "cues": [
+      "Curl your ribs down toward your hips, rounding your back.",
+      "Squeeze your abs at the bottom, then return slowly.",
+      "Hips stay still; the movement comes from the spine."
+    ],
+    "mistakes": [
+      "Sitting back on the heels so the hips do the work.",
+      "Pulling with the arms.",
+      "Too heavy to round the back."
+    ],
+    "easier": "dead-bug",
+    "harder": null,
+    "aliases": [
+      "rope crunch",
+      "kneeling cable crunch"
+    ],
+    "images": [
+      "g-Cable_Crunch-0",
+      "g-Cable_Crunch-1"
+    ]
+  },
+  {
+    "id": "db.Hanging_Leg_Raise",
+    "source": "Hanging_Leg_Raise",
+    "name": "Hanging Knee or Leg Raise",
+    "category": "core",
+    "equipment": "Pull-up bar",
+    "measure": "reps",
+    "increment": 0,
+    "primaryMuscles": [
+      "Abs"
+    ],
+    "secondaryMuscles": [
+      "Hip flexors",
+      "Grip"
+    ],
+    "setup": [
+      "Hang from a pull-up bar with straight arms, legs together."
+    ],
+    "cues": [
+      "Bring your knees (easier) or straight legs (harder) up to hip height or higher.",
+      "Tilt your pelvis up at the top so the abs, not just the hips, do the work.",
+      "Lower slowly without swinging."
+    ],
+    "mistakes": [
+      "Swinging to build momentum.",
+      "Dropping the legs fast."
+    ],
+    "easier": "dead-bug",
+    "harder": null,
+    "aliases": [
+      "hanging knee raise",
+      "leg raise",
+      "captain's chair"
+    ],
+    "images": [
+      "g-Hanging_Leg_Raise-0",
+      "g-Hanging_Leg_Raise-1"
+    ]
+  },
+  {
+    "id": "db.Ab_Crunch_Machine",
+    "source": "Ab_Crunch_Machine",
+    "name": "Ab Crunch Machine",
+    "category": "core",
+    "equipment": "Ab crunch machine",
+    "measure": "weightReps",
+    "increment": 5,
+    "primaryMuscles": [
+      "Abs"
+    ],
+    "setup": [
+      "Set the seat so the chest pad or handles sit at chest height.",
+      "Feet under the pads, hold the handles."
+    ],
+    "cues": [
+      "Curl your chest down toward your knees.",
+      "Squeeze your abs at the bottom, then return slowly.",
+      "Don't let the stack touch between reps."
+    ],
+    "mistakes": [
+      "Pulling with the arms.",
+      "Using momentum to rock the weight."
+    ],
+    "easier": "dead-bug",
+    "harder": "db.Cable_Crunch",
+    "aliases": [
+      "crunch machine",
+      "abdominal machine"
+    ],
+    "images": [
+      "g-Ab_Crunch_Machine-0",
+      "g-Ab_Crunch_Machine-1"
+    ]
+  },
+  {
+    "id": "db.Pallof_Press",
+    "source": "Pallof_Press",
+    "name": "Pallof Press",
+    "category": "core",
+    "equipment": "Cable machine or band, single handle",
+    "measure": "weightReps",
+    "increment": 2.5,
+    "primaryMuscles": [
+      "Core"
+    ],
+    "secondaryMuscles": [
+      "Abs"
+    ],
+    "setup": [
+      "Set a handle at chest height and stand side-on to the machine.",
+      "Hold the handle at your chest with both hands, step out until there's tension.",
+      "Feet shoulder-width, knees soft."
+    ],
+    "cues": [
+      "Press the handle straight out in front of your chest.",
+      "Hold for a second without letting the cable rotate you.",
+      "Bring it back to your chest; do both sides."
+    ],
+    "mistakes": [
+      "Twisting toward the machine.",
+      "Standing too close, so there's no tension."
+    ],
+    "easier": "plank",
+    "harder": null,
+    "aliases": [
+      "anti rotation",
+      "pallof"
+    ],
+    "images": [
+      "g-Pallof_Press-0",
+      "g-Pallof_Press-1"
+    ]
+  },
+  {
+    "id": "db.Walking_Treadmill",
+    "source": "Walking_Treadmill",
+    "name": "Treadmill",
+    "category": "cardio",
+    "equipment": "Treadmill",
+    "measure": "minutes",
+    "increment": 0,
+    "primaryMuscles": [
+      "Quads",
+      "Calves"
+    ],
+    "secondaryMuscles": [
+      "Glutes",
+      "Hamstrings"
+    ],
+    "setup": [
+      "Clip the safety key to your clothes.",
+      "Start the belt slowly while standing on the side rails, then step on."
+    ],
+    "cues": [
+      "Walk or run in the middle of the belt with an upright posture.",
+      "For a harder walk, raise the incline before the speed.",
+      "Let your arms swing naturally."
+    ],
+    "mistakes": [
+      "Holding the handrails at an incline, which takes away most of the work.",
+      "Stepping off a moving belt."
+    ],
+    "safety": "Always use the safety key so the belt stops if you slip.",
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "walking",
+      "running",
+      "incline walk"
+    ],
+    "images": [
+      "g-Walking_Treadmill-0",
+      "g-Walking_Treadmill-1"
+    ]
+  },
+  {
+    "id": "db.Bicycling_Stationary",
+    "source": "Bicycling_Stationary",
+    "name": "Exercise Bike",
+    "category": "cardio",
+    "equipment": "Stationary bike",
+    "measure": "minutes",
+    "increment": 0,
+    "primaryMuscles": [
+      "Quads"
+    ],
+    "secondaryMuscles": [
+      "Glutes",
+      "Hamstrings",
+      "Calves"
+    ],
+    "setup": [
+      "Set the seat so your knee is slightly bent at the bottom of the pedal stroke.",
+      "Handlebars at a height where your back is comfortable."
+    ],
+    "cues": [
+      "Pedal smoothly at a steady cadence.",
+      "Raise the resistance rather than spinning very fast.",
+      "Keep your shoulders relaxed."
+    ],
+    "mistakes": [
+      "Seat too low, which strains the knees.",
+      "Rocking the hips side to side (seat too high)."
+    ],
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "bike",
+      "cycling",
+      "spin bike"
+    ],
+    "images": [
+      "g-Bicycling_Stationary-0",
+      "g-Bicycling_Stationary-1"
+    ]
+  },
+  {
+    "id": "db.Rowing_Stationary",
+    "source": "Rowing_Stationary",
+    "name": "Rowing Machine",
+    "category": "cardio",
+    "equipment": "Rowing machine",
+    "measure": "minutes",
+    "increment": 0,
+    "primaryMuscles": [
+      "Upper back",
+      "Quads"
+    ],
+    "secondaryMuscles": [
+      "Lats",
+      "Hamstrings",
+      "Core"
+    ],
+    "setup": [
+      "Strap your feet in so the strap crosses the widest part of the foot.",
+      "Sit tall, hold the handle with straight arms, shins vertical."
+    ],
+    "cues": [
+      "Push with your legs first, then lean back slightly, then pull the handle to your lower ribs.",
+      "Return in reverse: arms, body, then legs.",
+      "Most of the power comes from the legs."
+    ],
+    "mistakes": [
+      "Pulling with the arms before the legs have pushed.",
+      "Rounding the back at the front of the stroke.",
+      "Damper set to maximum; 3–5 suits most people."
+    ],
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "rower",
+      "erg",
+      "rowing"
+    ],
+    "images": [
+      "g-Rowing_Stationary-0",
+      "g-Rowing_Stationary-1"
+    ]
+  },
+  {
+    "id": "db.Elliptical_Trainer",
+    "source": "Elliptical_Trainer",
+    "name": "Elliptical",
+    "category": "cardio",
+    "equipment": "Elliptical trainer",
+    "measure": "minutes",
+    "increment": 0,
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Hamstrings",
+      "Calves"
+    ],
+    "setup": [
+      "Step on and hold the moving handles.",
+      "Stand tall, feet flat on the pedals."
+    ],
+    "cues": [
+      "Move in a smooth, steady rhythm, pushing and pulling the handles.",
+      "Raise the resistance to make it harder rather than going faster."
+    ],
+    "mistakes": [
+      "Leaning heavily on the handles.",
+      "Heels lifting off the pedals."
+    ],
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "cross trainer",
+      "elliptical"
+    ],
+    "images": [
+      "g-Elliptical_Trainer-0",
+      "g-Elliptical_Trainer-1"
+    ]
+  },
+  {
+    "id": "db.Stairmaster",
+    "source": "Stairmaster",
+    "name": "Stair Climber",
+    "category": "cardio",
+    "equipment": "Stair climber",
+    "measure": "minutes",
+    "increment": 0,
+    "primaryMuscles": [
+      "Quads",
+      "Glutes"
+    ],
+    "secondaryMuscles": [
+      "Calves",
+      "Hamstrings"
+    ],
+    "setup": [
+      "Hold the rails lightly and step on once the stairs are moving slowly."
+    ],
+    "cues": [
+      "Place your whole foot on each step and push through it.",
+      "Stand tall; use the rails only for balance.",
+      "Start with a slow speed and build up."
+    ],
+    "mistakes": [
+      "Leaning on the rails to take weight off the legs.",
+      "Stepping on the toes only."
+    ],
+    "easier": "db.Walking_Treadmill",
+    "harder": null,
+    "aliases": [
+      "stairmaster",
+      "stepmill",
+      "stairs"
+    ],
+    "images": [
+      "g-Stairmaster-0",
+      "g-Stairmaster-1"
+    ]
+  },
+  {
+    "id": "db.Farmers_Walk",
+    "source": "Farmers_Walk",
+    "name": "Farmer's Walk",
+    "category": "other",
+    "equipment": "Pair of heavy dumbbells or handles",
+    "measure": "seconds",
+    "increment": 0,
+    "primaryMuscles": [
+      "Grip",
+      "Upper back"
+    ],
+    "secondaryMuscles": [
+      "Core",
+      "Forearms"
+    ],
+    "setup": [
+      "Stand between two heavy dumbbells.",
+      "Squat down with a flat back and grip them, then stand up tall."
+    ],
+    "cues": [
+      "Walk with short, quick steps, shoulders down and back.",
+      "Keep your body upright; don't lean to either side.",
+      "Set the weights down the same way you picked them up."
+    ],
+    "mistakes": [
+      "Rounding the back to pick the weights up.",
+      "Shrugging the shoulders up toward the ears."
+    ],
+    "safety": "Pick up and put down with a flat back, like a deadlift.",
+    "easier": null,
+    "harder": null,
+    "aliases": [
+      "farmers carry",
+      "loaded carry"
+    ],
+    "images": [
+      "g-Farmers_Walk-0",
+      "g-Farmers_Walk-1"
+    ]
   }
 ]

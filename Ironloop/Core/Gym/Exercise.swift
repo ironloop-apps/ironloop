@@ -103,9 +103,12 @@ struct Exercise: Codable, Identifiable, Hashable {
     /// Other names to find it by ("pec deck" for the Butterfly machine).
     var aliases: [String] = []
 
+    /// Guided means it has a full form guide; guided exercises promoted from the database keep
+    /// their "db." id so plans and history that already used them carry over.
     var source: Source {
-        if id.hasPrefix(ExerciseLibrary.databasePrefix) { return .database }
         if id.hasPrefix(ExerciseLibrary.customPrefix) { return .custom }
+        if !cues.isEmpty { return .guided }
+        if id.hasPrefix(ExerciseLibrary.databasePrefix) { return .database }
         return .guided
     }
 
@@ -163,7 +166,7 @@ enum ExerciseLibrary {
     static let databasePrefix = "db."
     static let customPrefix = "custom."
 
-    /// The 24 exercises with full form guides and bundled photos.
+    /// The exercises with full form guides and bundled photos.
     static let guided: [Exercise] = loadGuided()
     /// The open exercise database (public domain), minus the ones already guided.
     static let database: [Exercise] = loadDatabase().list

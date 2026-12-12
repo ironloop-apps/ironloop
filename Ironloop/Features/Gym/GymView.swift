@@ -6,9 +6,20 @@ struct GymView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
-    @State private var active: WorkoutSession?
-    /// Set while logging a workout done earlier: when it was and how long it took.
-    @State private var past: WorkoutView.PastLog?
+    /// The workout on screen, with its past date when logging an earlier one. Kept in one
+    /// value so the cover never opens with the session but without its mode.
+    @State private var open: OpenWorkout?
+
+    private struct OpenWorkout: Identifiable {
+        let session: WorkoutSession
+        var past: WorkoutView.PastLog?
+        var id: UUID { session.id }
+    }
+
+    private var active: WorkoutSession? {
+        get { open?.session }
+        nonmutating set { open = newValue.map { OpenWorkout(session: $0) } }
+    }
     @State private var loggingPast = false
     @State private var pendingPast: (WorkoutSession, WorkoutView.PastLog)?
     /// The plan day you picked for today; nil follows the rotation.
@@ -61,17 +72,16 @@ struct GymView: View {
         .navigationTitle("Gym")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
-        .fullScreenCover(item: $active, onDismiss: { past = nil; chosenDayID = nil }) { session in
-            WorkoutView(session: session, history: history, past: past)
+        .fullScreenCover(item: $open, onDismiss: { chosenDayID = nil }) { item in
+            WorkoutView(session: item.session, history: history, past: item.past)
         }
         .sheet(isPresented: $loggingPast, onDismiss: {
             // Open the set list once the sheet is gone; two covers can't animate at once.
             guard let (session, log) = pendingPast else { return }
             pendingPast = nil
-            past = log
-            active = session
+            open = OpenWorkout(session: session, past: log)
         }) {
-            LogPastWorkoutSheet(plan: plan, suggested: suggestedDay) { day, date, duration in
+            LogPastWorkoutSheet(plan: plan, suggested: nextDay) { day, date, duration in
                 pendingPast = (start(day), WorkoutView.PastLog(start: date, duration: duration))
                 loggingPast = false
             }

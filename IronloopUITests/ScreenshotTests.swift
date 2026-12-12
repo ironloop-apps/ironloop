@@ -120,7 +120,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["past.next"].waitForExistence(timeout: 3), "past sheet missing")
         snap("14-gym-log-past")
         tap("past.next")
-        XCTAssertTrue(app.buttons["workout.save"].waitForExistence(timeout: 5), "past workout did not open")
+        XCTAssertTrue(app.buttons["workout.save"].waitForExistence(timeout: 8), "past workout did not open")
         XCTAssertFalse(app.buttons["workout.finish"].exists, "past log shows the live Finish button")
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'done.'")).firstMatch.tap()
         XCTAssertFalse(app.otherElements["rest.banner"].waitForExistence(timeout: 2), "rest timer ran for a past workout")

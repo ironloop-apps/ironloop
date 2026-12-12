@@ -222,6 +222,17 @@ final class ScreenshotTests: XCTestCase {
         if bill.waitForExistence(timeout: 3) {
             bill.tap()
             snap("42-due-new-bill")
+            // Bills can repeat every few months, yearly or not at all, not just monthly.
+            let repeats = app.descendants(matching: .any).matching(identifier: "due.repeat").firstMatch
+            if repeats.waitForExistence(timeout: 3) {
+                repeats.tap()
+                snap("43-due-repeat-menu")
+                let every2 = app.buttons["Every 2 months"]
+                if every2.waitForExistence(timeout: 3) {
+                    every2.tap()
+                    snap("44-due-bill-every-2-months")
+                }
+            }
         }
     }
 

@@ -133,17 +133,9 @@ struct DuesView: View {
         }
     }
 
-    /// Nothing left to do: a one-off renewal that's paid, or a warranty that ended over a month ago.
+    /// Nothing left to do: a one-off bill or renewal that's paid, or a warranty that ended over a month ago.
     static func isFinished(_ item: DueItem, _ status: DueStatus, now: Date = .now) -> Bool {
-        isFinished(kind: item.kind, repeats: item.repeatRule, date: item.date, status: status, now: now)
-    }
-
-    static func isFinished(kind: DueKind, repeats: Repeat, date: Date, status: DueStatus, now: Date = .now) -> Bool {
-        switch kind {
-        case .bill: return false
-        case .renewal: return repeats == .none && status == .paid
-        case .warranty: return DueRule.daysUntil(date, from: now) < -30
-        }
+        DueRule.isFinished(kind: item.kind, repeats: item.repeatRule, date: item.date, status: status, now: now)
     }
 
     /// Finished items, folded away at the bottom so the list stays about what's coming.

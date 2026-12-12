@@ -52,11 +52,35 @@ final class DuesTests: XCTestCase {
         let now = Date()
         let c = Calendar.current
         let ago = { (days: Int) in c.date(byAdding: .day, value: -days, to: now)! }
-        XCTAssertTrue(DuesView.isFinished(kind: .renewal, repeats: .none, date: now, status: .paid, now: now))
-        XCTAssertFalse(DuesView.isFinished(kind: .renewal, repeats: .none, date: now, status: .dueSoon(days: 3), now: now))
-        XCTAssertFalse(DuesView.isFinished(kind: .renewal, repeats: .yearly, date: now, status: .paid, now: now))
-        XCTAssertFalse(DuesView.isFinished(kind: .warranty, repeats: .none, date: ago(10), status: .expired, now: now), "just ended: still shown")
-        XCTAssertTrue(DuesView.isFinished(kind: .warranty, repeats: .none, date: ago(45), status: .expired, now: now))
-        XCTAssertFalse(DuesView.isFinished(kind: .bill, repeats: .monthly, date: now, status: .paid, now: now))
+        XCTAssertTrue(DueRule.isFinished(kind: .renewal, repeats: .none, date: now, status: .paid, now: now))
+        XCTAssertFalse(DueRule.isFinished(kind: .renewal, repeats: .none, date: now, status: .dueSoon(days: 3), now: now))
+        XCTAssertFalse(DueRule.isFinished(kind: .renewal, repeats: .yearly, date: now, status: .paid, now: now))
+        XCTAssertFalse(DueRule.isFinished(kind: .warranty, repeats: .none, date: ago(10), status: .expired, now: now), "just ended: still shown")
+        XCTAssertTrue(DueRule.isFinished(kind: .warranty, repeats: .none, date: ago(45), status: .expired, now: now))
+        XCTAssertFalse(DueRule.isFinished(kind: .bill, repeats: .monthly, date: now, status: .paid, now: now))
+        XCTAssertTrue(DueRule.isFinished(kind: .bill, repeats: .none, date: now, status: .paid, now: now), "one-off bill, paid")
+        XCTAssertFalse(DueRule.isFinished(kind: .bill, repeats: .quarterly, date: now, status: .paid, now: now))
+    }
+
+    func testBillEveryTwoMonths() {
+        let r = DueRule(kind: .bill, dueDay: 1, date: d(2026, 1, 10), repeatRule: .bimonthly)
+        XCTAssertEqual(r.currentDue(now: d(2026, 1, 5), paidFor: nil, calendar: cal), d(2026, 1, 10))
+        XCTAssertEqual(r.currentDue(now: d(2026, 4, 1), paidFor: nil, calendar: cal), d(2026, 3, 10), "unpaid March bill stays overdue")
+        XCTAssertEqual(r.currentDue(now: d(2026, 4, 1), paidFor: d(2026, 3, 10), calendar: cal), d(2026, 5, 10))
+    }
+
+    func testYearlyAndOneOffBills() {
+        let yearly = DueRule(kind: .bill, dueDay: 1, date: d(2025, 8, 20), repeatRule: .yearly)
+        XCTAssertEqual(yearly.currentDue(now: d(2026, 9, 1), paidFor: d(2026, 8, 20), calendar: cal), d(2027, 8, 20))
+        let once = DueRule(kind: .bill, dueDay: 1, date: d(2026, 5, 2), repeatRule: .none)
+        XCTAssertEqual(once.currentDue(now: d(2026, 6, 1), paidFor: d(2026, 5, 2), calendar: cal), d(2026, 5, 2))
+        XCTAssertEqual(DueStatus.of(kind: .bill, due: d(2026, 5, 2), paidFor: d(2026, 5, 2), now: d(2026, 6, 1), calendar: cal), .paid)
+    }
+
+    func testRepeatTitles() {
+        XCTAssertEqual(Repeat.bimonthly.title, "Every 2 months")
+        XCTAssertEqual(Repeat.bimonthly.months, 2)
+        XCTAssertEqual(Repeat.none.title, "Doesn't repeat")
+        XCTAssertEqual(Repeat.quarterly.title, "Quarterly")
     }
 }

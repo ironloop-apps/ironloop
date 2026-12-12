@@ -35,14 +35,23 @@ struct DueEditView: View {
                 Section {
                     switch kind {
                     case .bill:
-                        Picker("Due on", selection: $dueDay) {
-                            ForEach(1...31, id: \.self) { Text(Self.ordinal($0)).tag($0) }
+                        Picker("Repeats", selection: billRepeat) {
+                            ForEach(Repeat.allCases) { Text($0.title).tag($0) }
+                        }
+                        .accessibilityIdentifier("due.repeat")
+                        if repeatRule == .monthly {
+                            Picker("Due on", selection: $dueDay) {
+                                ForEach(1...31, id: \.self) { Text(Self.ordinal($0)).tag($0) }
+                            }
+                        } else {
+                            DatePicker(repeatRule == .none ? "Due" : "Next due", selection: $date, displayedComponents: .date)
                         }
                     case .renewal:
                         DatePicker("Next renewal", selection: $date, displayedComponents: .date)
                         Picker("Repeats", selection: $repeatRule) {
                             ForEach(Repeat.allCases) { Text($0.title).tag($0) }
                         }
+                        .accessibilityIdentifier("due.repeat")
                     case .warranty:
                         DatePicker("Warranty ends", selection: $date, displayedComponents: .date)
                     }
@@ -142,14 +151,34 @@ struct DueEditView: View {
 
     private var footer: String {
         switch kind {
-        case .bill: "Added to your calendar with reminders 5 days before, 2 days before and on the day. Marking it paid removes this month's reminder."
+        case .bill: "Added to your calendar with reminders 5 days before, 2 days before and on the day. Marking it paid clears the reminder until the next one."
         case .renewal: "Added to your calendar with reminders 5 days before, 2 days before and on the day."
         case .warranty: "Reminder a month before it ends and on the day."
         }
     }
 
+    /// The bill's repeat picker: switching between "monthly on a day" and a date keeps the same next due date.
+    private var billRepeat: Binding<Repeat> {
+        Binding(get: { repeatRule }, set: { new in
+            carryDate(from: repeatRule, to: new)
+            repeatRule = new
+        })
+    }
+
+    private func carryDate(from old: Repeat, to new: Repeat) {
+        guard (old == .monthly) != (new == .monthly) else { return }
+        if old == .monthly {
+            date = DueRule(kind: .bill, dueDay: dueDay, date: date, repeatRule: .monthly).currentDue(now: .now, paidFor: nil)
+        } else {
+            dueDay = Calendar.current.component(.day, from: date)
+        }
+    }
+
     private func load() {
-        guard let item else { return }
+        guard let item else {
+            if kind == .bill { repeatRule = .monthly }
+            return
+        }
         name = item.name
         dueDay = item.dueDay
         date = item.date
@@ -167,7 +196,7 @@ struct DueEditView: View {
         target.name = name.trimmingCharacters(in: .whitespaces)
         target.dueDay = dueDay
         target.date = date
-        target.repeatRule = kind == .renewal ? repeatRule : .none
+        target.repeatRule = kind == .warranty ? .none : repeatRule
         target.amount = Double(amountText.replacingOccurrences(of: ",", with: ""))
         target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         try? context.save()

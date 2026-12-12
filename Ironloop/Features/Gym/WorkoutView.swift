@@ -14,6 +14,8 @@ struct WorkoutView: View {
     @State private var restEnds: Date?
     @State private var guide: Exercise?
     @State private var confirmFinish = false
+    @State private var confirmReset = false
+    @State private var confirmDiscard = false
     @State private var adding = false
     @State private var swapping: String?
 
@@ -100,6 +102,22 @@ struct WorkoutView: View {
                     Button("Close") { dismiss() }
                         .accessibilityIdentifier("workout.close")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { confirmReset = true } label: {
+                            Label("Start over", systemImage: "arrow.counterclockwise")
+                        }
+                        .accessibilityIdentifier("workout.reset")
+                        Button(role: .destructive) { confirmDiscard = true } label: {
+                            Label("Discard workout", systemImage: "trash")
+                        }
+                        .accessibilityIdentifier("workout.discard")
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("workout.more")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Finish") { confirmFinish = true }
                         .fontWeight(.semibold)
@@ -150,6 +168,21 @@ struct WorkoutView: View {
                 Button("Keep going", role: .cancel) {}
             } message: {
                 Text(doneCount > 0 ? "\(doneCount) of \(session.sets.count) sets done." : "No sets ticked off yet, so there's nothing to save.")
+            }
+            .confirmationDialog("Start this workout over?", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Start over", role: .destructive) { reset() }
+                    .accessibilityIdentifier("workout.resetConfirm")
+                Button("Keep going", role: .cancel) {}
+            } message: {
+                Text(planDay == nil
+                     ? "Ticked sets are cleared, the exercises stay and the timer restarts."
+                     : "Ticked sets and changes are cleared, the plan's exercises come back and the timer restarts.")
+            }
+            .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard workout", role: .destructive) { discard() }
+                Button("Keep going", role: .cancel) {}
+            } message: {
+                Text("Nothing from it is saved.")
             }
         }
     }
@@ -249,6 +282,28 @@ struct WorkoutView: View {
         try? context.save()
         RestNotifier.cancel()
         dismiss()
+    }
+
+    /// Puts the workout back to how it began: the plan day's exercises with fresh targets
+    /// (or, without a plan day, the same exercises unticked) and the timer from now.
+    private func reset() {
+        let ids = exerciseIDs
+        for set in session.sets { context.delete(set) }
+        session.sets = []
+        session.order = []
+        if let day = planDay {
+            for slot in day.slots {
+                Self.addSets(to: session, exerciseID: slot.exerciseID, prescription: slot.prescription, history: history)
+            }
+        } else {
+            for id in ids {
+                Self.addSets(to: session, exerciseID: id, prescription: slot(for: id).prescription, history: history)
+            }
+        }
+        session.startedAt = .now
+        restEnds = nil
+        RestNotifier.cancel()
+        try? context.save()
     }
 
     private func discard() {

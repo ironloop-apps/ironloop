@@ -81,6 +81,19 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         snap("11-workout-bottom")
 
+        // Start over clears every ticked set and keeps the workout open.
+        tap("workout.more")
+        tap("workout.reset")
+        snap("11b-workout-reset-confirm")
+        let confirm = app.buttons["workout.resetConfirm"].exists ? app.buttons["workout.resetConfirm"] : app.buttons["Start over"].firstMatch
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '0 of '")).firstMatch.waitForExistence(timeout: 3), "workout did not reset")
+        XCTAssertTrue(app.buttons["workout.finish"].exists, "workout closed after reset")
+        snap("11c-workout-reset")
+        app.swipeDown()
+        app.swipeDown()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'done.'")).firstMatch.tap()
+
         // Closing a workout keeps it in progress; the Gym screen lists its exercises.
         tap("workout.close")
         XCTAssertTrue(app.buttons["gym.resume"].waitForExistence(timeout: 5), "resume missing")

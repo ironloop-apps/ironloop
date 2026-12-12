@@ -17,10 +17,17 @@ jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 40
-    env:
-      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+
+      # Build numbers count releases, not CI runs: failed or cancelled runs never use one up.
+      - name: Next build number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LAST=$(gh release list -R "$GITHUB_REPOSITORY" -L 100 --json tagName --jq '[.[].tagName | select(startswith("build-")) | ltrimstr("build-") | tonumber] | max // 0')
+          echo "BUILD_NUMBER=$((LAST + 1))" >> "$GITHUB_ENV"
+          echo "Next build number: $((LAST + 1))"
 
       - name: Select newest Xcode
         run: |

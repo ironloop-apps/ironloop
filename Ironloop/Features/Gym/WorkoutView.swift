@@ -88,6 +88,7 @@ struct WorkoutView: View {
                             exercise: ex,
                             isCurrent: id == currentID,
                             target: history.target(for: slot),
+                            showsTarget: !isAfterTheFact,
                             sets: session.sets(for: id),
                             onGuide: { guide = ex },
                             onToggle: { completed in
@@ -429,6 +430,8 @@ private struct ExerciseCard: View {
     let exercise: Exercise
     let isCurrent: Bool
     let target: Target
+    /// The "next time" hint; hidden when editing or logging a workout after the fact.
+    var showsTarget = true
     let sets: [LoggedSet]
     let onGuide: () -> Void
     let onToggle: (Bool) -> Void
@@ -460,7 +463,9 @@ private struct ExerciseCard: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(exercise.name).font(.title3.bold())
-                    Text(target.note).font(.footnote).foregroundStyle(.secondary)
+                    if showsTarget {
+                        Text(target.note).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
                 Menu {

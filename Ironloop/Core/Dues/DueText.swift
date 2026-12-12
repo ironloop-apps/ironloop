@@ -1,0 +1,30 @@
+import Foundation
+
+/// How far away a due date is, in the unit you'd say out loud: days up to two months,
+/// then months, then years ("in 1096 days" reads as "in 3 years").
+enum DueText {
+    static func span(days d: Int) -> String {
+        let n = abs(d)
+        if n <= 60 { return "\(n) day\(n == 1 ? "" : "s")" }
+        let months = Int((Double(n) / 30.44).rounded())
+        if n < 335 { return "\(months) month\(months == 1 ? "" : "s")" }
+        let years = Double(n) / 365.25
+        let whole = Int(years.rounded())
+        if abs(years - Double(whole)) < 0.15 { return "\(whole) year\(whole == 1 ? "" : "s")" }
+        // 1.5 years and the like: years and months, months rounded.
+        let y = Int(years), m = Int(((years - Double(y)) * 12).rounded())
+        if m == 0 { return "\(y) year\(y == 1 ? "" : "s")" }
+        if m == 12 { return "\(y + 1) years" }
+        return "\(y) year\(y == 1 ? "" : "s") \(m) month\(m == 1 ? "" : "s")"
+    }
+
+    /// "tomorrow", "in 5 days", "in 7 months", "in 3 years".
+    static func ahead(days d: Int) -> String {
+        d == 1 ? "tomorrow" : "in \(span(days: d))"
+    }
+
+    /// "2 days overdue", "3 months overdue".
+    static func overdue(days d: Int) -> String {
+        "\(span(days: d)) overdue"
+    }
+}

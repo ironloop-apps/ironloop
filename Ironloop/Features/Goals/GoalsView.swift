@@ -250,7 +250,7 @@ private struct GoalCard: View {
                     Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
                     if let deadline = goal.deadline, fraction < 1 {
                         let days = CountdownLogic.days(to: deadline)
-                        Text(days >= 0 ? "\(days) days left" : "Past deadline")
+                        Text(days >= 0 ? (days == 0 ? "Due today" : "\(DueText.span(days: days)) left") : "Past deadline")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(days >= 0 ? Color.secondary : Color.red)
                     }

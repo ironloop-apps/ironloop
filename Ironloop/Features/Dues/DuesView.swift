@@ -188,9 +188,9 @@ struct DuesView: View {
     static func relative(_ s: DueStatus) -> String {
         switch s {
         case .paid: "paid"
-        case .overdue(let d): "\(d) day\(d == 1 ? "" : "s") overdue"
+        case .overdue(let d): DueText.overdue(days: d)
         case .dueToday: "due today"
-        case .dueSoon(let d), .later(let d): d == 1 ? "tomorrow" : "in \(d) days"
+        case .dueSoon(let d), .later(let d): DueText.ahead(days: d)
         case .expired: "ended"
         }
     }

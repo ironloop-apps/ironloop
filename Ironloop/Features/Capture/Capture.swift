@@ -279,6 +279,7 @@ struct CaptureView: View {
         let keys = lists.map(\.key)
         let item = CaptureItem(text: text, list: CaptureRules.guessKey(text, available: keys))
         item.remindAt = CaptureRules.remindDate(text)
+        if item.remindAt != nil { item.text = CaptureRules.withoutDate(text) }
         context.insert(item)
         try? context.save()
         draft = ""

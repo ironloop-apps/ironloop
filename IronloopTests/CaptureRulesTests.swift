@@ -43,6 +43,15 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertNil(CaptureRules.remindDate("renew passport on 1 January 2099", now: now))
     }
 
+    func testTimePhraseLeavesTheNote() {
+        XCTAssertEqual(CaptureRules.withoutDate("call the bank about the card fee tomorrow at 11am"), "call the bank about the card fee")
+        XCTAssertEqual(CaptureRules.withoutDate("renew passport on Friday"), "renew passport")
+        XCTAssertEqual(CaptureRules.withoutDate("tomorrow 6pm: gym bag"), "gym bag")
+        XCTAssertEqual(CaptureRules.withoutDate("buy milk"), "buy milk")
+        // Only a time: keep what was typed.
+        XCTAssertEqual(CaptureRules.withoutDate("tomorrow at 9"), "tomorrow at 9")
+    }
+
     func testRemindChoices() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!

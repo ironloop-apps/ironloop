@@ -35,6 +35,29 @@ enum CaptureRules {
         return date
     }
 
+    /// The note without the time phrase the reminder was taken from, so "call the bank
+    /// tomorrow at 11am" reads "call the bank" under a "Tomorrow 11:00 AM" reminder. Small
+    /// joining words left at the cut ("on", "at", "by") go too. Unchanged if nothing is left.
+    static func withoutDate(_ text: String) -> String {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue),
+              let match = detector.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let r = Range(match.range, in: text) else { return text }
+        let joiners: Set<String> = ["on", "at", "by", "for", "this", "next", "before", "around", "@"]
+        func trimmed(_ part: Substring, fromEnd: Bool) -> String {
+            var words = part.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+            while let w = fromEnd ? words.last : words.first,
+                  joiners.contains(w.lowercased().trimmingCharacters(in: .punctuationCharacters)) {
+                if fromEnd { words.removeLast() } else { words.removeFirst() }
+            }
+            return words.joined(separator: " ")
+        }
+        let before = trimmed(text[..<r.lowerBound], fromEnd: true)
+        let after = trimmed(text[r.upperBound...], fromEnd: false)
+        let joined = [before, after].filter { !$0.isEmpty }.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-–—").union(.whitespaces))
+        return joined.isEmpty ? text : joined
+    }
+
     /// The guess as a list key, falling back to Inbox when that list was deleted.
     static func guessKey(_ text: String, available keys: [String]) -> String {
         let g = guess(text).rawValue

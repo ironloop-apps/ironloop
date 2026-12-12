@@ -10,6 +10,7 @@ let logic = [
     "Ironloop/Core/Backup/ServerAPI.swift",
     "Ironloop/Core/Cabinet/CabinetLogic.swift",
     "Ironloop/Core/Countdowns/CountdownLogic.swift",
+    "Ironloop/Core/Dues/DueText.swift",
     "Ironloop/Core/Gym/Exercise.swift",
     "Ironloop/Core/Gym/GymLogic.swift",
     "Ironloop/Core/Gym/Program.swift",
@@ -28,6 +29,7 @@ let logic = [
 let tests = [
     "CabinetTests.swift",
     "CountdownTests.swift",
+    "DueTextTests.swift",
     "HabitTests.swift",
     "HealthRecipeTests.swift",
     "IndianAQITests.swift",

@@ -54,7 +54,9 @@ final class ScreenshotTests: XCTestCase {
             field.typeText("pec deck")
             XCTAssertTrue(app.staticTexts["Pec Deck (Machine Fly)"].waitForExistence(timeout: 3), "pec deck not found")
             snap("05e-library-search")
-            app.buttons["Cancel"].firstMatch.tap()
+            // Newer iOS closes search with an X ("Close") instead of "Cancel".
+            let close = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'} OR identifier IN {'Cancel', 'Close'}")).firstMatch
+            if close.exists { close.tap() } else { field.buttons.firstMatch.tap() }
         }
         tap("library.new")
         _ = app.buttons["custom.save"].waitForExistence(timeout: 3)

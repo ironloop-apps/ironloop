@@ -55,192 +55,211 @@ struct WorkoutView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 16) {
-                    progressHeader
-                    ForEach(exerciseIDs, id: \.self) { id in
-                        if let ex = ExerciseLibrary.exercise(id) {
-                            let slot = slot(for: id)
-                            ExerciseCard(
-                                exercise: ex,
-                                isCurrent: id == currentID,
-                                target: history.target(for: slot),
-                                sets: session.sets(for: id),
-                                onGuide: { guide = ex },
-                                onToggle: { completed in
-                                    try? context.save()
-                                    guard completed, !isAfterTheFact else { return }
-                                    if session.sets.allSatisfy(\.done) {
-                                        // Last set of the workout: no rest needed, offer to finish.
-                                        restEnds = nil
-                                        RestNotifier.cancel()
-                                        confirmFinish = true
-                                    } else {
-                                        startRest(slot.restSeconds)
-                                    }
-                                },
-                                onAddSet: { addSet(id) },
-                                onRemoveSet: { removeLastSet(id) },
-                                onSwap: { swapping = id },
-                                onRemove: { remove(id) }
-                            )
-                            .id(id)
+            withDialogs(withSheets(
+                scrollContent
+                    .moduleBackground()
+                    .navigationTitle(Self.title(of: session, days: days.map(\.program)))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .tint(tint)
+                    .toolbar { toolbarItems }
+                    .safeAreaInset(edge: .bottom) {
+                        if let restEnds {
+                            RestBanner(ends: restEnds, tint: tint) { self.restEnds = nil }
+                                .tint(tint)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
-                    Button { adding = true } label: {
-                        Label("Add exercise", systemImage: "plus")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .animation(.snappy, value: restEnds)
+            ))
+        }
+    }
+
+    // Split out of `body` so the compiler can type-check each part in reasonable time.
+
+    private var scrollContent: some View {
+        ScrollViewReader { proxy in
+        ScrollView {
+            VStack(spacing: 16) {
+                progressHeader
+                ForEach(exerciseIDs, id: \.self) { id in
+                    if let ex = ExerciseLibrary.exercise(id) {
+                        let slot = slot(for: id)
+                        ExerciseCard(
+                            exercise: ex,
+                            isCurrent: id == currentID,
+                            target: history.target(for: slot),
+                            sets: session.sets(for: id),
+                            onGuide: { guide = ex },
+                            onToggle: { completed in
+                                try? context.save()
+                                guard completed, !isAfterTheFact else { return }
+                                if session.sets.allSatisfy(\.done) {
+                                    // Last set of the workout: no rest needed, offer to finish.
+                                    restEnds = nil
+                                    RestNotifier.cancel()
+                                    confirmFinish = true
+                                } else {
+                                    startRest(slot.restSeconds)
+                                }
+                            },
+                            onAddSet: { addSet(id) },
+                            onRemoveSet: { removeLastSet(id) },
+                            onSwap: { swapping = id },
+                            onRemove: { remove(id) }
+                        )
+                        .id(id)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(tint)
-                    .accessibilityIdentifier("workout.addExercise")
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 120)
+                Button { adding = true } label: {
+                    Label("Add exercise", systemImage: "plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(tint)
+                .accessibilityIdentifier("workout.addExercise")
             }
-            // Finishing an exercise brings the next one into view.
-            .onChange(of: currentID) { old, new in
-                guard old != nil, let new else { return }
-                withAnimation(.snappy) { proxy.scrollTo(new, anchor: .top) }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 120)
+        }
+        // Finishing an exercise brings the next one into view.
+        .onChange(of: currentID) { old, new in
+            guard old != nil, let new else { return }
+            withAnimation(.snappy) { proxy.scrollTo(new, anchor: .top) }
+        }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        if isEditing {
+            ToolbarItem(placement: .cancellationAction) {
+                Menu {
+                    Button { editingDate = true } label: { Label("Change date and time", systemImage: "calendar") }
+                        .accessibilityIdentifier("workout.editDate")
+                    Button(role: .destructive) { confirmDiscard = true } label: {
+                        Label("Delete workout", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("workout.delete")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("workout.more")
             }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { doneEditing() }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("workout.doneEditing")
             }
-            .moduleBackground()
-            .navigationTitle(Self.title(of: session, days: days.map(\.program)))
-            .navigationBarTitleDisplayMode(.inline)
-            .tint(tint)
-            .toolbar {
-                if isEditing {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Menu {
-                            Button { editingDate = true } label: { Label("Change date and time", systemImage: "calendar") }
-                                .accessibilityIdentifier("workout.editDate")
-                            Button(role: .destructive) { confirmDiscard = true } label: {
-                                Label("Delete workout", systemImage: "trash")
-                            }
-                            .accessibilityIdentifier("workout.delete")
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
+        } else if isPast {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { if doneCount > 0 { confirmDiscard = true } else { discard() } }
+                    .accessibilityIdentifier("workout.cancelPast")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { finish() }
+                    .fontWeight(.semibold)
+                    .disabled(doneCount == 0)
+                    .accessibilityIdentifier("workout.save")
+            }
+        } else {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { dismiss() }
+                    .accessibilityIdentifier("workout.close")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { confirmReset = true } label: {
+                        Label("Start over", systemImage: "arrow.counterclockwise")
+                    }
+                    .accessibilityIdentifier("workout.reset")
+                    Button(role: .destructive) { confirmDiscard = true } label: {
+                        Label("Discard workout", systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("workout.discard")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("workout.more")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Finish") { confirmFinish = true }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("workout.finish")
+            }
+        }
+    }
+
+    private func withSheets<V: View>(_ content: V) -> some View {
+        content
+        .sheet(item: $guide) { ex in
+            NavigationStack {
+                ExerciseDetailView(exercise: ex)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { guide = nil }.fontWeight(.semibold)
                         }
-                        .accessibilityLabel("More")
-                        .accessibilityIdentifier("workout.more")
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { doneEditing() }
-                            .fontWeight(.semibold)
-                            .accessibilityIdentifier("workout.doneEditing")
-                    }
-                } else if isPast {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { if doneCount > 0 { confirmDiscard = true } else { discard() } }
-                            .accessibilityIdentifier("workout.cancelPast")
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { finish() }
-                            .fontWeight(.semibold)
-                            .disabled(doneCount == 0)
-                            .accessibilityIdentifier("workout.save")
-                    }
-                } else {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { dismiss() }
-                            .accessibilityIdentifier("workout.close")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button { confirmReset = true } label: {
-                                Label("Start over", systemImage: "arrow.counterclockwise")
-                            }
-                            .accessibilityIdentifier("workout.reset")
-                            Button(role: .destructive) { confirmDiscard = true } label: {
-                                Label("Discard workout", systemImage: "trash")
-                            }
-                            .accessibilityIdentifier("workout.discard")
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .accessibilityLabel("More")
-                        .accessibilityIdentifier("workout.more")
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Finish") { confirmFinish = true }
-                            .fontWeight(.semibold)
-                            .accessibilityIdentifier("workout.finish")
-                    }
+            }
+        }
+        .sheet(isPresented: $adding) {
+            NavigationStack {
+                LibraryView { ex in
+                    addExercise(ex.id)
+                    adding = false
                 }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { adding = false } } }
             }
-            .safeAreaInset(edge: .bottom) {
-                if let restEnds {
-                    RestBanner(ends: restEnds, tint: tint) { self.restEnds = nil }
-                        .tint(tint)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        .sheet(item: Binding(get: { swapping.map(SwapTarget.init) }, set: { swapping = $0?.id })) { target in
+            NavigationStack {
+                LibraryView { ex in
+                    swap(target.id, to: ex.id)
+                    swapping = nil
                 }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { swapping = nil } } }
             }
-            .animation(.snappy, value: restEnds)
-            .sheet(item: $guide) { ex in
-                NavigationStack {
-                    ExerciseDetailView(exercise: ex)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { guide = nil }.fontWeight(.semibold)
-                            }
-                        }
-                }
+        }
+    }
+
+    private func withDialogs<V: View>(_ content: V) -> some View {
+        content
+        .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
+            if doneCount > 0 {
+                Button("Finish and save") { finish() }
             }
-            .sheet(isPresented: $adding) {
-                NavigationStack {
-                    LibraryView { ex in
-                        addExercise(ex.id)
-                        adding = false
-                    }
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { adding = false } } }
-                }
-            }
-            .sheet(item: Binding(get: { swapping.map(SwapTarget.init) }, set: { swapping = $0?.id })) { target in
-                NavigationStack {
-                    LibraryView { ex in
-                        swap(target.id, to: ex.id)
-                        swapping = nil
-                    }
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { swapping = nil } } }
-                }
-            }
-            .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
-                if doneCount > 0 {
-                    Button("Finish and save") { finish() }
-                }
-                Button("Discard workout", role: .destructive) { discard() }
-                Button("Keep going", role: .cancel) {}
-            } message: {
-                Text(doneCount > 0 ? "\(doneCount) of \(session.sets.count) sets done." : "No sets ticked off yet, so there's nothing to save.")
-            }
-            .confirmationDialog("Start this workout over?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Start over", role: .destructive) { reset() }
-                    .accessibilityIdentifier("workout.resetConfirm")
-                Button("Keep going", role: .cancel) {}
-            } message: {
-                Text(planDay == nil
-                     ? "Ticked sets are cleared, the exercises stay and the timer restarts."
-                     : "Ticked sets and changes are cleared, the plan's exercises come back and the timer restarts.")
-            }
-            .confirmationDialog(isEditing ? "Delete this workout?" : "Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button(isEditing ? "Delete workout" : "Discard workout", role: .destructive) { discard() }
-                Button(isEditing ? "Keep it" : "Keep going", role: .cancel) {}
-            } message: {
-                Text(isEditing ? "It leaves your history and progress charts." : "Nothing from it is saved.")
-            }
-            .confirmationDialog("No sets ticked", isPresented: $confirmDeleteEmpty, titleVisibility: .visible) {
-                Button("Delete workout", role: .destructive) { discard() }
-                Button("Keep editing", role: .cancel) {}
-            } message: {
-                Text("A workout with no ticked sets can't stay in your history.")
-            }
-            .sheet(isPresented: $editingDate) {
-                WorkoutDateSheet(session: session)
-            }
+            Button("Discard workout", role: .destructive) { discard() }
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text(doneCount > 0 ? "\(doneCount) of \(session.sets.count) sets done." : "No sets ticked off yet, so there's nothing to save.")
+        }
+        .confirmationDialog("Start this workout over?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Start over", role: .destructive) { reset() }
+                .accessibilityIdentifier("workout.resetConfirm")
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text(planDay == nil
+                 ? "Ticked sets are cleared, the exercises stay and the timer restarts."
+                 : "Ticked sets and changes are cleared, the plan's exercises come back and the timer restarts.")
+        }
+        .confirmationDialog(isEditing ? "Delete this workout?" : "Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button(isEditing ? "Delete workout" : "Discard workout", role: .destructive) { discard() }
+            Button(isEditing ? "Keep it" : "Keep going", role: .cancel) {}
+        } message: {
+            Text(isEditing ? "It leaves your history and progress charts." : "Nothing from it is saved.")
+        }
+        .confirmationDialog("No sets ticked", isPresented: $confirmDeleteEmpty, titleVisibility: .visible) {
+            Button("Delete workout", role: .destructive) { discard() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("A workout with no ticked sets can't stay in your history.")
+        }
+        .sheet(isPresented: $editingDate) {
+            WorkoutDateSheet(session: session)
         }
     }
 

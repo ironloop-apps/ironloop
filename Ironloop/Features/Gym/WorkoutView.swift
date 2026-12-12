@@ -13,6 +13,10 @@ struct WorkoutView: View {
     /// date. Until then it stays dated now, so the stale-workout tidy never sweeps it away.
     var past: PastLog? = nil
     private var isPast: Bool { past != nil }
+    /// A finished workout opened from history: changes save as you make them.
+    private var isEditing: Bool { session.isFinished }
+    /// Logging after the fact (past or editing): no rest timer, no finish prompt.
+    private var isAfterTheFact: Bool { isPast || isEditing }
 
     struct PastLog: Equatable {
         let start: Date
@@ -25,6 +29,8 @@ struct WorkoutView: View {
     @State private var confirmFinish = false
     @State private var confirmReset = false
     @State private var confirmDiscard = false
+    @State private var editingDate = false
+    @State private var confirmDeleteEmpty = false
     @State private var adding = false
     @State private var swapping: String?
 
@@ -64,7 +70,7 @@ struct WorkoutView: View {
                                 onGuide: { guide = ex },
                                 onToggle: { completed in
                                     try? context.save()
-                                    guard completed, !isPast else { return }
+                                    guard completed, !isAfterTheFact else { return }
                                     if session.sets.allSatisfy(\.done) {
                                         // Last set of the workout: no rest needed, offer to finish.
                                         restEnds = nil
@@ -107,7 +113,27 @@ struct WorkoutView: View {
             .navigationBarTitleDisplayMode(.inline)
             .tint(tint)
             .toolbar {
-                if isPast {
+                if isEditing {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Menu {
+                            Button { editingDate = true } label: { Label("Change date and time", systemImage: "calendar") }
+                                .accessibilityIdentifier("workout.editDate")
+                            Button(role: .destructive) { confirmDiscard = true } label: {
+                                Label("Delete workout", systemImage: "trash")
+                            }
+                            .accessibilityIdentifier("workout.delete")
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("More")
+                        .accessibilityIdentifier("workout.more")
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { doneEditing() }
+                            .fontWeight(.semibold)
+                            .accessibilityIdentifier("workout.doneEditing")
+                    }
+                } else if isPast {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { if doneCount > 0 { confirmDiscard = true } else { discard() } }
                             .accessibilityIdentifier("workout.cancelPast")
@@ -200,11 +226,20 @@ struct WorkoutView: View {
                      ? "Ticked sets are cleared, the exercises stay and the timer restarts."
                      : "Ticked sets and changes are cleared, the plan's exercises come back and the timer restarts.")
             }
-            .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard workout", role: .destructive) { discard() }
-                Button("Keep going", role: .cancel) {}
+            .confirmationDialog(isEditing ? "Delete this workout?" : "Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button(isEditing ? "Delete workout" : "Discard workout", role: .destructive) { discard() }
+                Button(isEditing ? "Keep it" : "Keep going", role: .cancel) {}
             } message: {
-                Text("Nothing from it is saved.")
+                Text(isEditing ? "It leaves your history and progress charts." : "Nothing from it is saved.")
+            }
+            .confirmationDialog("No sets ticked", isPresented: $confirmDeleteEmpty, titleVisibility: .visible) {
+                Button("Delete workout", role: .destructive) { discard() }
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text("A workout with no ticked sets can't stay in your history.")
+            }
+            .sheet(isPresented: $editingDate) {
+                WorkoutDateSheet(session: session)
             }
         }
     }
@@ -234,7 +269,13 @@ struct WorkoutView: View {
                 Text("\(doneCount) of \(session.sets.count) sets")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                if isPast {
+                if isEditing {
+                    Button { editingDate = true } label: {
+                        Label(session.startedAt.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()), systemImage: "calendar")
+                            .font(.subheadline)
+                    }
+                    .accessibilityIdentifier("workout.date")
+                } else if isPast {
                     Text((past?.start ?? session.startedAt).formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -342,6 +383,19 @@ struct WorkoutView: View {
         restEnds = nil
         RestNotifier.cancel()
         try? context.save()
+    }
+
+    /// Leaves a finished workout: unticked sets go, newly ticked ones are dated inside it.
+    private func doneEditing() {
+        guard doneCount > 0 else { confirmDeleteEmpty = true; return }
+        for set in session.sets where !set.done { context.delete(set) }
+        if let end = session.finishedAt {
+            for set in session.sets where set.done && (set.loggedAt == nil || set.loggedAt! > end || set.loggedAt! < session.startedAt) {
+                set.loggedAt = end
+            }
+        }
+        try? context.save()
+        dismiss()
     }
 
     private func discard() {
@@ -705,5 +759,54 @@ private extension Array where Element == Double {
     func uniqued() -> [Double] {
         var seen = Set<Double>()
         return filter { seen.insert($0).inserted }
+    }
+}
+
+/// When a finished workout happened and how long it took.
+private struct WorkoutDateSheet: View {
+    @Bindable var session: WorkoutSession
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @State private var start = Date()
+    @State private var minutes = 60
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                DatePicker("Started", selection: $start, in: ...Date.now)
+                Stepper("Took about \(minutes) min", value: $minutes, in: 5...300, step: 5)
+            }
+            .navigationTitle("Date and time")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }.fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                start = session.startedAt
+                let length = (session.finishedAt ?? session.startedAt).timeIntervalSince(session.startedAt)
+                minutes = max(5, min(300, Int((length / 60 / 5).rounded()) * 5))
+            }
+        }
+        .tint(Module.gym.tint)
+        .presentationDetents([.medium])
+    }
+
+    /// Moves the workout, keeping each set at the same point inside it.
+    private func save() {
+        let oldLength = max(1, (session.finishedAt ?? session.startedAt).timeIntervalSince(session.startedAt))
+        let newLength = TimeInterval(minutes * 60)
+        let oldStart = session.startedAt
+        for set in session.sets {
+            guard let at = set.loggedAt else { continue }
+            let offset = at.timeIntervalSince(oldStart)
+            set.loggedAt = start.addingTimeInterval(max(0, offset) / oldLength * newLength)
+        }
+        session.startedAt = start
+        session.finishedAt = start.addingTimeInterval(newLength)
+        try? context.save()
+        dismiss()
     }
 }

@@ -22,10 +22,13 @@ struct GymProgressView: View {
         List {
             if history.sessions.isEmpty {
                 ContentUnavailableView("No workouts yet", systemImage: "chart.line.uptrend.xyaxis",
-                                       description: Text("Finish a workout and your progress shows up here."))
+                                       description: Text("Finish a workout, or log a past one from the Gym screen, and your progress shows up here."))
             } else {
                 Section {
-                    LabeledContent("Workouts done", value: "\(history.sessions.count)")
+                    NavigationLink { WorkoutHistoryView() } label: {
+                        LabeledContent("Workouts done", value: "\(history.sessions.count)")
+                    }
+                    .accessibilityIdentifier("progress.history")
                     LabeledContent("This week", value: "\(thisWeek)")
                 }
                 ForEach(tracked) { ex in

@@ -69,6 +69,21 @@ final class ScreenshotTests: XCTestCase {
 
         tap("gym.progress")
         snap("06-progress")
+        // Past workouts: list, open one, edit it.
+        tap("progress.history")
+        let firstPast = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.'")).firstMatch
+        XCTAssertTrue(firstPast.waitForExistence(timeout: 3), "workout history is empty")
+        snap("06c-history")
+        firstPast.tap()
+        XCTAssertTrue(app.buttons["workout.doneEditing"].waitForExistence(timeout: 5), "past workout did not open for editing")
+        XCTAssertFalse(app.buttons["workout.finish"].exists, "history opened as a live workout")
+        snap("06d-history-edit")
+        tap("workout.date")
+        snap("06e-history-date")
+        press("Cancel")
+        tap("workout.doneEditing")
+        XCTAssertTrue(firstPast.waitForExistence(timeout: 5), "did not return to history")
+        back()
         back()
 
         tap("gym.coach")

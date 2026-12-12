@@ -25,8 +25,12 @@ final class ScreenshotTests: XCTestCase {
         snap("03b-plan-day")
         tap("day.slot.0")
         _ = app.buttons["Done"].waitForExistence(timeout: 3)
+        XCTAssertTrue(app.buttons["slot.photo"].exists, "exercise photo missing in plan sheet")
         snap("03c-plan-slot")
-        app.buttons["Done"].tap()
+        tap("slot.photo")
+        snap("03d-plan-slot-guide")
+        back()
+        app.buttons["Done"].firstMatch.tap()
         back()
         back()
 

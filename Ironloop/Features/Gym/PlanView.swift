@@ -101,7 +101,7 @@ struct DayEditView: View {
                     let ex = ExerciseLibrary.exercise(slot.exerciseID)
                     Button { editing = slot } label: {
                         HStack(spacing: 12) {
-                            if let ex { ExerciseThumb(exercise: ex, size: 44) }
+                            if let ex { ExerciseThumb(exercise: ex, size: 56) }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(ex?.name ?? "Deleted exercise").foregroundStyle(.primary)
                                 Text(slotLine(slot, ex)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
@@ -152,7 +152,7 @@ struct DayEditView: View {
         }
         .sheet(item: $editing) { slot in
             SlotEditSheet(slot: slot)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
         }
     }
 
@@ -192,10 +192,23 @@ struct SlotEditSheet: View {
     private var ex: Exercise? { ExerciseLibrary.exercise(slot.exerciseID) }
     private var unit: String { ex?.measure.unit ?? "reps" }
     private var step: Int { ex?.measure == .seconds ? 5 : 1 }
+    @State private var showGuide = false
 
     var body: some View {
         NavigationStack {
             Form {
+                if let ex {
+                    // The movement itself, big enough to recognise; tap for the full form guide.
+                    Section {
+                        Button { showGuide = true } label: {
+                            ExerciseMotion(exercise: ex)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .accessibilityIdentifier("slot.photo")
+                    }
+                }
                 Section {
                     Stepper("Sets: \(slot.sets)", value: $slot.sets, in: 1...10)
                         .accessibilityIdentifier("slot.sets")
@@ -214,6 +227,9 @@ struct SlotEditSheet: View {
             }
             .navigationTitle(ex?.name ?? "Exercise")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $showGuide) {
+                if let ex { ExerciseDetailView(exercise: ex) }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {

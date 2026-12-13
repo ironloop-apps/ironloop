@@ -128,8 +128,9 @@ final class BackupManager: ObservableObject {
               sqlite3_open(dst.path, &to) == SQLITE_OK else { throw URLError(.cannotOpenFile) }
         defer { sqlite3_close(from); sqlite3_close(to) }
         guard let b = sqlite3_backup_init(to, "main", from, "main") else { throw URLError(.cannotOpenFile) }
-        sqlite3_backup_step(b, -1)
-        sqlite3_backup_finish(b)
+        // A busy or locked database gives a partial copy: never upload that over a good backup.
+        let step = sqlite3_backup_step(b, -1)
+        guard sqlite3_backup_finish(b) == SQLITE_OK, step == SQLITE_DONE else { throw URLError(.cannotCreateFile) }
         return try Data(contentsOf: dst)
     }
 

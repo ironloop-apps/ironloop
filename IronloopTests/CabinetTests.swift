@@ -38,6 +38,18 @@ final class ShoppingLogicTests: XCTestCase {
     func testNoDuplicates() {
         XCTAssertTrue(ShoppingLogic.alreadyListed("ORS sachets", in: ["Buy ors sachets", "Call mom"]))
         XCTAssertFalse(ShoppingLogic.alreadyListed("Band-aids", in: ["Buy ORS sachets"]))
+        XCTAssertTrue(ShoppingLogic.alreadyListed("tomatoes", in: ["Buy Tomato"]), "plural of an open entry")
+        XCTAssertTrue(ShoppingLogic.alreadyListed("Green chilli", in: ["Buy green chillies"]))
+        XCTAssertTrue(ShoppingLogic.alreadyListed("AA", in: ["Buy AA batteries"]), "short names still match")
+    }
+
+    func testPluralsTickOff() {
+        XCTAssertTrue(ShoppingLogic.isEntry("Buy potatoes", for: "Potato"))
+        XCTAssertTrue(ShoppingLogic.isEntry("Buy curry leaves", for: "curry leaves"))
+        XCTAssertFalse(ShoppingLogic.isEntry("Buy onions", for: "Potato"))
+        XCTAssertTrue(ShoppingLogic.isEntry("Milk", for: "milk", onShoppingList: true), "typed straight into Shopping")
+        XCTAssertFalse(ShoppingLogic.isEntry("Ask about milk", for: "milk"), "a to-do elsewhere is left alone")
+        XCTAssertFalse(ShoppingLogic.isShopping("Call about rice", onShoppingList: false))
     }
 
     func testRestockTicksOffOnlyItsEntry() {

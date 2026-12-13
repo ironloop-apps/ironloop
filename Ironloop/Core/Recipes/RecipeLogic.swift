@@ -44,17 +44,10 @@ enum RecipeLogic {
     /// Always to hand, so never "missing".
     static let staples: Set<String> = ["water", "hot water", "warm water", "cold water", "ice", "salt"]
 
-    private static func words(_ s: String) -> Set<String> {
-        Set(s.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 2 })
-    }
-
     /// True when a cabinet item looks like this ingredient: every word of the ingredient
     /// (ignoring tiny ones) appears in the item's name, e.g. "basmati rice" in "India Gate Basmati Rice 5 kg".
     static func matches(ingredient: String, item: String) -> Bool {
-        let need = words(ingredient)
-        guard !need.isEmpty else { return false }
-        let have = words(item)
-        return need.allSatisfy { w in have.contains(w) || have.contains(w + "s") || have.contains(String(w.dropLast())) }
+        !NameMatch.words(ingredient).isEmpty && NameMatch.covers(item, name: ingredient)
     }
 
     /// Ingredients you don't seem to have, given the names of home cabinet items in stock.

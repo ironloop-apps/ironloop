@@ -331,7 +331,8 @@ enum HabitNotifier {
             content.sound = .default
             content.threadIdentifier = "habits"
             content.categoryIdentifier = Reminders.habitCategory
-            content.userInfo = ["habit": id.uuidString]
+            // The day it's for, so "Done" tapped after midnight still ticks that day.
+            content.userInfo = ["habit": id.uuidString, "slot": (item.slot ?? item.fireAt).timeIntervalSince1970]
             let fire = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: item.fireAt)
             return UNNotificationRequest(identifier: item.id, content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: fire, repeats: false))

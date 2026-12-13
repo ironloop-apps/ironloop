@@ -51,6 +51,11 @@ final class RecipeLogicTests: XCTestCase {
         let stock = ["India Gate Basmati Rice 5 kg", "Toor dal", "Onions"]
         XCTAssertTrue(RecipeLogic.matches(ingredient: "basmati rice", item: stock[0]))
         XCTAssertTrue(RecipeLogic.matches(ingredient: "onion", item: "Onions"))
+        XCTAssertTrue(RecipeLogic.matches(ingredient: "tomatoes", item: "Tomato"))
+        XCTAssertTrue(RecipeLogic.matches(ingredient: "green chillies", item: "Green chilli"))
+        XCTAssertTrue(RecipeLogic.matches(ingredient: "potato", item: "Potatoes 1 kg"))
+        XCTAssertFalse(RecipeLogic.matches(ingredient: "tomato", item: "Potatoes"))
+        XCTAssertFalse(RecipeLogic.matches(ingredient: "glass", item: "Gla"), "no stripping of -ss words")
         XCTAssertFalse(RecipeLogic.matches(ingredient: "brown rice", item: stock[0]))
         let ing = [RecipeIngredient(name: "basmati rice", quantity: 1, unit: "cup", note: ""),
                    RecipeIngredient(name: "water", quantity: 2, unit: "cup", note: ""),

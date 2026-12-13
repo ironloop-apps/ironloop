@@ -15,7 +15,8 @@ enum Shopping {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return false }
         let open = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { !$0.done }))) ?? []
-        if ShoppingLogic.alreadyListed(n, in: open.map(\.text)) { return false }
+        let wanted = open.filter { ShoppingLogic.isShopping($0.text, onShoppingList: $0.bucketRaw == listKey) }
+        if ShoppingLogic.alreadyListed(n, in: wanted.map(\.text)) { return false }
         CaptureLists.seedIfNeeded(context)
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>())) ?? []
         let key = lists.contains { $0.key == listKey } ? listKey : CaptureBucket.inbox.rawValue
@@ -30,7 +31,7 @@ enum Shopping {
         guard !n.isEmpty else { return }
         let open = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { !$0.done }))) ?? []
         var changed = false
-        for item in open where ShoppingLogic.isEntry(item.text, for: n) {
+        for item in open where ShoppingLogic.isEntry(item.text, for: n, onShoppingList: item.bucketRaw == listKey) {
             item.done = true
             changed = true
         }

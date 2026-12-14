@@ -156,40 +156,38 @@ struct GymView: View {
     }
 
     /// Every plan day as a chip; tap one to do it today instead of the suggested day.
+    /// Chips wrap onto new lines so every day stays inside the card.
     private var dayChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Button { focusing = true } label: {
-                    Label("Pick muscles", systemImage: "slider.horizontal.3")
+        WrapLayout(spacing: 8) {
+            Button { focusing = true } label: {
+                Label("Pick muscles", systemImage: "slider.horizontal.3")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.white.opacity(0.22), in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gym.focus")
+            ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
+                let selected = day.id == nextDay?.id
+                Button {
+                    withAnimation(.snappy) { chosenDayID = day.id == suggestedDay?.id ? nil : day.id }
+                } label: {
+                    Text(day.title.isEmpty ? "Untitled day" : day.title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(.white.opacity(0.22), in: Capsule())
-                        .foregroundStyle(.white)
+                        .background(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.22)), in: Capsule())
+                        .foregroundStyle(selected ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("gym.focus")
-                ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
-                    let selected = day.id == nextDay?.id
-                    Button {
-                        withAnimation(.snappy) { chosenDayID = day.id == suggestedDay?.id ? nil : day.id }
-                    } label: {
-                        Text(day.title.isEmpty ? "Untitled day" : day.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.22)), in: Capsule())
-                            .foregroundStyle(selected ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("gym.day.\(i)")
-                }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("gym.day.\(i)")
             }
         }
-        .scrollClipDisabled()
     }
 
     private var heroTitle: String {

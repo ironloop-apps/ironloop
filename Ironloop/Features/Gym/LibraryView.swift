@@ -430,7 +430,7 @@ struct WrapLayout: Layout {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = fitted(view, width: width)
             if x + size.width > width, x > 0 {
                 x = 0
                 y += rowHeight + spacing
@@ -446,7 +446,7 @@ struct WrapLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = fitted(view, width: bounds.width)
             if x + size.width > bounds.maxX, x > bounds.minX {
                 x = bounds.minX
                 y += rowHeight + spacing
@@ -456,5 +456,12 @@ struct WrapLayout: Layout {
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
+    }
+
+    /// A chip's natural size, but never wider than the row, so a long name truncates instead of running off.
+    private func fitted(_ view: LayoutSubview, width: CGFloat) -> CGSize {
+        let size = view.sizeThatFits(.unspecified)
+        guard size.width > width, width.isFinite else { return size }
+        return view.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 }

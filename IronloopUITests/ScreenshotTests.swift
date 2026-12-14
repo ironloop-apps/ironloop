@@ -89,6 +89,8 @@ final class ScreenshotTests: XCTestCase {
         tap("gym.coach")
         snap("06b-coach")
         back()
+        // The pop animation can swallow the first tap; make sure we're back on Gym.
+        if !app.buttons["gym.start"].waitForExistence(timeout: 3) { back() }
 
         tap("gym.start")
         XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5), "workout did not open")
@@ -209,6 +211,10 @@ final class ScreenshotTests: XCTestCase {
         tap("focus.save")
         XCTAssertTrue(app.staticTexts["Back + Shoulders"].waitForExistence(timeout: 3), "built day not added")
         snap("18d-plan-after-build")
+        // Six plan days: the chips on Gym must wrap inside the card, not run off the screen.
+        back()
+        XCTAssertTrue(app.buttons["gym.day.5"].waitForExistence(timeout: 3), "sixth day chip missing")
+        snap("18e-gym-many-days")
     }
 
     func testMedsTour() {

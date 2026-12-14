@@ -1,0 +1,164 @@
+import SwiftUI
+
+/// Pick the muscles you want to train and how long you have; get a workout you can
+/// reshuffle, tweak one exercise at a time, then start or keep as a plan day.
+struct FocusWorkoutSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let history: GymHistory
+    /// From the Plan screen: the only action is saving the day.
+    var saveOnly = false
+    var onStart: (ProgramDay) -> Void = { _ in }
+    let onSave: (ProgramDay) -> Void
+
+    @State private var areas: Set<FocusArea> = []
+    @AppStorage("gym.focus.minutes") private var minutes = 60
+    @State private var seed: UInt64?
+    @State private var day: ProgramDay?
+    @State private var saved = false
+
+    private let tint = Module.gym.tint
+
+    private var familiar: [String: Int] {
+        FocusWorkout.familiarity(history.sessions.map { $0.sets.filter(\.done).map(\.exerciseID) })
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(FocusArea.allCases) { area in areaChip(area) }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                } header: {
+                    Text("What do you want to train?")
+                }
+                Section {
+                    Picker("Time", selection: $minutes) {
+                        ForEach(FocusWorkout.lengths, id: \.self) { Text("\($0) min").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .accessibilityIdentifier("focus.minutes")
+                } header: {
+                    Text("Time you have")
+                }
+                if let day, !day.slots.isEmpty {
+                    Section {
+                        ForEach(Array(day.slots.enumerated()), id: \.element.exerciseID) { i, slot in
+                            row(slot, at: i)
+                        }
+                        .onDelete { idx in
+                            self.day = ProgramDay(id: day.id, title: day.title, slots: day.slots.enumerated().filter { !idx.contains($0.offset) }.map(\.element))
+                        }
+                        Button {
+                            withAnimation(.snappy) { seed = UInt64.random(in: 1...UInt64.max) }
+                        } label: {
+                            Label("Shuffle all", systemImage: "shuffle")
+                        }
+                        .accessibilityIdentifier("focus.shuffle")
+                    } header: {
+                        Text("\(day.slots.count) exercises · about \(GymPlan.estimatedMinutes(day)) min")
+                    } footer: {
+                        Text("Tap ↻ to swap one exercise, swipe to remove it. Ones you've done before come up more, so your weights carry on.")
+                    }
+                }
+            }
+            .navigationTitle(saveOnly ? "New day" : "Build a workout")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saveOnly {
+                        Button("Add to plan") { save() }
+                            .fontWeight(.semibold)
+                            .disabled(day?.slots.isEmpty ?? true)
+                            .accessibilityIdentifier("focus.save")
+                    } else {
+                        Button("Start") {
+                            guard let day else { return }
+                            onStart(day)
+                        }
+                        .fontWeight(.semibold)
+                        .disabled(day?.slots.isEmpty ?? true)
+                        .accessibilityIdentifier("focus.start")
+                    }
+                }
+                if !saveOnly, let day, !day.slots.isEmpty {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button { save(keepOpen: true) } label: {
+                            Label(saved ? "Added to your plan" : "Also add to plan", systemImage: saved ? "checkmark" : "plus")
+                        }
+                        .disabled(saved)
+                            .accessibilityIdentifier("focus.addToPlan")
+                    }
+                }
+            }
+            .onChange(of: areas) { rebuild() }
+            .onChange(of: minutes) { rebuild() }
+            .onChange(of: seed) { rebuild() }
+        }
+        .tint(tint)
+    }
+
+    private func areaChip(_ area: FocusArea) -> some View {
+        let on = areas.contains(area)
+        return Button {
+            withAnimation(.snappy) {
+                if on { areas.remove(area) } else { areas.insert(area) }
+            }
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: area.symbol).font(.title3)
+                Text(area.title).font(.subheadline.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("focus.area.\(area.rawValue)")
+    }
+
+    private func row(_ slot: ProgramDay.Slot, at i: Int) -> some View {
+        let ex = ExerciseLibrary.exercise(slot.exerciseID)
+        return HStack(spacing: 12) {
+            if let ex { ExerciseThumb(exercise: ex, size: 56) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ex?.name ?? slot.exerciseID).font(.body.weight(.medium))
+                Text("\(slot.prescription.label) \(ex?.measure.unit ?? "reps") · rest \(RestFormat.short(slot.restSeconds))")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button {
+                guard let day else { return }
+                withAnimation(.snappy) { self.day = FocusWorkout.swap(day, at: i, familiar: familiar, seed: UInt64.random(in: 1...UInt64.max)) }
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Swap \(ex?.name ?? "exercise")")
+            .accessibilityIdentifier("focus.swap.\(i)")
+        }
+    }
+
+    private func rebuild() {
+        saved = false
+        day = areas.isEmpty ? nil : FocusWorkout.build(areas, minutes: minutes, familiar: familiar, seed: seed)
+    }
+
+    private func save(keepOpen: Bool = false) {
+        guard let day else { return }
+        onSave(day)
+        saved = true
+        if !keepOpen { dismiss() }
+    }
+}

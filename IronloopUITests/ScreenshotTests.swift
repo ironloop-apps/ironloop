@@ -174,6 +174,43 @@ final class ScreenshotTests: XCTestCase {
         snap("16-gym-after-past")
     }
 
+    func testGymBuildByMuscle() {
+        tap("home.gym")
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "gym did not open")
+        tap("gym.focus")
+        XCTAssertTrue(app.buttons["focus.area.chest"].waitForExistence(timeout: 3), "builder did not open")
+        tap("focus.area.chest")
+        tap("focus.area.arms")
+        XCTAssertTrue(app.buttons["focus.swap.0"].waitForExistence(timeout: 3), "no exercises built")
+        snap("17-focus-chest-arms")
+        tap("focus.swap.0")
+        snap("17b-focus-swapped")
+        tap("focus.start")
+        XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 8), "built workout did not start")
+        let titled = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Chest + Arms'")).firstMatch
+        XCTAssertTrue(titled.exists, "workout not titled by its muscles")
+        snap("17c-focus-workout")
+    }
+
+    func testPlanTemplates() {
+        tap("home.gym")
+        tap("gym.plan")
+        tap("plan.templates")
+        XCTAssertTrue(app.buttons["template.pushPullLegs"].waitForExistence(timeout: 3), "split picker missing")
+        snap("18-plan-templates")
+        tap("template.pushPullLegs")
+        XCTAssertTrue(app.staticTexts["Push"].waitForExistence(timeout: 3), "push day not added")
+        snap("18b-plan-with-ppl")
+        tap("plan.build")
+        XCTAssertTrue(app.buttons["focus.area.back"].waitForExistence(timeout: 3), "day builder missing")
+        tap("focus.area.back")
+        tap("focus.area.shoulders")
+        snap("18c-plan-build-day")
+        tap("focus.save")
+        XCTAssertTrue(app.staticTexts["Back + Shoulders"].waitForExistence(timeout: 3), "built day not added")
+        snap("18d-plan-after-build")
+    }
+
     func testMedsTour() {
         tap("home.meds")
         XCTAssertTrue(app.otherElements["meds.summary"].waitForExistence(timeout: 5) || app.staticTexts["TODAY"].exists, "meds summary missing")

@@ -210,11 +210,18 @@ enum GymSeed {
 
     @MainActor
     static func addBeginnerPlan(_ context: ModelContext) {
+        addDays(BeginnerProgram.days, context: context)
+    }
+
+    /// Adds days after the current ones. Nothing is removed.
+    @MainActor
+    static func addDays(_ templates: [ProgramDay], context: ModelContext) {
         let start = ((try? context.fetch(FetchDescriptor<WorkoutDay>()))?.map(\.order).max() ?? -1) + 1
         let taken = Set(((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.id))
-        for (i, template) in BeginnerProgram.days.enumerated() {
-            // Keep ids "A"/"B" the first time so earlier workouts still line up with their day.
-            let day = WorkoutDay(id: taken.contains(template.id) ? UUID().uuidString : template.id, name: template.title, order: start + i)
+        for (i, template) in templates.enumerated() {
+            // Keep ids like "A"/"B" the first time so earlier workouts still line up with their day.
+            let fresh = taken.contains(template.id) || template.id == GymPlan.freeDayID
+            let day = WorkoutDay(id: fresh ? UUID().uuidString : template.id, name: template.title, order: start + i)
             context.insert(day)
             for (j, slot) in template.slots.enumerated() {
                 day.slots.append(DaySlot(exerciseID: slot.exerciseID, order: j, prescription: slot.prescription, restSeconds: slot.restSeconds))

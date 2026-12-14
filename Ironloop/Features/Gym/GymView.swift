@@ -24,6 +24,8 @@ struct GymView: View {
     @State private var pendingPast: (WorkoutSession, WorkoutView.PastLog)?
     /// The plan day you picked for today; nil follows the rotation.
     @State private var chosenDayID: String?
+    @State private var focusing = false
+    @State private var pendingFocus: ProgramDay?
 
     private var history: GymHistory { GymHistory(sessions) }
     private var unfinished: WorkoutSession? { sessions.first { !$0.isFinished } }
@@ -87,6 +89,18 @@ struct GymView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $focusing, onDismiss: {
+            guard let day = pendingFocus else { return }
+            pendingFocus = nil
+            active = start(day, fromPlan: false)
+        }) {
+            FocusWorkoutSheet(history: history, onStart: { day in
+                pendingFocus = day
+                focusing = false
+            }, onSave: { day in
+                GymSeed.addDays([day], context: context)
+            })
+        }
     }
 
     private var hero: some View {
@@ -100,7 +114,7 @@ struct GymView: View {
                     .font(.subheadline)
                     .opacity(0.85)
             }
-            if unfinished == nil && plan.count > 1 { dayChips }
+            if unfinished == nil { dayChips }
             HStack(spacing: 10) {
                 Button {
                     active = unfinished ?? start(nextDay)
@@ -118,6 +132,7 @@ struct GymView: View {
                         if plan.count == 1, let day = plan.first {
                             Button(day.title.isEmpty ? "Untitled day" : day.title) { active = start(day) }
                         }
+                        Button { focusing = true } label: { Label("Pick muscles to train", systemImage: "figure.strengthtraining.traditional") }
                         Button { active = start(nil) } label: { Label("Empty workout", systemImage: "plus") }
                         Button { loggingPast = true } label: { Label("Log a past workout", systemImage: "calendar.badge.clock") }
                     } label: {
@@ -161,6 +176,17 @@ struct GymView: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("gym.day.\(i)")
                 }
+                Button { focusing = true } label: {
+                    Label("Pick muscles", systemImage: "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.22), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("gym.focus")
             }
         }
         .scrollClipDisabled()
@@ -256,9 +282,10 @@ struct GymView: View {
         return n == 0 ? "No workouts yet" : "\(n) workout\(n == 1 ? "" : "s") done"
     }
 
-    /// Starts a workout for a plan day, or an empty one.
-    private func start(_ day: ProgramDay?) -> WorkoutSession {
-        let session = WorkoutSession(dayID: day?.id ?? GymPlan.freeDayID)
+    /// Starts a workout for a plan day, or an empty one. A built-on-the-spot workout
+    /// isn't a plan day, so it doesn't move the rotation.
+    private func start(_ day: ProgramDay?, fromPlan: Bool = true) -> WorkoutSession {
+        let session = WorkoutSession(dayID: fromPlan ? (day?.id ?? GymPlan.freeDayID) : GymPlan.freeDayID)
         session.title = day?.title ?? "Workout"
         context.insert(session)
         for slot in day?.slots ?? [] {

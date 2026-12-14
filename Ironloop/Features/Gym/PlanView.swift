@@ -5,7 +5,9 @@ import SwiftUI
 struct PlanView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
-    @State private var confirmTemplate = false
+    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @State private var choosingTemplate = false
+    @State private var building = false
 
     var body: some View {
         List {
@@ -13,9 +15,9 @@ struct PlanView: View {
                 ContentUnavailableView {
                     Label("No plan yet", systemImage: "list.bullet.rectangle")
                 } description: {
-                    Text("Add a day and fill it with exercises, or start from the beginner full-body plan.")
+                    Text("Start from a ready-made split, build a day by muscle group, or add an empty day and fill it yourself.")
                 } actions: {
-                    Button("Use the beginner plan") { GymSeed.addBeginnerPlan(context) }
+                    Button("Choose a split") { choosingTemplate = true }
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.capsule)
                 }
@@ -40,20 +42,29 @@ struct PlanView: View {
                 }
             }
             Section {
-                Button { addDay() } label: { Label("Add a day", systemImage: "plus.circle.fill") }
+                Button { building = true } label: { Label("Build a day by muscle group", systemImage: "figure.strengthtraining.traditional") }
+                    .accessibilityIdentifier("plan.build")
+                Button { choosingTemplate = true } label: { Label("Add a ready-made split", systemImage: "square.stack.3d.up") }
+                    .accessibilityIdentifier("plan.templates")
+                Button { addDay() } label: { Label("Add an empty day", systemImage: "plus.circle") }
                     .accessibilityIdentifier("plan.addDay")
-                if !days.isEmpty {
-                    Button { confirmTemplate = true } label: { Label("Add the beginner A/B days", systemImage: "square.stack.3d.up") }
-                }
             }
         }
         .navigationTitle("Plan")
         .toolbar { if !days.isEmpty { EditButton() } }
         .tint(Module.gym.tint)
-        .confirmationDialog("Add the beginner days?", isPresented: $confirmTemplate, titleVisibility: .visible) {
-            Button("Add Full body A and B") { GymSeed.addBeginnerPlan(context) }
-        } message: {
-            Text("They're added after your current days. Nothing is removed.")
+        .sheet(isPresented: $choosingTemplate) {
+            TemplatePicker { template in
+                let familiar = FocusWorkout.familiarity(GymHistory(sessions).sessions.map { $0.sets.filter(\.done).map(\.exerciseID) })
+                GymSeed.addDays(template.days(familiar: familiar), context: context)
+                choosingTemplate = false
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $building) {
+            FocusWorkoutSheet(history: GymHistory(sessions), saveOnly: true, onSave: { day in
+                GymSeed.addDays([day], context: context)
+            })
         }
     }
 
@@ -79,6 +90,38 @@ struct PlanView: View {
     private func delete(_ offsets: IndexSet) {
         for i in offsets { context.delete(days[i]) }
         try? context.save()
+    }
+}
+
+/// Ready-made splits; the days are added after yours.
+private struct TemplatePicker: View {
+    @Environment(\.dismiss) private var dismiss
+    let onPick: (PlanTemplate) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(PlanTemplate.allCases) { t in
+                        Button { onPick(t) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(t.title).font(.headline).foregroundStyle(.primary)
+                                Text(t.subtitle).font(.footnote).foregroundStyle(.secondary)
+                                Text(t.days().map(\.title).joined(separator: " → ")).font(.footnote.weight(.medium)).foregroundStyle(Module.gym.tint)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .accessibilityIdentifier("template.\(t.rawValue)")
+                    }
+                } footer: {
+                    Text("The days are added after your current ones, nothing is removed. Change any exercise afterwards.")
+                }
+            }
+            .navigationTitle("Ready-made splits")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .tint(Module.gym.tint)
     }
 }
 

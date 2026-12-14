@@ -56,7 +56,7 @@ final class ScreenshotTests: XCTestCase {
             snap("05e-library-search")
             // A guide promoted from the database: full form guide with bundled photos.
             tap("library.db.Butterfly")
-            XCTAssertTrue(app.descendants(matching: .any)["detail.photos"].waitForExistence(timeout: 3), "pec deck has no bundled photos")
+            XCTAssertNotNil(element("detail.photos", timeout: 3), "pec deck has no bundled photos")
             snap("05f-guide-pec-deck")
             back()
             press("close", "cancel")  // newer iOS closes search with an X labelled "close"
@@ -189,8 +189,9 @@ final class ScreenshotTests: XCTestCase {
         snap("17b-focus-swapped")
         tap("focus.start")
         XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 8), "built workout did not start")
-        let titled = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Chest + Arms'")).firstMatch
-        XCTAssertTrue(titled.exists, "workout not titled by its muscles")
+        let title = NSPredicate(format: "label == 'Chest + Arms'")
+        let titled = app.staticTexts.matching(title).firstMatch.exists || app.navigationBars.matching(title).firstMatch.exists
+        XCTAssertTrue(titled, "workout not titled by its muscles")
         snap("17c-focus-workout")
     }
 
@@ -266,8 +267,7 @@ final class ScreenshotTests: XCTestCase {
             bill.tap()
             snap("42-due-new-bill")
             // Bills can repeat every few months, yearly or not at all, not just monthly.
-            let repeats = app.descendants(matching: .any).matching(identifier: "due.repeat").firstMatch
-            if repeats.waitForExistence(timeout: 3) {
+            if let repeats = element("due.repeat", timeout: 3) {
                 repeats.tap()
                 snap("43-due-repeat-menu")
                 let every2 = app.buttons["Every 2 months"]
@@ -301,7 +301,7 @@ final class ScreenshotTests: XCTestCase {
 
     func testGoalsTour() {
         tap("home.goals")
-        XCTAssertTrue(app.descendants(matching: .any)["goals.done"].waitForExistence(timeout: 5), "finished goal should be in Done")
+        XCTAssertNotNil(element("goals.done", timeout: 5), "finished goal should be in Done")
         snap("80-goals")
         let add = app.buttons["goal.add.Save for a new phone"]
         if add.waitForExistence(timeout: 3) {
@@ -322,8 +322,7 @@ final class ScreenshotTests: XCTestCase {
         snap("95-vault-locked")
         tap("vault.unlock")
         snap("96-vault")
-        let header = app.descendants(matching: .any).matching(identifier: "vault.header").firstMatch
-        if header.waitForExistence(timeout: 3) {
+        if let header = element("vault.header", timeout: 3) {
             header.press(forDuration: 1.6)
             let field = app.secureTextFields["vault.passcode"]
             if field.waitForExistence(timeout: 3) {
@@ -411,7 +410,7 @@ final class ScreenshotTests: XCTestCase {
         air.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         back()
         back()
-        XCTAssertFalse(app.descendants(matching: .any)["home.air"].waitForExistence(timeout: 2), "hidden section still on Home")
+        XCTAssertNil(element("home.air", timeout: 2), "hidden section still on Home")
         snap("95b-home-without-air")
     }
 
@@ -434,15 +433,33 @@ final class ScreenshotTests: XCTestCase {
         XCTFail("no button named \(names.joined(separator: " / "))", file: file, line: line)
     }
 
+    /// Finds an element by identifier. Xcode 27 reads every element's identifier one request
+    /// at a time, so an "any type" search over a busy screen can time out; searching the
+    /// usual types first only reads the identifiers of elements of that type.
+    private func element(_ id: String, timeout: TimeInterval = 2) -> XCUIElement? {
+        let queries = [app.buttons, app.switches, app.cells, app.textFields, app.staticTexts,
+                       app.images, app.otherElements]
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for q in queries {
+                let e = q.matching(identifier: id).firstMatch
+                if e.exists { return e }
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        return nil
+    }
+
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
-        let el = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        var found = element(id)
         var looks = 0
-        while !el.waitForExistence(timeout: 2) && looks < 5 {
+        while found == nil && looks < 5 {
             app.swipeUp()
             looks += 1
+            found = element(id)
         }
-        XCTAssertTrue(el.exists, "missing \(id)", file: file, line: line)
-        guard el.exists else { return }
+        XCTAssertNotNil(found, "missing \(id)", file: file, line: line)
+        guard let el = found else { return }
         var tries = 0
         while !el.isHittable && tries < 6 {
             // Scroll toward the element: up if it is below the window, down if above.

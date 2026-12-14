@@ -400,7 +400,10 @@ final class ScreenshotTests: XCTestCase {
         tap("home.settings")
         XCTAssertTrue(app.switches["settings.remindersHere"].waitForExistence(timeout: 3), "device reminders switch missing")
         snap("94-settings")
-        tap("settings.tiles")
+        // Xcode 27 is slow to search a long form element by element: ask for the button itself.
+        let tiles = app.buttons["settings.tiles"]
+        XCTAssertTrue(tiles.waitForExistence(timeout: 5), "home screen row missing")
+        tiles.tap()
         snap("95-home-tiles")
         let air = app.switches["tiles.air"]
         if !air.waitForExistence(timeout: 2) { app.swipeUp() }

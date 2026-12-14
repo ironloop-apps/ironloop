@@ -159,6 +159,17 @@ struct GymView: View {
     private var dayChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                Button { focusing = true } label: {
+                    Label("Pick muscles", systemImage: "slider.horizontal.3")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.22), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("gym.focus")
                 ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
                     let selected = day.id == nextDay?.id
                     Button {
@@ -176,17 +187,6 @@ struct GymView: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("gym.day.\(i)")
                 }
-                Button { focusing = true } label: {
-                    Label("Pick muscles", systemImage: "slider.horizontal.3")
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.white.opacity(0.22), in: Capsule())
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("gym.focus")
             }
         }
         .scrollClipDisabled()

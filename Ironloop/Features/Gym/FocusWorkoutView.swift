@@ -59,6 +59,13 @@ struct FocusWorkoutSheet: View {
                             Label("Shuffle all", systemImage: "shuffle")
                         }
                         .accessibilityIdentifier("focus.shuffle")
+                        if !saveOnly {
+                            Button { save(keepOpen: true) } label: {
+                                Label(saved ? "Added to your plan" : "Also keep it as a plan day", systemImage: saved ? "checkmark" : "plus")
+                            }
+                            .disabled(saved)
+                            .accessibilityIdentifier("focus.addToPlan")
+                        }
                     } header: {
                         Text("\(day.slots.count) exercises · about \(GymPlan.estimatedMinutes(day)) min")
                     } footer: {
@@ -84,15 +91,6 @@ struct FocusWorkoutSheet: View {
                         .fontWeight(.semibold)
                         .disabled(day?.slots.isEmpty ?? true)
                         .accessibilityIdentifier("focus.start")
-                    }
-                }
-                if !saveOnly, let day, !day.slots.isEmpty {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button { save(keepOpen: true) } label: {
-                            Label(saved ? "Added to your plan" : "Also add to plan", systemImage: saved ? "checkmark" : "plus")
-                        }
-                        .disabled(saved)
-                            .accessibilityIdentifier("focus.addToPlan")
                     }
                 }
             }

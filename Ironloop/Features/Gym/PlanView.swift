@@ -110,7 +110,10 @@ private struct TemplatePicker: View {
                                 Text(t.days().map(\.title).joined(separator: " → ")).font(.footnote.weight(.medium)).foregroundStyle(Module.gym.tint)
                             }
                             .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("template.\(t.rawValue)")
                     }
                 } footer: {

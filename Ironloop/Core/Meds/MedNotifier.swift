@@ -24,6 +24,8 @@ enum MedNotifier {
     @MainActor
     static func reschedule(context: ModelContext) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
+        // Reminders come from one device; the others stay quiet.
+        guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         let since = Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: .now)) ?? .now
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= since }))) ?? []

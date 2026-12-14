@@ -6,8 +6,11 @@ import UserNotifications
 enum CabinetNotifier {
     private static let prefix = "cab-"
 
+    @MainActor
     static func reschedule(context: ModelContext) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
+        // Reminders come from one device; the others stay quiet.
+        guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let items = (try? context.fetch(FetchDescriptor<CabinetItem>())) ?? []
         let now = Date()
         var requests: [UNNotificationRequest] = []

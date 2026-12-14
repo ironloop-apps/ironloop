@@ -13,25 +13,46 @@ enum DueCalendar {
     /// Brings calendar events in line with every item. Safe to call after any change.
     /// `ask: false` (launch and background refresh) never shows the permission prompt.
     static func sync(context: ModelContext, ask: Bool = true) async {
-        guard !isUITesting else { return }
+        // One device writes the events; your calendar's own sync shows them everywhere.
+        guard !isUITesting, DeviceSettings.remindersHere else { return }
         if ask {
             guard await requestAccess() else { return }
         } else {
             guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
         }
         let items = (try? context.fetch(FetchDescriptor<DueItem>())) ?? []
-        for item in items { sync(item) }
+        var tagged: [URL: [EKEvent]]?
+        for item in items { sync(item, tagged: &tagged) }
         try? context.save()
     }
 
     /// Removes an item's calendar events (used before deleting it).
     static func remove(_ item: DueItem) async {
-        guard !isUITesting, !item.eventIDs.isEmpty, await requestAccess() else { return }
-        for id in item.eventIDs {
-            if let e = store.event(withIdentifier: id) { try? store.remove(e, span: .thisEvent, commit: false) }
-        }
+        guard !isUITesting, await requestAccess() else { return }
+        var tagged: [URL: [EKEvent]]?
+        for e in events(for: item, tagged: &tagged) { try? store.remove(e, span: .thisEvent, commit: false) }
         try? store.commit()
         item.eventIDs = []
+    }
+
+    /// The calendar link that ties an event to its item, the same on every device.
+    private static func link(for item: DueItem) -> URL? {
+        URL(string: "ironloop://due/\(item.id.uuidString)")
+    }
+
+    /// An item's events: by the ids saved on this device, or, when those were saved on
+    /// another device, by the link on the event. Tagged events are looked up once per pass.
+    private static func events(for item: DueItem, tagged: inout [URL: [EKEvent]]?) -> [EKEvent] {
+        let local = item.eventIDs.compactMap { store.event(withIdentifier: $0) }
+        guard local.isEmpty, let url = link(for: item) else { return local }
+        if tagged == nil {
+            let cal = Calendar.current
+            let start = cal.date(byAdding: .month, value: -6, to: .now) ?? .now
+            let end = cal.date(byAdding: .month, value: 30, to: .now) ?? .now
+            let found = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
+            tagged = Dictionary(grouping: found.filter { $0.url?.scheme == "ironloop" }, by: { $0.url! })
+        }
+        return tagged?[url] ?? []
     }
 
     private static func requestAccess() async -> Bool {
@@ -39,18 +60,22 @@ enum DueCalendar {
         return (try? await store.requestFullAccessToEvents()) ?? false
     }
 
-    private static func sync(_ item: DueItem) {
+    private static func sync(_ item: DueItem, tagged: inout [URL: [EKEvent]]?) {
         let due = item.rule.currentDue(now: .now, paidFor: item.paidCycle)
         let status = DueStatus.of(kind: item.kind, due: due, paidFor: item.paidCycle)
         let wanted = status != .paid && status != .expired
+        let existing = events(for: item, tagged: &tagged)
         // Already right: one event on the current due date with the current title.
-        if wanted, item.eventIDs.count == 1, let e = store.event(withIdentifier: item.eventIDs[0]),
+        if wanted, existing.count == 1, let e = existing.first,
            Calendar.current.isDate(e.startDate, inSameDayAs: due), e.title == title(for: item) {
+            // Older events have no link yet; add it so other devices can find them.
+            if e.url == nil, let url = link(for: item) {
+                e.url = url
+                try? store.save(e, span: .thisEvent, commit: true)
+            }
             return
         }
-        for id in item.eventIDs {
-            if let e = store.event(withIdentifier: id) { try? store.remove(e, span: .thisEvent, commit: false) }
-        }
+        for e in existing { try? store.remove(e, span: .thisEvent, commit: false) }
         item.eventIDs = []
 
         guard wanted, let calendar = store.defaultCalendarForNewEvents else {
@@ -64,6 +89,7 @@ enum DueCalendar {
         event.startDate = due
         event.endDate = due
         event.title = title(for: item)
+        event.url = link(for: item)
         var notes = ["Added by Ironloop. Mark it paid in the app and this reminder disappears."]
         if let amount = item.amount { notes.insert("Usual amount: ₹\(Int(amount))", at: 0) }
         event.notes = notes.joined(separator: "\n")

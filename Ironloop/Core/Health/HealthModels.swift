@@ -9,7 +9,8 @@ final class LabReport {
     var lab: String = ""
     var createdAt: Date = Date()
     /// JPEG pages, binary-plist encoded so they live in the database (and so in the backup).
-    var pagesData: Data = Data()
+    // Page photos are large: stored beside the database and sent to iCloud as a file.
+    @Attribute(.externalStorage) var pagesData: Data = Data()
 
     init(date: Date, lab: String) {
         self.date = date

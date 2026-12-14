@@ -11,6 +11,8 @@ enum CaptureNotifier {
     @MainActor
     static func reschedule(context: ModelContext) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
+        // Reminders come from one device; the others stay quiet.
+        guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let now = Date()
         let items = ((try? context.fetch(FetchDescriptor<CaptureItem>())) ?? [])
             .filter { !$0.done && ($0.remindAt ?? .distantPast) > now }

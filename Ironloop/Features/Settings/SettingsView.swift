@@ -10,6 +10,9 @@ struct SettingsView: View {
     @State private var confirmRestore = false
     @State private var testResult: String?
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
+    @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
+    @ObservedObject private var sync = CloudSync.shared
+    @Environment(\.modelContext) private var context
 
     private var shownSummary: String {
         let hidden = Module.hidden(hiddenRaw).intersection(Module.live).count
@@ -28,6 +31,31 @@ struct SettingsView: View {
             }
 
             Section {
+                LabeledContent("iCloud sync") {
+                    if CloudSync.isAvailable, sync.lastError == nil, let last = sync.lastSynced {
+                        Text("Synced \(last, format: .relative(presentation: .named))")
+                    } else {
+                        Text(sync.status)
+                    }
+                }
+                if let error = sync.lastError {
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                }
+                Toggle("Reminders on this device", isOn: $remindersHere)
+                    .accessibilityIdentifier("settings.remindersHere")
+                    .onChange(of: remindersHere) {
+                        Reminders.refreshAll(context: context)
+                        Task { await DueCalendar.sync(context: context, ask: false) }
+                    }
+            } header: {
+                Text("This device")
+            } footer: {
+                Text(CloudSync.isAvailable
+                     ? "Your data syncs with your other devices through your private iCloud. The vault stays on each device. Keep reminders on for one device so alerts and calendar entries don't come twice."
+                     : "Medicine, habit, stock and capture reminders, plus bill dates in your calendar.")
+            }
+
+            Section {
                 TextField("Server address", text: $url)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
@@ -40,7 +68,7 @@ struct SettingsView: View {
             } header: {
                 Text("Your server")
             } footer: {
-                Text("Used for Claude features, scanning, air quality and the encrypted backup. Only this phone has the token.")
+                Text("Used for Claude features, scanning, air quality and the encrypted backup. Only this device has the token.")
             }
 
             Section {
@@ -66,7 +94,7 @@ struct SettingsView: View {
             } header: {
                 Text("Backup")
             } footer: {
-                Text("Everything is encrypted on this phone before upload. Your server stores it but can't read it. Backs up automatically when you leave the app, at most once a day.")
+                Text("Everything is encrypted on this device before upload. Your server stores it but can't read it. Backs up automatically when you leave the app, at most once a day.")
             }
 
             Section {
@@ -98,7 +126,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Text("Ironloop keeps your data on this phone and your own server. Claude features send only what you ask about (the text, or the photos you scan) to your server, which asks Claude using your subscription.")
+                Text("Ironloop keeps your data on your devices, your private iCloud and your own server. Claude features send only what you ask about (the text, or the photos you scan) to your server, which asks Claude using your subscription.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

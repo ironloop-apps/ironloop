@@ -40,19 +40,37 @@ enum AppStore {
 
     static func makeContainer(uiTesting: Bool) -> ModelContainer {
         let schema = Schema(models)
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: uiTesting)
-        do {
-            let container = try ModelContainer(for: schema, configurations: config)
-            if uiTesting {
+        if uiTesting {
+            let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+            do {
+                let container = try ModelContainer(for: schema, configurations: config)
                 SampleData.seed(container.mainContext)
-            } else {
-                GymSeed.seedPlanIfNeeded(container.mainContext)
-                CaptureLists.seedIfNeeded(container.mainContext)
+                return container
+            } catch {
+                fatalError("Could not open the data store: \(error)")
             }
-            return container
-        } catch {
-            fatalError("Could not open the data store: \(error)")
         }
+        // Synced through your private iCloud database when the app is signed with an iCloud
+        // container; otherwise, or if iCloud can't open the store, it stays on this device.
+        let container: ModelContainer
+        var cloud = CloudSync.isAvailable
+        do {
+            container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .automatic))
+        } catch {
+            cloud = false
+            do {
+                container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none))
+            } catch {
+                fatalError("Could not open the data store: \(error)")
+            }
+        }
+        let context = container.mainContext
+        // With iCloud, a new device waits for your own plan to arrive (CloudSync seeds after
+        // the first import if there's still none); without it, the starter plan goes in now.
+        if !cloud { GymSeed.seedPlanIfNeeded(context) }
+        CaptureLists.seedIfNeeded(context)
+        CloudSync.shared.start(container)
+        return container
     }
 }
 

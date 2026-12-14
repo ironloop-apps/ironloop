@@ -2,7 +2,7 @@ import ContactsUI
 import SwiftData
 import SwiftUI
 
-/// The single emergency profile. Lives only on the device (and its encrypted backup).
+/// The single emergency profile. Synced with your other devices through iCloud, if that's on.
 @Model
 final class EmergencyInfo {
     var id: UUID = UUID()

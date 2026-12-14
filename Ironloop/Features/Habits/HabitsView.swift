@@ -316,6 +316,8 @@ enum HabitNotifier {
     @MainActor
     static func reschedule(context: ModelContext) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
+        // Reminders come from one device; the others stay quiet.
+        guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let habits = ((try? context.fetch(FetchDescriptor<Habit>())) ?? []).filter { !$0.archived && $0.reminder != nil }
         let today = Calendar.current.startOfDay(for: .now)
         let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day >= today }))) ?? []

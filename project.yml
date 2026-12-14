@@ -29,7 +29,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         BGTaskSchedulerPermittedIdentifiers: [app.ironloop.refresh]
-        UIBackgroundModes: [fetch]
+        UIBackgroundModes: [fetch, remote-notification]
         NSFaceIDUsageDescription: Unlock your document vault.
         NSCalendarsFullAccessUsageDescription: Add bill and renewal reminders to your calendar.
         NSCalendarsWriteOnlyAccessUsageDescription: Add bill and renewal reminders to your calendar.

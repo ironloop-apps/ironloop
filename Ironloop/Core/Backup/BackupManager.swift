@@ -58,7 +58,12 @@ final class BackupManager: ObservableObject {
     @Published private(set) var running = false
     @Published var message: String?
 
-    private static let slot = "app"
+    /// The iPhone keeps the original slot; an iPad backs up beside it instead of over it.
+    private static var slot: String { UIDevice.current.userInterfaceIdiom == .pad ? "app-ipad" : "app" }
+    /// Where a restore looks: this device's own backup first, then the iPhone's.
+    private static var restoreSlots: [String] { slot == "app" ? ["app"] : [slot, "app"] }
+    /// SwiftData keeps large photos (marked external storage) in this folder beside the store.
+    nonisolated static let externalDataPath = ".default_SUPPORT/_EXTERNAL_DATA"
     private var appSupport: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
     private var pendingDir: URL { appSupport.appendingPathComponent("PendingRestore", isDirectory: true) }
 
@@ -107,6 +112,12 @@ final class BackupManager: ObservableObject {
     private func collect() throws -> [(path: String, data: Data)] {
         var files: [(String, Data)] = []
         if let db = try snapshotDatabase() { files.append(("db/default.store", db)) }
+        let external = appSupport.appendingPathComponent(Self.externalDataPath, isDirectory: true)
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: external.path) {
+            for name in names where !name.hasPrefix(".") {
+                files.append(("external/" + name, try Data(contentsOf: external.appendingPathComponent(name))))
+            }
+        }
         let vault = appSupport.appendingPathComponent("Vault", isDirectory: true)
         if let e = FileManager.default.enumerator(at: vault, includingPropertiesForKeys: [.isRegularFileKey]) {
             for case let url as URL in e where (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
@@ -142,20 +153,27 @@ final class BackupManager: ObservableObject {
             message = "That recovery code isn't valid."
             return false
         }
-        guard let req = ServerConfig.request("v1/backup/\(Self.slot)") else {
+        guard ServerConfig.isConfigured else {
             message = "Set the server address first."
             return false
         }
         running = true
         defer { running = false }
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
-                message = "No backup found on the server."
-                return false
+            var plain: Data?
+            var found = false
+            for slot in Self.restoreSlots {
+                guard let req = ServerConfig.request("v1/backup/\(slot)") else { continue }
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { continue }
+                found = true
+                if let opened = try? VaultCrypto.open(data, key: k) {
+                    plain = opened
+                    break
+                }
             }
-            guard let plain = try? VaultCrypto.open(data, key: k) else {
-                message = "That recovery code doesn't match the backup."
+            guard let plain else {
+                message = found ? "That recovery code doesn't match the backup." : "No backup found on the server."
                 return false
             }
             let files = try BackupArchive.unpack(plain)
@@ -186,6 +204,13 @@ final class BackupManager: ObservableObject {
                 try? fm.removeItem(at: support.appendingPathComponent("default.store" + suffix))
             }
             try? fm.moveItem(at: db, to: support.appendingPathComponent("default.store"))
+        }
+        let external = pending.appendingPathComponent("external")
+        if fm.fileExists(atPath: external.path) {
+            let dest = support.appendingPathComponent(externalDataPath)
+            try? fm.removeItem(at: dest)
+            try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.moveItem(at: external, to: dest)
         }
         let vault = pending.appendingPathComponent("vault")
         if fm.fileExists(atPath: vault.path) {

@@ -13,8 +13,13 @@ final class WorkoutSession {
     var title: String = ""
     /// Exercise ids in the order shown; exercises can be added or removed mid-workout.
     var order: [String] = []
-    @Relationship(deleteRule: .cascade, inverse: \LoggedSet.session)
-    var sets: [LoggedSet] = []
+    // iCloud needs relationships to be optional; `sets` keeps the rest of the app simple.
+    @Relationship(deleteRule: .cascade, originalName: "sets", inverse: \LoggedSet.session)
+    var storedSets: [LoggedSet]? = []
+    var sets: [LoggedSet] {
+        get { storedSets ?? [] }
+        set { storedSets = newValue }
+    }
 
     init(dayID: String, startedAt: Date = .now) {
         self.dayID = dayID
@@ -107,8 +112,12 @@ final class WorkoutDay {
     var id: String = UUID().uuidString
     var name: String = ""
     var order: Int = 0
-    @Relationship(deleteRule: .cascade, inverse: \DaySlot.day)
-    var slots: [DaySlot] = []
+    @Relationship(deleteRule: .cascade, originalName: "slots", inverse: \DaySlot.day)
+    var storedSlots: [DaySlot]? = []
+    var slots: [DaySlot] {
+        get { storedSlots ?? [] }
+        set { storedSlots = newValue }
+    }
 
     init(id: String = UUID().uuidString, name: String, order: Int) {
         self.id = id

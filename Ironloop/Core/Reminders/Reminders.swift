@@ -71,6 +71,7 @@ enum Reminders {
     /// Re-plans everything. Called at launch, when the app comes forward and on background refresh.
     static func refreshAll(context: ModelContext) {
         guard !isTesting else { return }
+        SyncTidy.run(context: context)
         StaleWorkout.tidy(context: context)
         CountdownLogic.rollYearly(context: context)
         MedLogic.closeEndedCourses(context: context)
@@ -79,6 +80,19 @@ enum Reminders {
         CabinetNotifier.reschedule(context: context)
         CaptureNotifier.reschedule(context: context)
         scheduleBackgroundRefresh()
+    }
+
+    /// Reminder prefixes this engine owns. Rest and cooking timers are left alone.
+    static let scheduledPrefixes = ["med-", "medsnooze-", "habit-", "cab-", "cap-"]
+
+    /// Removes every planned reminder, for a device that has reminders turned off.
+    static func clearScheduled() {
+        let center = UNUserNotificationCenter.current()
+        let prefixes = scheduledPrefixes
+        center.getPendingNotificationRequests { pending in
+            let ids = pending.map(\.identifier).filter { id in prefixes.contains { id.hasPrefix($0) } }
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+        }
     }
 
     static func scheduleBackgroundRefresh() {
@@ -173,6 +187,8 @@ final class ReminderDelegate: NSObject, UNUserNotificationCenterDelegate, UIAppl
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return true }
         UNUserNotificationCenter.current().delegate = self
         MainActor.assumeIsolated { Reminders.registerCategories() }
+        // Silent pushes from iCloud tell the app another device changed something.
+        application.registerForRemoteNotifications()
         return true
     }
 

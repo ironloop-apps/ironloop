@@ -398,6 +398,8 @@ final class ScreenshotTests: XCTestCase {
 
     func testHomeTilesSetting() {
         tap("home.settings")
+        XCTAssertTrue(app.switches["settings.remindersHere"].waitForExistence(timeout: 3), "device reminders switch missing")
+        snap("94-settings")
         tap("settings.tiles")
         snap("95-home-tiles")
         let air = app.switches["tiles.air"]

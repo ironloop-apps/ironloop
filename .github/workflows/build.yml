@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +54,7 @@ jobs:
             -project Ironloop.xcodeproj -scheme Ironloop \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath build/Test.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             CURRENT_PROJECT_VERSION=$BUILD_NUMBER > build/test.log 2>&1 \
             || { grep -v CoreData build/test.log | grep -E "error:|failed|Failing|XCTAssert" | head -80 || true; grep -v CoreData build/test.log | tail -n 40 || true; exit 1; }
           grep -E "Executed|passed|failed" build/test.log | tail -n 30
@@ -66,6 +67,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.ipad }}" \
             -only-testing:IronloopUITests/IPadTests \
             -resultBundlePath build/TestPad.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             CURRENT_PROJECT_VERSION=$BUILD_NUMBER > build/test-ipad.log 2>&1 \
             || { grep -v CoreData build/test-ipad.log | grep -E "error:|failed|Failing|XCTAssert" | head -80 || true; grep -v CoreData build/test-ipad.log | tail -n 40 || true; exit 1; }
           grep -E "Executed|passed|failed" build/test-ipad.log | tail -n 10

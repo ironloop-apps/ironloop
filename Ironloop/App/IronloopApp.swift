@@ -9,6 +9,13 @@ struct IronloopApp: App {
 
     init() {
         let testing = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+        // On CI, XCTest logs heavily from inside the app to a slowly drained terminal; the main
+        // thread then blocks on the write and UI queries time out. Log to a file instead.
+        if testing {
+            let log = NSTemporaryDirectory() + "ironloop-uitest.log"
+            freopen(log, "a", stderr)
+            freopen(log, "a", stdout)
+        }
         // UI test runs share the simulator's defaults: always start with every section shown.
         if testing { UserDefaults.standard.removeObject(forKey: Module.hiddenKey) }
         if !testing { BackupManager.applyPendingRestore() }

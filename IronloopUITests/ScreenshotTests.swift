@@ -433,21 +433,10 @@ final class ScreenshotTests: XCTestCase {
         XCTFail("no button named \(names.joined(separator: " / "))", file: file, line: line)
     }
 
-    /// Finds an element by identifier. Xcode 27 reads every element's identifier one request
-    /// at a time, so an "any type" search over a busy screen can time out; searching the
-    /// usual types first only reads the identifiers of elements of that type.
+    /// Finds an element by identifier, waiting up to `timeout`.
     private func element(_ id: String, timeout: TimeInterval = 2) -> XCUIElement? {
-        let queries = [app.buttons, app.switches, app.cells, app.textFields, app.staticTexts,
-                       app.images, app.otherElements]
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            for q in queries {
-                let e = q.matching(identifier: id).firstMatch
-                if e.exists { return e }
-            }
-            Thread.sleep(forTimeInterval: 0.25)
-        } while Date() < deadline
-        return nil
+        let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        return e.waitForExistence(timeout: timeout) ? e : nil
     }
 
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {

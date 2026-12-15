@@ -423,7 +423,11 @@ final class ScreenshotTests: XCTestCase {
         repeat {
             for name in names {
                 let q = app.buttons.matching(NSPredicate(format: "identifier ==[c] %@ OR label ==[c] %@", name, name))
-                if let hit = q.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable }) {
+                // iOS 27 keeps zero-size copies of some buttons; asking those if they're
+                // hittable is an error, so only consider ones with a frame on screen.
+                let screen = app.windows.firstMatch.frame
+                let visible = q.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty && screen.intersects($0.frame) }
+                if let hit = visible.last(where: { $0.isHittable }) {
                     hit.tap()
                     return
                 }

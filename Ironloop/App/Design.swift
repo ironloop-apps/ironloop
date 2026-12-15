@@ -142,8 +142,9 @@ struct Chip: View {
 }
 
 extension View {
-    /// Keeps a screen's content to a comfortable reading width on iPad, centred. No effect on iPhone.
-    func readableColumn(_ width: CGFloat = 720) -> some View {
+    /// Caps a screen's content width on a very wide iPad window, centred. Wide enough that beside
+    /// the sidebar it fills the column and lines up with the large title. No effect on iPhone.
+    func readableColumn(_ width: CGFloat = 1000) -> some View {
         frame(maxWidth: width).frame(maxWidth: .infinity)
     }
 

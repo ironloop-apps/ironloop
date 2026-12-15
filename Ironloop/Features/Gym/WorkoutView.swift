@@ -124,7 +124,8 @@ struct WorkoutView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 120)
-            .readableColumn()
+            // Full screen with no title to line up with: keep the logging column compact.
+            .readableColumn(720)
         }
         // Finishing an exercise brings the next one into view.
         .onChange(of: currentID) { old, new in

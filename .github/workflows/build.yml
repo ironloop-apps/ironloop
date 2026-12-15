@@ -44,7 +44,10 @@ jobs:
         id: sim
         run: |
           echo "udid=$(scripts/pick-sim.sh)" >> "$GITHUB_OUTPUT"
-          echo "ipad=$(scripts/pick-sim.sh ipad)" >> "$GITHUB_OUTPUT"
+          IPAD=$(scripts/pick-sim.sh ipad)
+          echo "ipad=$IPAD" >> "$GITHUB_OUTPUT"
+          # Boot the iPad now so its slow first boot happens while the iPhone tests run.
+          xcrun simctl boot "$IPAD" || true
 
       - name: Test (unit + UI screenshots)
         run: |
@@ -61,16 +64,24 @@ jobs:
 
       - name: Test iPad layout
         run: |
-          set -o pipefail
-          xcodebuild test \
-            -project Ironloop.xcodeproj -scheme Ironloop \
-            -destination "id=${{ steps.sim.outputs.ipad }}" \
-            -only-testing:IronloopUITests/IPadTests \
-            -resultBundlePath build/TestPad.xcresult \
-            -retry-tests-on-failure -test-iterations 2 \
-            CURRENT_PROJECT_VERSION=$BUILD_NUMBER > build/test-ipad.log 2>&1 \
-            || { grep -v CoreData build/test-ipad.log | grep -E "error:|failed|Failing|XCTAssert" | head -80 || true; grep -v CoreData build/test-ipad.log | tail -n 40 || true; exit 1; }
-          grep -E "Executed|passed|failed" build/test-ipad.log | tail -n 10
+          xcrun simctl bootstatus "${{ steps.sim.outputs.ipad }}" -b
+          # One retry: the test runner sometimes dies before the first test on a fresh simulator.
+          for attempt in 1 2; do
+            [ -d build/TestPad.xcresult ] && mv build/TestPad.xcresult "build/TestPad-try$attempt.xcresult"
+            if xcodebuild test \
+                -project Ironloop.xcodeproj -scheme Ironloop \
+                -destination "id=${{ steps.sim.outputs.ipad }}" \
+                -only-testing:IronloopUITests/IPadTests \
+                -resultBundlePath build/TestPad.xcresult \
+                -retry-tests-on-failure -test-iterations 2 \
+                CURRENT_PROJECT_VERSION=$BUILD_NUMBER > build/test-ipad.log 2>&1; then
+              grep -E "Executed|passed|failed" build/test-ipad.log | tail -n 10
+              exit 0
+            fi
+            echo "iPad attempt $attempt failed:"
+            grep -v CoreData build/test-ipad.log | grep -E "error:|failed|Failing|XCTAssert|encountered" | head -40 || true
+          done
+          exit 1
 
       - name: Export screenshots
         if: always()

@@ -120,7 +120,19 @@ enum DeviceSettings {
         return defaultRemindersHere
     }
 
-    static var defaultRemindersHere: Bool {
-        UIDevice.current.userInterfaceIdiom != .pad
-    }
+    static var defaultRemindersHere: Bool { !Hardware.isPad }
+}
+
+/// The real device, not how the app sees itself. Ironloop is an iPhone app, so on an iPad it
+/// runs in iPhone mode and `userInterfaceIdiom` says `.phone`; the hardware model does not lie.
+enum Hardware {
+    static let isPad: Bool = {
+        if let sim = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return sim.hasPrefix("iPad")
+        }
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return machine.hasPrefix("iPad")
+    }()
 }

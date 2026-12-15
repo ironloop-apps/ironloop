@@ -59,7 +59,7 @@ final class BackupManager: ObservableObject {
     @Published var message: String?
 
     /// The iPhone keeps the original slot; an iPad backs up beside it instead of over it.
-    private static var slot: String { UIDevice.current.userInterfaceIdiom == .pad ? "app-ipad" : "app" }
+    private static var slot: String { Hardware.isPad ? "app-ipad" : "app" }
     /// Where a restore looks: this device's own backup first, then the iPhone's.
     private static var restoreSlots: [String] { slot == "app" ? ["app"] : [slot, "app"] }
     /// SwiftData keeps large photos (marked external storage) in this folder beside the store.

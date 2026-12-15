@@ -1,8 +1,151 @@
 import SwiftData
 import SwiftUI
 
-/// Launcher: one tile per live module, each opening its own space.
+/// iPhone (and narrow iPad windows): the tile launcher, each module pushed as its own space.
 struct HomeView: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var path: [Module] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            HomeDashboard { path.append($0) }
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel("Settings")
+                            .accessibilityIdentifier("home.settings")
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    NavigationLink { CaptureView() } label: { CaptureButton() }
+                        .accessibilityLabel("Quick capture")
+                        .accessibilityIdentifier("home.capture")
+                        .padding(.trailing, 22)
+                        .padding(.bottom, 16)
+                }
+                .navigationDestination(for: Module.self) { ModuleScreen(module: $0) }
+        }
+        .onChange(of: phase) { _, new in
+            if new == .active, let m = DeepLink.pending {
+                DeepLink.pending = nil
+                path = [m]
+            }
+        }
+    }
+}
+
+/// What the iPad sidebar can show.
+enum Pane: Hashable {
+    case home, module(Module), capture, settings
+}
+
+/// iPad: a sidebar of every module, like Apple's own iPad apps, with the tile grid as Home.
+struct SplitHomeView: View {
+    @Environment(\.scenePhase) private var phase
+    @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
+    @State private var pane: Pane? = .home
+    @State private var columns = NavigationSplitViewVisibility.all
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            List(selection: $pane) {
+                Label("Home", systemImage: "square.grid.2x2.fill")
+                    .tag(Pane.home)
+                    .accessibilityIdentifier("sidebar.home")
+                let hidden = Module.hidden(hiddenRaw)
+                ForEach(HomeSection.allCases) { section in
+                    let modules = Module.live.filter { $0.section == section && !hidden.contains($0) }
+                    if !modules.isEmpty {
+                        Section(section.title) {
+                            ForEach(modules) { module in
+                                Label { Text(module.title) } icon: {
+                                    Image(systemName: module.symbol).foregroundStyle(module.tint)
+                                }
+                                .tag(Pane.module(module))
+                                .accessibilityIdentifier("sidebar.\(module.rawValue)")
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Label("Quick capture", systemImage: "plus.circle.fill")
+                        .tag(Pane.capture)
+                        .accessibilityIdentifier("sidebar.capture")
+                    Label("Settings", systemImage: "gearshape")
+                        .tag(Pane.settings)
+                        .accessibilityIdentifier("sidebar.settings")
+                }
+            }
+            .navigationTitle("Ironloop")
+        } detail: {
+            NavigationStack {
+                switch pane ?? .home {
+                case .home:
+                    HomeDashboard { pane = .module($0) }
+                        .overlay(alignment: .bottomTrailing) {
+                            Button { pane = .capture } label: { CaptureButton() }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Quick capture")
+                                .accessibilityIdentifier("home.capture")
+                                .padding(.trailing, 28)
+                                .padding(.bottom, 24)
+                        }
+                case .module(let m): ModuleScreen(module: m)
+                case .capture: CaptureView()
+                case .settings: SettingsView()
+                }
+            }
+            // Each pick starts its own fresh stack, as in Settings.
+            .id(pane)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: phase) { _, new in
+            if new == .active, let m = DeepLink.pending {
+                DeepLink.pending = nil
+                pane = .module(m)
+            }
+        }
+    }
+}
+
+private struct CaptureButton: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.title2.weight(.semibold))
+            .frame(width: 60, height: 60)
+            .background(Color.pink.gradient, in: Circle())
+            .foregroundStyle(.white)
+            .shadow(color: .pink.opacity(0.35), radius: 12, y: 6)
+    }
+}
+
+/// A module's own screen.
+struct ModuleScreen: View {
+    let module: Module
+
+    var body: some View {
+        switch module {
+        case .gym: GymView()
+        case .meds: MedsView()
+        case .medCabinet: CabinetView(kind: .medical)
+        case .homeCabinet: CabinetView(kind: .home)
+        case .dues: DuesView()
+        case .habits: HabitsView()
+        case .countdowns: CountdownsView()
+        case .emergency: EmergencyView()
+        case .goals: GoalsView()
+        case .air: AirView()
+        case .vault: VaultView()
+        case .health: HealthRecordsView()
+        case .body: BodyView()
+        case .recipes: RecipesView()
+        }
+    }
+}
+
+/// The tiles: one per live module with its status, grouped by section. Two across on iPhone,
+/// more as the space widens on iPad.
+struct HomeDashboard: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \WorkoutDay.order) private var gymDays: [WorkoutDay]
     @Query private var meds: [Medication]
@@ -18,41 +161,47 @@ struct HomeView: View {
     @Query(sort: \BodyReading.date, order: .reverse) private var bodyReadings: [BodyReading]
     @Query private var recipes: [Recipe]
 
-    @Environment(\.scenePhase) private var phase
-    @State private var path: [Module] = []
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
+    @State private var width: CGFloat = 0
+    let open: (Module) -> Void
 
+    /// Tiles per row: two on a phone, up to four on a wide iPad.
+    private var perRow: Int { min(4, max(2, Int((width + 14) / 230))) }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                        .padding(.leading, 4)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                    .padding(.leading, 4)
 
-                    let hidden = Module.hidden(hiddenRaw)
-                    ForEach(HomeSection.allCases) { section in
-                        let modules = Module.live.filter { $0.section == section && !hidden.contains($0) }
-                        if !modules.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(section.title)
-                                    .font(.title3.bold())
-                                    .padding(.leading, 4)
-                                // Plain rows (not lazy) so every tile always exists; a lone tile spans the row.
-                                VStack(spacing: 14) {
-                                    ForEach(Array(stride(from: 0, to: modules.count, by: 2)), id: \.self) { i in
-                                        HStack(spacing: 14) {
-                                            ForEach(modules[i..<min(i + 2, modules.count)]) { module in
-                                                NavigationLink(value: module) {
-                                                    ModuleTile(module: module, status: status(for: module),
-                                                               wide: i + 1 >= modules.count)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .accessibilityIdentifier("home.\(module.rawValue)")
+                let hidden = Module.hidden(hiddenRaw)
+                let n = perRow
+                ForEach(HomeSection.allCases) { section in
+                    let modules = Module.live.filter { $0.section == section && !hidden.contains($0) }
+                    if !modules.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(section.title)
+                                .font(.title3.bold())
+                                .padding(.leading, 4)
+                            // Plain rows (not lazy) so every tile always exists. On a phone a lone
+                            // tile spans the row; on iPad the row keeps its columns.
+                            VStack(spacing: 14) {
+                                ForEach(Array(stride(from: 0, to: modules.count, by: n)), id: \.self) { i in
+                                    let row = Array(modules[i..<min(i + n, modules.count)])
+                                    HStack(spacing: 14) {
+                                        ForEach(row) { module in
+                                            Button { open(module) } label: {
+                                                ModuleTile(module: module, status: status(for: module),
+                                                           wide: n == 2 && i + 1 >= modules.count)
                                             }
+                                            .buttonStyle(.plain)
+                                            .accessibilityIdentifier("home.\(module.rawValue)")
+                                        }
+                                        if n > 2 {
+                                            ForEach(row.count..<n, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
                                         }
                                     }
                                 }
@@ -60,62 +209,20 @@ struct HomeView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 100)
             }
-            .moduleBackground()
-            .navigationTitle(greeting)
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
-                        .accessibilityLabel("Settings")
-                        .accessibilityIdentifier("home.settings")
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                NavigationLink {
-                    CaptureView()
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.title2.weight(.semibold))
-                        .frame(width: 60, height: 60)
-                        .background(Color.pink.gradient, in: Circle())
-                        .foregroundStyle(.white)
-                        .shadow(color: .pink.opacity(0.35), radius: 12, y: 6)
-                }
-                .accessibilityLabel("Quick capture")
-                .accessibilityIdentifier("home.capture")
-                .padding(.trailing, 22)
-                .padding(.bottom, 16)
-            }
-            .onChange(of: phase) { _, new in
-                if new == .background { BackupManager.shared.backUpIfDue() }
-                if new == .active, let m = DeepLink.pending {
-                    DeepLink.pending = nil
-                    path = [m]
-                }
-            }
-            .navigationDestination(for: Module.self) { module in
-                switch module {
-                case .gym: GymView()
-                case .meds: MedsView()
-                case .medCabinet: CabinetView(kind: .medical)
-                case .homeCabinet: CabinetView(kind: .home)
-                case .dues: DuesView()
-                case .habits: HabitsView()
-                case .countdowns: CountdownsView()
-                case .emergency: EmergencyView()
-                case .goals: GoalsView()
-                case .air: AirView()
-                case .vault: VaultView()
-                case .health: HealthRecordsView()
-                case .body: BodyView()
-                case .recipes: RecipesView()
-                default: EmptyView()
-                }
-            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 100)
+            .frame(maxWidth: 1100)
+            .frame(maxWidth: .infinity)
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { width = g.size.width - 40 }
+                    .onChange(of: g.size.width) { _, w in width = w - 40 }
+            })
         }
+        .moduleBackground()
+        .navigationTitle(greeting)
+        .navigationBarTitleDisplayMode(.large)
     }
 
     private var greeting: String {

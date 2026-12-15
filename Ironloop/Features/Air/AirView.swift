@@ -29,6 +29,7 @@ struct AirView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
+            .readableColumn()
         }
         .moduleBackground()
         .navigationTitle("Air")

@@ -58,6 +58,7 @@ struct RecipesView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
+            .readableColumn()
         }
         .searchable(text: $search, prompt: "Dish or ingredient")
         .moduleBackground()

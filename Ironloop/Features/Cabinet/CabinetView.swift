@@ -51,6 +51,7 @@ struct CabinetView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
+            .readableColumn()
         }
         .moduleBackground()
         .searchable(text: $search, prompt: kind == .medical ? "Name or what it's for" : "Search")

@@ -82,9 +82,18 @@ enum AppStore {
 }
 
 struct RootView: View {
+    @Environment(\.horizontalSizeClass) private var size
+    @Environment(\.scenePhase) private var phase
+
     var body: some View {
-        HomeView()
-            .modifier(GymRegistry())
+        Group {
+            // iPad gets a sidebar; iPhone, and an iPad window narrowed in Split View, the tiles.
+            if size == .regular { SplitHomeView() } else { HomeView() }
+        }
+        .modifier(GymRegistry())
+        .onChange(of: phase) { _, new in
+            if new == .background { BackupManager.shared.backUpIfDue() }
+        }
     }
 }
 

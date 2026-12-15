@@ -142,6 +142,7 @@ struct GoalsView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
+            .readableColumn()
         }
         .moduleBackground()
         .navigationTitle("Goals")

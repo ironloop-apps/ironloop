@@ -142,6 +142,11 @@ struct Chip: View {
 }
 
 extension View {
+    /// Keeps a screen's content to a comfortable reading width on iPad, centred. No effect on iPhone.
+    func readableColumn(_ width: CGFloat = 720) -> some View {
+        frame(maxWidth: width).frame(maxWidth: .infinity)
+    }
+
     /// Standard background for module screens.
     func moduleBackground() -> some View {
         background(Color(.systemGroupedBackground).ignoresSafeArea())

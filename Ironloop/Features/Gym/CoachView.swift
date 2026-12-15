@@ -75,6 +75,7 @@ struct CoachView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
+            .readableColumn()
         }
         .moduleBackground()
         .navigationTitle("Ask the coach")

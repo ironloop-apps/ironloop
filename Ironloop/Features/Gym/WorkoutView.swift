@@ -124,6 +124,7 @@ struct WorkoutView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 120)
+            .readableColumn()
         }
         // Finishing an exercise brings the next one into view.
         .onChange(of: currentID) { old, new in
@@ -748,6 +749,7 @@ private struct RestBanner: View {
             .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
             .padding(.horizontal, 16)
             .padding(.bottom, 6)
+            .readableColumn(560)
             .accessibilityIdentifier("rest.banner")
         }
     }

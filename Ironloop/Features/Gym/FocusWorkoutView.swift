@@ -15,6 +15,7 @@ struct FocusWorkoutSheet: View {
     @State private var seed: UInt64?
     @State private var day: ProgramDay?
     @State private var saved = false
+    @State private var guide: Exercise?
 
     private let tint = Module.gym.tint
 
@@ -69,7 +70,7 @@ struct FocusWorkoutSheet: View {
                     } header: {
                         Text("\(day.slots.count) exercises · about \(GymPlan.estimatedMinutes(day)) min")
                     } footer: {
-                        Text("Tap ↻ to swap one exercise, swipe to remove it. Ones you've done before come up more, so your weights carry on.")
+                        Text("Tap a photo for how to do it, ↻ to swap one exercise, swipe to remove it. Ones you've done before come up more, so your weights carry on.")
                     }
                 }
             }
@@ -94,6 +95,7 @@ struct FocusWorkoutSheet: View {
                     }
                 }
             }
+            .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
             .onChange(of: areas) { rebuild() }
             .onChange(of: minutes) { rebuild() }
             .onChange(of: seed) { rebuild() }
@@ -126,7 +128,13 @@ struct FocusWorkoutSheet: View {
     private func row(_ slot: ProgramDay.Slot, at i: Int) -> some View {
         let ex = ExerciseLibrary.exercise(slot.exerciseID)
         return HStack(spacing: 12) {
-            if let ex { ExerciseThumb(exercise: ex, size: 56) }
+            if let ex {
+                // Same as the workout and plan rows: the photo opens the form guide.
+                Button { guide = ex } label: { ExerciseThumb(exercise: ex, size: 56) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Form guide for \(ex.name)")
+                    .accessibilityIdentifier("focus.guide.\(i)")
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(ex?.name ?? slot.exerciseID).font(.body.weight(.medium))
                 Text("\(slot.prescription.label) \(ex?.measure.unit ?? "reps") · rest \(RestFormat.short(slot.restSeconds))")

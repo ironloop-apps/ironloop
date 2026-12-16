@@ -31,6 +31,14 @@ final class ScreenshotTests: XCTestCase {
         snap("03d-plan-slot-guide")
         back()
         press("Done")
+        // Adding an exercise: its photo opens the form guide without picking it.
+        tap("day.add")
+        tap("pickguide.goblet-squat")
+        XCTAssertNotNil(element("detail.photos", timeout: 3), "picker photo did not open the guide")
+        snap("03e-pick-guide")
+        back()
+        XCTAssertTrue(app.buttons["pick.goblet-squat"].waitForExistence(timeout: 3), "guide did not go back to the picker")
+        press("Cancel")
         back()
         back()
 
@@ -185,6 +193,11 @@ final class ScreenshotTests: XCTestCase {
         tap("focus.area.arms")
         XCTAssertTrue(app.buttons["focus.swap.0"].waitForExistence(timeout: 3), "no exercises built")
         snap("17-focus-chest-arms")
+        // The photo opens the form guide while planning, like in a workout.
+        tap("focus.guide.0")
+        XCTAssertNotNil(element("detail.photos", timeout: 3), "builder photo did not open the guide")
+        snap("17a-focus-guide")
+        back()
         tap("focus.swap.0")
         snap("17b-focus-swapped")
         tap("focus.start")

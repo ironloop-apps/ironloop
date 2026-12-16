@@ -24,6 +24,7 @@ struct LibraryView: View {
     @State private var category: Exercise.Category?
     @State private var gear: Exercise.Gear?
     @State private var creating = false
+    @State private var guide: Exercise?
 
     private var pool: [Exercise] {
         let mine = customs.map(\.exercise)
@@ -97,6 +98,7 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library.new")
             }
         }
+        .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
         .sheet(isPresented: $creating) {
             CustomExerciseEditView(existing: nil) { created in
                 if let onPick { onPick(created) } else { scope = .mine }
@@ -107,8 +109,7 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func row(_ ex: Exercise) -> some View {
-        let label = HStack(spacing: 12) {
-            ExerciseThumb(exercise: ex)
+        let text = HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(ex.name).lineLimit(2)
                 Text(subtitle(ex)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -122,12 +123,22 @@ struct LibraryView: View {
             }
         }
         if let onPick {
-            Button { onPick(ex) } label: { label.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("pick.\(ex.id)")
+            // Picking: the photo opens the form guide, the rest of the row picks the exercise.
+            HStack(spacing: 12) {
+                Button { guide = ex } label: { ExerciseThumb(exercise: ex) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Form guide for \(ex.name)")
+                    .accessibilityIdentifier("pickguide.\(ex.id)")
+                Button { onPick(ex) } label: { text.contentShape(Rectangle()) }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("pick.\(ex.id)")
+            }
         } else {
-            NavigationLink { ExerciseDetailView(exercise: ex) } label: { label }
-                .accessibilityIdentifier("library.\(ex.id)")
+            NavigationLink { ExerciseDetailView(exercise: ex) } label: {
+                HStack(spacing: 12) { ExerciseThumb(exercise: ex); text }
+            }
+            .accessibilityIdentifier("library.\(ex.id)")
         }
     }
 

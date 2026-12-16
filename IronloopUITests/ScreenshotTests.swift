@@ -18,6 +18,12 @@ final class ScreenshotTests: XCTestCase {
         tap("home.gym")
         XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "start button missing")
         snap("02-gym")
+        // Today's exercises on the Gym screen open their form guide.
+        tap("gym.exercise.0")
+        XCTAssertNotNil(element("detail.photos", timeout: 3), "Gym screen exercise did not open the guide")
+        snap("02b-gym-exercise-guide")
+        back()
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 3), "guide did not go back to Gym")
 
         tap("gym.plan")
         snap("03a-plan")
@@ -154,8 +160,13 @@ final class ScreenshotTests: XCTestCase {
         // Closing a workout keeps it in progress; the Gym screen lists its exercises.
         tap("workout.close")
         XCTAssertTrue(app.buttons["gym.resume"].waitForExistence(timeout: 5), "resume missing")
-        XCTAssertTrue(app.buttons["gym.progressList"].exists, "in-progress exercise list missing")
+        XCTAssertTrue(app.buttons["gym.resumeRow.0"].exists, "in-progress exercise list missing")
         snap("12-gym-in-progress")
+        // Its photos open the form guide; the rest of a row resumes.
+        tap("gym.progressGuide.0")
+        XCTAssertNotNil(element("detail.photos", timeout: 3), "in-progress photo did not open the guide")
+        snap("12b-gym-progress-guide")
+        back()
     }
 
     func testGymPickDayAndLogPast() {

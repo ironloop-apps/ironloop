@@ -26,6 +26,8 @@ struct GymView: View {
     @State private var chosenDayID: String?
     @State private var focusing = false
     @State private var pendingFocus: ProgramDay?
+    /// The exercise whose form guide is open, from a row on this screen.
+    @State private var guide: Exercise?
 
     private var history: GymHistory { GymHistory(sessions) }
     private var unfinished: WorkoutSession? { sessions.first { !$0.isFinished } }
@@ -75,6 +77,7 @@ struct GymView: View {
         .navigationTitle("Gym")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
+        .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
         .fullScreenCover(item: $open, onDismiss: { chosenDayID = nil }) { item in
             WorkoutView(session: item.session, history: history, past: item.past)
         }
@@ -211,18 +214,27 @@ struct GymView: View {
                 let rows = day.slots.compactMap { slot in ExerciseLibrary.exercise(slot.exerciseID).map { (slot, $0) } }
                 ForEach(Array(rows.enumerated()), id: \.element.0.id) { i, row in
                     let slot = row.0, ex = row.1
-                    HStack(spacing: 14) {
-                        ExerciseThumb(exercise: ex, size: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ex.name).font(.body.weight(.medium))
-                            Text(TargetFormat.short(history.target(for: slot), prescription: slot.prescription, measure: ex.measure))
-                                .font(.footnote.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                    // Tap an exercise for its form guide before you start.
+                    Button { guide = ex } label: {
+                        HStack(spacing: 14) {
+                            ExerciseThumb(exercise: ex, size: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ex.name).font(.body.weight(.medium))
+                                Text(TargetFormat.short(history.target(for: slot), prescription: slot.prescription, measure: ex.measure))
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
-                        Spacer()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("gym.exercise.\(i)")
                     if i < rows.count - 1 {
                         Divider().padding(.leading, 66)
                     }
@@ -235,41 +247,48 @@ struct GymView: View {
     private func progressList(_ session: WorkoutSession) -> some View {
         let ids = session.exerciseIDs.filter { ExerciseLibrary.exercise($0) != nil && !session.sets(for: $0).isEmpty }
         let current = ids.first { id in session.sets(for: id).contains { !$0.done } }
-        return Button { active = session } label: {
-            Card(padding: 6) {
-                VStack(spacing: 0) {
-                    ForEach(Array(ids.enumerated()), id: \.element) { i, id in
-                        let ex = ExerciseLibrary.exercise(id)!
-                        let sets = session.sets(for: id)
-                        let done = sets.filter(\.done).count
-                        let complete = done == sets.count
-                        HStack(spacing: 14) {
-                            ExerciseThumb(exercise: ex, size: 40)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ex.name).font(.body.weight(id == current ? .semibold : .medium))
-                                Text(id == current ? "Up now · \(done) of \(sets.count) sets" : "\(done) of \(sets.count) sets")
-                                    .font(.footnote.monospacedDigit())
-                                    .foregroundStyle(id == current ? tint : .secondary)
+        return Card(padding: 6) {
+            VStack(spacing: 0) {
+                ForEach(Array(ids.enumerated()), id: \.element) { i, id in
+                    let ex = ExerciseLibrary.exercise(id)!
+                    let sets = session.sets(for: id)
+                    let done = sets.filter(\.done).count
+                    let complete = done == sets.count
+                    HStack(spacing: 14) {
+                        // The photo opens the form guide; the rest of the row resumes.
+                        Button { guide = ex } label: { ExerciseThumb(exercise: ex, size: 40) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Form guide for \(ex.name)")
+                            .accessibilityIdentifier("gym.progressGuide.\(i)")
+                        Button { active = session } label: {
+                            HStack(spacing: 14) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ex.name).font(.body.weight(id == current ? .semibold : .medium))
+                                    Text(id == current ? "Up now · \(done) of \(sets.count) sets" : "\(done) of \(sets.count) sets")
+                                        .font(.footnote.monospacedDigit())
+                                        .foregroundStyle(id == current ? tint : .secondary)
+                                }
+                                Spacer()
+                                if complete {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(tint)
+                                }
                             }
-                            Spacer()
-                            if complete {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(tint)
-                            }
+                            .contentShape(Rectangle())
                         }
-                        .opacity(complete ? 0.6 : 1)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        if i < ids.count - 1 {
-                            Divider().padding(.leading, 66)
-                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("gym.resumeRow.\(i)")
+                    }
+                    .opacity(complete ? 0.6 : 1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    if i < ids.count - 1 {
+                        Divider().padding(.leading, 66)
                     }
                 }
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("gym.progressList")
     }
 
     private var planLine: String {

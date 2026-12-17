@@ -106,7 +106,7 @@ private func dayText(_ days: Int) -> String {
 
 private func money(_ amount: Double?) -> String? {
     guard let amount, amount > 0 else { return nil }
-    return amount.formatted(.currency(code: Locale.current.currency?.identifier ?? "INR").precision(.fractionLength(0)))
+    return "₹\(Int(amount).formatted())"  // as on the Dues screen
 }
 
 // MARK: - Meds
@@ -636,11 +636,11 @@ struct TodayWidgetView: View {
                             .foregroundStyle(.white)
                             .frame(width: 24, height: 24)
                             .background(row.tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        Text(row.title).font(.subheadline.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                        Text(row.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(1).layoutPriority(1)
                         Spacer(minLength: 4)
                         Text(row.detail)
                             .font(.caption)
-                            .foregroundStyle(row.urgent ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(row.urgent ? Color.red : Color.secondary)
                             .lineLimit(1)
                     }
                 }

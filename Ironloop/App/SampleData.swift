@@ -9,6 +9,11 @@ enum SampleData {
         let today = cal.startOfDay(for: .now)
         GymSeed.seedPlanIfNeeded(context, force: true)
         CaptureLists.seedIfNeeded(context, force: true)
+        // A few open items, so Capture and the list widgets have something to show.
+        for (text, list) in [("Renew passport", "todo"), ("Book car service", "todo"), ("Call the bank about the card", "todo"),
+                             ("Buy Milk", "shopping"), ("Buy Eggs", "shopping"), ("Buy Coffee beans", "shopping")] {
+            context.insert(CaptureItem(text: text, list: list))
+        }
         // Six sessions over the last two weeks, alternating A/B, with steady progress.
         for n in 0..<6 {
             let daysAgo = 15 - n * 2 - (n / 2)

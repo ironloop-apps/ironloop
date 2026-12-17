@@ -39,11 +39,42 @@ targets:
         NSMicrophoneUsageDescription: Dictate quick-capture notes.
         NSSpeechRecognitionUsageDescription: Turn quick-capture dictation into text.
         NSLocationWhenInUseUsageDescription: Show air quality and weather for your area. Your location is rounded to about 10 km before it is used.
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.ironloop.links
+            CFBundleURLSchemes: [ironloop]
+    dependencies:
+      - target: IronloopWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.ironloop.Ironloop
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Home and Lock Screen widgets, the rest timer Live Activity and Control Center buttons.
+  # Shares Ironloop/Shared with the app; reads the snapshot the app writes to the App Group.
+  IronloopWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: IronloopWidgets
+      - path: Ironloop/Shared
+      - path: Ironloop/Core/Habits/HabitLogic.swift
+      - path: Ironloop/Core/Dues/DueLogic.swift
+      - path: Ironloop/Core/Countdowns/CountdownLogic.swift
+    info:
+      path: IronloopWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ironloop
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.ironloop.Ironloop.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
+        SKIP_INSTALL: "YES"
   IronloopTests:
     type: bundle.unit-test
     platform: iOS

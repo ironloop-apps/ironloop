@@ -28,6 +28,7 @@ let logic = [
     "Ironloop/Core/Recipes/RecipeLogic.swift",
     "Ironloop/Core/Reminders/ReminderPlan.swift",
     "Ironloop/Core/ShoppingLogic.swift",
+    "Ironloop/Shared/WidgetData.swift",
     "LinuxShims/ServerConfig.swift",
 ]
 
@@ -46,6 +47,7 @@ let tests = [
     "MedScheduleTests.swift",
     "ProgressionTests.swift",
     "ReminderPlanTests.swift",
+    "WidgetDataTests.swift",
 ]
 
 let package = Package(

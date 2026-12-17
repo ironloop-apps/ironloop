@@ -5,6 +5,8 @@ import SwiftUI
 struct HomeView: View {
     @Environment(\.scenePhase) private var phase
     @State private var path: [Module] = []
+    /// Quick capture opened from a widget or control.
+    @State private var capturing = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -24,12 +26,18 @@ struct HomeView: View {
                         .padding(.bottom, 16)
                 }
                 .navigationDestination(for: Module.self) { ModuleScreen(module: $0) }
+                .navigationDestination(isPresented: $capturing) { CaptureView() }
+        }
+        .onChange(of: DeepLink.shared.target, initial: true) { _, target in
+            guard let target else { return }
+            DeepLink.shared.target = nil
+            switch target {
+            case .module(let m): path = [m]
+            case .capture: path = []; capturing = true
+            }
         }
         .onChange(of: phase) { _, new in
-            if new == .active, let m = DeepLink.pending {
-                DeepLink.pending = nil
-                path = [m]
-            }
+            if new == .active { DeepLink.takeFromWidgets() }
         }
     }
 }
@@ -99,11 +107,16 @@ struct SplitHomeView: View {
             .id(pane)
         }
         .navigationSplitViewStyle(.balanced)
-        .onChange(of: phase) { _, new in
-            if new == .active, let m = DeepLink.pending {
-                DeepLink.pending = nil
-                pane = .module(m)
+        .onChange(of: DeepLink.shared.target, initial: true) { _, target in
+            guard let target else { return }
+            DeepLink.shared.target = nil
+            switch target {
+            case .module(let m): pane = .module(m)
+            case .capture: pane = .capture
             }
+        }
+        .onChange(of: phase) { _, new in
+            if new == .active { DeepLink.takeFromWidgets() }
         }
     }
 }

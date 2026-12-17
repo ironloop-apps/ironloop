@@ -1,0 +1,144 @@
+import XCTest
+@testable import Ironloop
+
+final class WidgetDataTests: XCTestCase {
+    private var cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        return c
+    }()
+
+    private func at(_ day: Int, _ h: Int, _ m: Int = 0) -> Date {
+        cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))!
+    }
+
+    private func snapshot() -> WidgetSnapshot {
+        let a = UUID(), b = UUID()
+        var s = WidgetSnapshot(made: at(17, 8))
+        s.hasMeds = true
+        s.doses = [
+            .init(medID: a, name: "A", amount: "", time: at(17, 9), taken: true),
+            .init(medID: b, name: "B", amount: "", time: at(17, 13)),
+            .init(medID: a, name: "A", amount: "", time: at(17, 21)),
+            .init(medID: a, name: "A", amount: "", time: at(18, 9)),
+        ]
+        return s
+    }
+
+    func testMedsSummaryLateAndNext() {
+        let s = snapshot()
+        let noon = s.meds(at: at(17, 12, 50), calendar: cal)
+        XCTAssertEqual(noon.total, 3)
+        XCTAssertEqual(noon.taken, 1)
+        XCTAssertEqual(noon.late, 0)
+        XCTAssertEqual(noon.next?.name, "B")
+        XCTAssertEqual(noon.pendingNow.map(\.name), ["B"], "due within half an hour counts as now")
+
+        let later = s.meds(at: at(17, 14), calendar: cal)
+        XCTAssertEqual(later.late, 1, "over half an hour past and not taken")
+        XCTAssertEqual(later.next?.name, "B", "a late dose comes before later ones")
+    }
+
+    func testAllTakenShowsTomorrowsFirst() {
+        var s = snapshot()
+        for i in s.doses.indices where cal.isDate(s.doses[i].time, inSameDayAs: at(17, 0)) { s.doses[i].taken = true }
+        let m = s.meds(at: at(17, 22), calendar: cal)
+        XCTAssertTrue(m.nextIsTomorrow)
+        XCTAssertEqual(m.next?.time, at(18, 9))
+        XCTAssertTrue(m.pendingNow.isEmpty)
+    }
+
+    func testTakeDueMarksOnlyDosesDueNow() {
+        var s = snapshot()
+        s.apply(.takeDue(at: at(17, 12, 45)), calendar: cal)
+        XCTAssertTrue(s.doses[1].taken, "13:00 is within half an hour")
+        XCTAssertFalse(s.doses[2].taken, "21:00 is not due yet")
+        XCTAssertFalse(s.doses[3].taken, "tomorrow's dose stays")
+    }
+
+    func testTakeOneDose() {
+        var s = snapshot()
+        let d = s.doses[2]
+        s.apply(.takeDose(medID: d.medID, time: d.time, at: at(17, 20)), calendar: cal)
+        XCTAssertTrue(s.doses[2].taken)
+        XCTAssertFalse(s.doses[3].taken, "same medicine, other day")
+    }
+
+    func testHabitToggleAndSchedule() {
+        var s = WidgetSnapshot()
+        let id = UUID()
+        // 17 Dec 2026 is a Thursday (weekday 5).
+        s.habits = [.init(id: id, name: "Read", symbol: "book", weekdays: [], doneDays: []),
+                    .init(id: UUID(), name: "Gym", symbol: "x", weekdays: [2, 4, 6], doneDays: [])]
+        XCTAssertEqual(s.habitsToday(at: at(17, 10), calendar: cal).map(\.habit.name), ["Read"])
+        s.apply(.habit(id: id, day: at(17, 10), done: true), calendar: cal)
+        XCTAssertEqual(s.habitsToday(at: at(17, 23), calendar: cal).first?.done, true)
+        XCTAssertEqual(s.habitsToday(at: at(18, 1), calendar: cal).first?.done, false, "a new day starts unticked")
+        s.apply(.habit(id: id, day: at(17, 11), done: false), calendar: cal)
+        XCTAssertEqual(s.habitsToday(at: at(17, 23), calendar: cal).first?.done, false)
+    }
+
+    func testItemDoneLeavesTheList() {
+        var s = WidgetSnapshot()
+        let keep = UUID(), drop = UUID()
+        s.lists = [.init(key: "shopping", name: "Shopping", symbol: "cart", items: [.init(id: keep, text: "Milk"), .init(id: drop, text: "Eggs")])]
+        s.apply(.itemDone(id: drop))
+        XCTAssertEqual(s.lists[0].items.map(\.id), [keep])
+        XCTAssertEqual(s.list("shopping")?.name, "Shopping")
+        XCTAssertEqual(s.list(nil)?.key, "shopping", "no To-do list: the first list")
+    }
+
+    func testDuesAndCountdowns() {
+        var s = WidgetSnapshot()
+        s.dues = [.init(id: UUID(), name: "Later", symbol: "", due: at(25, 0), paid: false),
+                  .init(id: UUID(), name: "Paid", symbol: "", due: at(18, 0), paid: true),
+                  .init(id: UUID(), name: "Late", symbol: "", due: at(15, 0), paid: false)]
+        XCTAssertEqual(s.openDues(at: at(17, 10), calendar: cal).map(\.due.name), ["Late", "Later"])
+        XCTAssertEqual(s.openDues(at: at(17, 10), calendar: cal).first?.days, -2)
+
+        s.countdowns = [.init(id: UUID(), title: "Birthday", symbol: "", date: cal.date(from: DateComponents(year: 1990, month: 12, day: 20))!, since: false, yearly: true),
+                        .init(id: UUID(), title: "Past", symbol: "", date: at(1, 0), since: false, yearly: false),
+                        .init(id: UUID(), title: "Quit", symbol: "", date: at(1, 0), since: true, yearly: false)]
+        let up = s.upcomingCountdowns(at: at(17, 10), calendar: cal)
+        XCTAssertEqual(up.map(\.item.title), ["Birthday"])
+        XCTAssertEqual(up.first?.days, 3)
+    }
+
+    func testRefreshDates() {
+        let s = snapshot()
+        let now = at(17, 12)
+        let dates = s.refreshDates(from: now, calendar: cal)
+        XCTAssertEqual(dates.first, now)
+        XCTAssertTrue(dates.contains(at(17, 13)))
+        XCTAssertTrue(dates.contains(at(17, 13, 30).addingTimeInterval(1)), "redraw when it becomes late")
+        XCTAssertTrue(dates.contains(at(18, 0)), "midnight")
+        XCTAssertFalse(dates.contains(at(17, 9)), "taken doses don't need a redraw")
+        XCTAssertTrue(dates.allSatisfy { $0 <= now.addingTimeInterval(24 * 3600) })
+    }
+
+    func testStoreRoundTripAndQueue() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("widget-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var s = snapshot()
+        XCTAssertTrue(WidgetStore.write(s, in: dir))
+        s.made = s.made.addingTimeInterval(60)
+        XCTAssertFalse(WidgetStore.write(s, in: dir), "same content, new time: nothing to reload")
+        XCTAssertEqual(WidgetStore.read(in: dir)?.doses.count, 4)
+
+        let d = s.doses[1]
+        WidgetStore.record(.takeDose(medID: d.medID, time: d.time, at: at(17, 13)), in: dir)
+        XCTAssertEqual(WidgetStore.read(in: dir)?.doses[1].taken, true, "the widget shows the tap at once")
+        XCTAssertEqual(WidgetStore.drain(in: dir).count, 1)
+        XCTAssertTrue(WidgetStore.drain(in: dir).isEmpty)
+
+        WidgetStore.requestOpen(URL(string: "ironloop://capture")!, in: dir)
+        XCTAssertEqual(WidgetStore.takeOpenRequest(in: dir)?.absoluteString, "ironloop://capture")
+        XCTAssertNil(WidgetStore.takeOpenRequest(in: dir))
+    }
+
+    func testGroupID() {
+        XCTAssertEqual(WidgetStore.groupID(bundleID: "com.example.app"), "group.com.example.app")
+        XCTAssertEqual(WidgetStore.groupID(bundleID: "com.example.app.widgets"), "group.com.example.app")
+        XCTAssertNil(WidgetStore.groupID(bundleID: nil))
+    }
+}

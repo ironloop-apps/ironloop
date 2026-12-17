@@ -362,6 +362,14 @@ struct WorkoutView: View {
         let end = Date().addingTimeInterval(TimeInterval(seconds))
         restEnds = end
         RestNotifier.schedule(at: end)
+        // Lock Screen / Dynamic Island: what's next once the rest is over.
+        var next = "Next set"
+        if let id = currentID, let ex = ExerciseLibrary.exercise(id) {
+            let sets = session.sets(for: id)
+            let n = (sets.firstIndex { !$0.done } ?? 0) + 1
+            next = "\(ex.name) · set \(n) of \(sets.count)"
+        }
+        RestLive.start(ends: end, workout: Self.title(of: session, days: days.map(\.program)), next: next)
     }
 
     private func finish() {
@@ -778,6 +786,7 @@ enum RestNotifier {
 
     static func cancel() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+        Task { @MainActor in RestLive.end() }
     }
 }
 

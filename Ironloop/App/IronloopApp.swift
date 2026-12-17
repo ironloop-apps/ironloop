@@ -20,6 +20,7 @@ struct IronloopApp: App {
         if testing { UserDefaults.standard.removeObject(forKey: Module.hiddenKey) }
         if !testing { BackupManager.applyPendingRestore() }
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
+        WidgetSync.start(container: container)
     }
 
     var body: some Scene {
@@ -29,13 +30,18 @@ struct IronloopApp: App {
         .modelContainer(container)
         .onChange(of: phase) { _, now in
             // Re-plan reminders whenever the app comes forward, so they never run out.
+            // Widgets: apply taps made while the app was away and refresh what they show.
+            if now != .inactive { WidgetSync.refresh() }
             guard now == .active else { return }
             Reminders.refreshAll(context: container.mainContext)
             // A paid bill's next cycle needs its calendar alarm even if Dues is never opened.
             Task { await DueCalendar.sync(context: container.mainContext, ask: false) }
         }
         .backgroundTask(.appRefresh(Reminders.refreshTask)) {
-            await MainActor.run { Reminders.refreshAll(context: IntentStore.container.mainContext) }
+            await MainActor.run {
+                Reminders.refreshAll(context: IntentStore.container.mainContext)
+                WidgetSync.refresh()
+            }
             await DueCalendar.sync(context: IntentStore.container.mainContext, ask: false)
         }
     }
@@ -87,10 +93,18 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            // iPad gets a sidebar; iPhone, and an iPad window narrowed in Split View, the tiles.
-            if size == .regular { SplitHomeView() } else { HomeView() }
+            if ProcessInfo.processInfo.arguments.contains("-widgetGallery") {
+                WidgetGallery()
+            } else if size == .regular {
+                // iPad gets a sidebar; iPhone, and an iPad window narrowed in Split View, the tiles.
+                SplitHomeView()
+            } else {
+                HomeView()
+            }
         }
         .modifier(GymRegistry())
+        // Widget taps and links: ironloop://open/<section>, ironloop://capture.
+        .onOpenURL { DeepLink.handle($0) }
         .onChange(of: phase) { _, new in
             if new == .background { BackupManager.shared.backUpIfDue() }
         }

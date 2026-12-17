@@ -115,6 +115,7 @@ final class AirService: NSObject, ObservableObject, CLLocationManagerDelegate {
             report = r
             error = nil
             if let data = try? JSONEncoder().encode(r) { UserDefaults.standard.set(data, forKey: Self.cacheKey) }
+            WidgetSync.soon()
         } catch {
             self.error = "Couldn't load air and weather. Pull to try again."
         }

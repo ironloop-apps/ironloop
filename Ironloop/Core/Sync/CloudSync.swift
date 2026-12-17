@@ -57,6 +57,7 @@ final class CloudSync: ObservableObject {
             // A new device waits for your plan to arrive before making the starter one.
             GymSeed.seedPlanIfNeeded(context)
             Reminders.refreshAll(context: context)
+            WidgetSync.refresh()
             await DueCalendar.sync(context: context, ask: false)
         }
     }

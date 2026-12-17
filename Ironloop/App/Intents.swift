@@ -123,8 +123,42 @@ struct OpenGymIntent: AppIntent {
 
 /// Where an intent asked the app to open.
 @MainActor
-enum DeepLink {
-    static var pending: Module?
+@Observable
+final class DeepLink {
+    static let shared = DeepLink()
+
+    enum Target: Equatable {
+        case module(Module)
+        case capture
+    }
+
+    /// Where to go next; the home screens watch it and clear it once they've gone there.
+    var target: Target?
+
+    static var pending: Module? {
+        get { if case .module(let m) = shared.target { m } else { nil } }
+        set { shared.target = newValue.map { .module($0) } }
+    }
+
+    /// ironloop://open/<module>, ironloop://capture, ironloop://due/<id> (calendar events).
+    @discardableResult
+    static func handle(_ url: URL) -> Bool {
+        guard url.scheme == "ironloop", let host = url.host() else { return false }
+        switch host {
+        case "capture": shared.target = .capture
+        case "due": shared.target = .module(.dues)
+        case "open":
+            guard let m = Module(rawValue: url.lastPathComponent), m.isLive else { return false }
+            shared.target = .module(m)
+        default: return false
+        }
+        return true
+    }
+
+    /// A control or widget in the extension asked to open somewhere while the app wasn't running.
+    static func takeFromWidgets() {
+        if let url = WidgetStore.takeOpenRequest() { handle(url) }
+    }
 }
 
 struct IronloopShortcuts: AppShortcutsProvider {

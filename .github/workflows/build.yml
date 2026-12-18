@@ -2,7 +2,8 @@ name: build
 
 on:
   push:
-    branches: [main]
+    # test/* branches build and test without releasing; pushed by the bot, so runs show the bot.
+    branches: [main, "test/**"]
   pull_request:
   workflow_dispatch:
 

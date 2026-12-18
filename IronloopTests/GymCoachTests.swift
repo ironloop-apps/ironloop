@@ -41,6 +41,7 @@ final class GymCoachTests: XCTestCase {
         XCTAssertEqual(s[.back]?.lastTrained, daysAgo(9))
         // Helpers don't count as training a muscle.
         XCTAssertNil(s[.arms]?.lastTrained)
+        XCTAssertEqual(s[.arms]?.lastWorked, daysAgo(3))
     }
 
     func testLastTrainedText() {

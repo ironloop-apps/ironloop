@@ -14,14 +14,27 @@ struct FocusWorkoutSheet: View {
     var onStart: (ProgramDay) -> Void = { _ in }
     let onSave: (ProgramDay) -> Void
 
-    @State private var areas: Set<FocusArea> = []
+    @State private var areas: Set<FocusArea>
     @AppStorage("gym.focus.minutes") private var minutes = 60
     @State private var seed: UInt64?
     @State private var day: ProgramDay?
     @State private var saved = false
     @State private var guide: Exercise?
     /// When each muscle was last trained, worked out once when the sheet opens.
-    @State private var status: [FocusArea: GymCoach.AreaStatus] = [:]
+    @State private var status: [FocusArea: GymCoach.AreaStatus]
+
+    init(history: GymHistory, saveOnly: Bool = false, initialAreas: Set<FocusArea> = [], note: String? = nil,
+         onStart: @escaping (ProgramDay) -> Void = { _ in }, onSave: @escaping (ProgramDay) -> Void) {
+        self.history = history
+        self.saveOnly = saveOnly
+        self.initialAreas = initialAreas
+        self.note = note
+        self.onStart = onStart
+        self.onSave = onSave
+        // Set up front, so the sheet opens with the suggestion already built.
+        _areas = State(initialValue: initialAreas)
+        _status = State(initialValue: GymCoach.status(history.done, now: .now))
+    }
 
     private let tint = Module.gym.tint
 
@@ -107,11 +120,7 @@ struct FocusWorkoutSheet: View {
                 }
             }
             .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
-            .onAppear {
-                status = GymCoach.status(history.done, now: .now)
-                if areas.isEmpty, !initialAreas.isEmpty { areas = initialAreas }
-            }
-            .onChange(of: areas) { rebuild() }
+            .onChange(of: areas, initial: true) { rebuild() }
             .onChange(of: minutes) { rebuild() }
             .onChange(of: seed) { rebuild() }
         }
@@ -147,7 +156,7 @@ struct FocusWorkoutSheet: View {
     }
 
     private func caption(_ area: FocusArea) -> String {
-        GymCoach.lastTrainedText(status[area]?.lastTrained, now: .now) ?? "Not yet"
+        GymCoach.lastTrainedText(status[area]?.lastWorked, now: .now) ?? "Not yet"
     }
 
     private func row(_ slot: ProgramDay.Slot, at i: Int) -> some View {

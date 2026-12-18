@@ -88,7 +88,13 @@ struct GymProgressView: View {
                 }
         }
         .chartXAxis(.hidden)
-        .frame(height: 200)
+        // Names beside the bars, not on top of them.
+        .chartYAxis {
+            AxisMarks(position: .leading) { _ in
+                AxisValueLabel().font(.subheadline)
+            }
+        }
+        .frame(height: 220)
         .accessibilityIdentifier("progress.weekSets")
     }
 

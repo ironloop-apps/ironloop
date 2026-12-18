@@ -110,6 +110,8 @@ final class ScreenshotTests: XCTestCase {
         back()
         // The pop animation can swallow the first tap; make sure we're back on Gym.
         if !app.buttons["gym.start"].waitForExistence(timeout: 3) { back() }
+        // The Gym screen keeps its scroll position; Start is at the top.
+        app.swipeDown()
 
         tap("gym.start")
         XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5), "workout did not open")

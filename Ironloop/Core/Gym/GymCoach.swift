@@ -55,6 +55,8 @@ enum GymCoach {
         let area: FocusArea
         /// Last workout where this was the main muscle of at least one exercise.
         var lastTrained: Date?
+        /// Last workout that worked it at all, helpers included.
+        var lastWorked: Date?
         /// Sets in the last 7 days, helpers counted at half.
         var weekSets: Double = 0
         /// Worked hard today or yesterday; core recovers fast, so it never is.
@@ -72,6 +74,7 @@ enum GymCoach {
             for set in w.sets {
                 for (area, sets) in credit(for: set.exerciseID) {
                     if w.date >= weekAgo { out[area]?.weekSets += sets }
+                    if out[area]?.lastWorked.map({ $0 < w.date }) ?? true { out[area]?.lastWorked = w.date }
                     if sets == 1 { primarySets[area, default: 0] += 1 }
                 }
             }

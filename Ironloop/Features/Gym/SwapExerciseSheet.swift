@@ -53,6 +53,7 @@ struct SwapExerciseSheet: View {
         }
         .navigationTitle(ExerciseLibrary.exercise(exerciseID).map { "Instead of \($0.name)" } ?? "Swap exercise")
         .navigationBarTitleDisplayMode(.inline)
+        .tint(Module.gym.tint)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
         }

@@ -264,3 +264,37 @@ enum PlanTemplate: String, CaseIterable, Identifiable {
         }
     }
 }
+
+// MARK: - Swapping during a workout
+
+extension FocusWorkout {
+    struct Alternatives: Equatable {
+        /// Same movement pattern, e.g. another chest press.
+        var sameMove: [String]
+        /// Other guided exercises for the same body part.
+        var sameMuscle: [String]
+    }
+
+    /// What to do instead when an exercise's machine is taken. Ones you've done before come
+    /// first (most often first), then the usual order. Exercises already in the workout are left out.
+    static func alternatives(for id: String, excluding used: Set<String>, familiar: [String: Int] = [:],
+                             limit: Int = 12) -> Alternatives {
+        let skip = used.union([id])
+        func ranked(_ ids: [String]) -> [String] {
+            let unique = ids.reduce(into: [String]()) { if !$0.contains($1) && !skip.contains($1) && ExerciseLibrary.exercise($1) != nil { $0.append($1) } }
+            return unique.enumerated().sorted { a, b in
+                let (fa, fb) = (familiar[a.element] ?? 0, familiar[b.element] ?? 0)
+                return fa != fb ? fa > fb : a.offset < b.offset
+            }.map(\.element)
+        }
+        let buckets = allBuckets.filter { $0.ids.contains(id) }
+        let sameMove = ranked(buckets.flatMap(\.ids))
+        guard let cat = ExerciseLibrary.exercise(id)?.category else { return Alternatives(sameMove: sameMove, sameMuscle: []) }
+        // Bucket exercises of this body part first (they're the well-tested picks), then other guided ones.
+        let area = FocusArea.allCases.first { $0.category == cat }
+        let fromBuckets = (area?.buckets ?? []).flatMap(\.ids)
+        let guided = ExerciseLibrary.guided.filter { $0.category == cat }.map(\.id)
+        let sameMuscle = ranked(fromBuckets + guided).filter { !sameMove.contains($0) }
+        return Alternatives(sameMove: sameMove, sameMuscle: Array(sameMuscle.prefix(limit)))
+    }
+}

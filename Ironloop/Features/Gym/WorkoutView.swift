@@ -84,6 +84,7 @@ struct WorkoutView: View {
                 ForEach(exerciseIDs, id: \.self) { id in
                     if let ex = ExerciseLibrary.exercise(id) {
                         let slot = slot(for: id)
+                        let later: (() -> Void)? = canDoLater(id) ? { withAnimation(.snappy) { doLater(id) } } : nil
                         ExerciseCard(
                             exercise: ex,
                             isCurrent: id == currentID,
@@ -106,6 +107,7 @@ struct WorkoutView: View {
                             onAddSet: { addSet(id) },
                             onRemoveSet: { removeLastSet(id) },
                             onSwap: { swapping = id },
+                            onLater: later,
                             onRemove: { remove(id) }
                         )
                         .id(id)
@@ -220,11 +222,21 @@ struct WorkoutView: View {
         }
         .sheet(item: Binding(get: { swapping.map(SwapTarget.init) }, set: { swapping = $0?.id })) { target in
             NavigationStack {
-                LibraryView { ex in
-                    swap(target.id, to: ex.id)
-                    swapping = nil
-                }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { swapping = nil } } }
+                SwapExerciseSheet(
+                    exerciseID: target.id,
+                    used: Set(exerciseIDs),
+                    history: history,
+                    canDoLater: canDoLater(target.id),
+                    onPick: { id in
+                        swap(target.id, to: id)
+                        swapping = nil
+                    },
+                    onLater: {
+                        doLater(target.id)
+                        swapping = nil
+                    },
+                    onCancel: { swapping = nil }
+                )
             }
         }
     }
@@ -334,6 +346,21 @@ struct WorkoutView: View {
         try? context.save()
     }
 
+    /// Something else is still to do after this one, so it can wait for a busy machine.
+    private func canDoLater(_ id: String) -> Bool {
+        guard !isAfterTheFact else { return false }
+        let pending = exerciseIDs.filter { session.sets(for: $0).contains { !$0.done } }
+        return pending.contains(id) && pending.last != id
+    }
+
+    /// Moves an exercise to the end of today's workout, for when its machine is taken.
+    private func doLater(_ id: String) {
+        if session.order.isEmpty { session.order = exerciseIDs }
+        session.order.removeAll { $0 == id }
+        session.order.append(id)
+        try? context.save()
+    }
+
     private func remove(_ id: String) {
         if session.order.isEmpty { session.order = exerciseIDs }
         for set in session.sets(for: id) { context.delete(set) }
@@ -389,6 +416,10 @@ struct WorkoutView: View {
             session.finishedAt = .now
         }
         try? context.save()
+        if let end = session.finishedAt, session.sets.contains(where: \.done) {
+            HealthWorkouts.save(id: session.id, title: Self.title(of: session, days: days.map(\.program)),
+                                start: session.startedAt, end: end)
+        }
         RestNotifier.cancel()
         dismiss()
     }
@@ -448,6 +479,8 @@ private struct ExerciseCard: View {
     let onAddSet: () -> Void
     let onRemoveSet: () -> Void
     let onSwap: () -> Void
+    /// Put off until the end of the workout; nil when nothing comes after it.
+    var onLater: (() -> Void)?
     let onRemove: () -> Void
 
     var body: some View {
@@ -485,6 +518,9 @@ private struct ExerciseCard: View {
                         Button(action: onRemoveSet) { Label("Remove last set", systemImage: "minus") }
                     }
                     Button(action: onSwap) { Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath") }
+                    if let onLater {
+                        Button(action: onLater) { Label("Do it later", systemImage: "arrow.uturn.down") }
+                    }
                     Button(role: .destructive, action: onRemove) { Label("Remove from workout", systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis.circle.fill")
@@ -506,11 +542,22 @@ private struct ExerciseCard: View {
                     }
                 }
             }
-            Button(action: onAddSet) {
-                Label("Add set", systemImage: "plus").font(.footnote.weight(.semibold))
+            HStack {
+                Button(action: onAddSet) {
+                    Label("Add set", systemImage: "plus").font(.footnote.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("addSet.\(exercise.id)")
+                Spacer()
+                // At the gym the machine is often taken: one tap to come back to it.
+                if isCurrent, let onLater {
+                    Button(action: onLater) {
+                        Label("Machine busy? Do it later", systemImage: "arrow.uturn.down").font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("later.\(exercise.id)")
+                }
             }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("addSet.\(exercise.id)")
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))

@@ -332,6 +332,9 @@ struct GymWidgetView: View {
 
     private var g: WidgetSnapshot.Gym { snapshot.gym }
 
+    /// Why this day, under the title; not while a workout is going.
+    private var reason: String? { g.inProgress ? nil : g.reason }
+
     private var line: String {
         if g.inProgress { return "\(g.setsDone) of \(g.setsTotal) sets done" }
         guard g.title != nil else { return g.hasPlan ? "Plan day has no exercises" : "Set up your plan" }
@@ -344,7 +347,7 @@ struct GymWidgetView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Label(g.inProgress ? "In progress" : "Next workout", systemImage: "dumbbell.fill").font(.headline).widgetAccentable()
                 Text(g.title ?? "Empty workout").lineLimit(1)
-                Text(line).foregroundStyle(.secondary).lineLimit(1)
+                Text(reason ?? line).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .widgetURL(WidgetLink.open("gym"))
@@ -353,9 +356,17 @@ struct GymWidgetView: View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(g.inProgress ? "IN PROGRESS" : "NEXT UP").font(.caption2.weight(.bold)).opacity(0.85)
-                    Text(g.title ?? "Workout").font(.title3.bold()).lineLimit(2).minimumScaleFactor(0.8)
+                    Text(g.title ?? "Workout").font(.title3.bold()).lineLimit(reason == nil ? 2 : 1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
-                    Text(line).font(.caption).opacity(0.9).lineLimit(2)
+                    if let reason {
+                        Label(reason, systemImage: "sparkles")
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(2)
+                    }
+                    // Small has room for one line: the reason says more than the count.
+                    if reason == nil || family != .systemSmall {
+                        Text(line).font(.caption).opacity(0.9).lineLimit(reason == nil ? 2 : 1)
+                    }
                     Label(g.inProgress ? "Resume" : "Start", systemImage: "play.fill")
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 12)

@@ -154,4 +154,43 @@ final class GymCoachTests: XCTestCase {
         XCTAssertEqual(back.reps, 8)
         XCTAssertEqual(Progression.next(for: p, increment: 2.5, last: last, previousMissed: false, daysSinceLast: 5).reason, .addWeight)
     }
+
+    // MARK: Short on time
+
+    func testTrimCutsSetsThenExercisesStartingWithRecentlyWorked() {
+        let day = BeginnerProgram.dayA
+        XCTAssertEqual(GymPlan.estimatedMinutes(day), 40)
+        XCTAssertEqual(GymCoach.shorterLengths(for: day), [20, 30])
+        // Legs yesterday; everything else long ago.
+        let status = GymCoach.status([workout(1, [("goblet-squat", 3)])], now: now, calendar: cal)
+        XCTAssertEqual(GymCoach.trim(day, to: 45, status: status, now: now, calendar: cal), day)
+
+        let thirty = GymCoach.trim(day, to: 30, status: status, now: now, calendar: cal)
+        XCTAssertLessThanOrEqual(GymPlan.estimatedMinutes(thirty), 30)
+        XCTAssertEqual(thirty.slots.map(\.exerciseID), day.slots.map(\.exerciseID))
+        // Bench is a big lift for a muscle that waited longest: it keeps all 3 sets.
+        XCTAssertEqual(thirty.slots.first { $0.exerciseID == "db-bench-press" }?.prescription.sets, 3)
+        XCTAssertEqual(thirty.slots.first { $0.exerciseID == "goblet-squat" }?.prescription.sets, 2)
+
+        let twenty = GymCoach.trim(day, to: 20, status: status, now: now, calendar: cal)
+        XCTAssertLessThanOrEqual(GymPlan.estimatedMinutes(twenty), 20)
+        // The leg lifts go: legs were worked yesterday.
+        XCTAssertEqual(twenty.slots.map(\.exerciseID), ["db-bench-press", "lat-pulldown", "plank"])
+        XCTAssertTrue(twenty.slots.allSatisfy { $0.prescription.sets == 2 })
+
+        // Never below one exercise.
+        XCTAssertEqual(GymCoach.trim(day, to: 1, status: status, now: now, calendar: cal).slots.count, 1)
+    }
+
+    // MARK: Swapping
+
+    func testAlternativesPutWhatYouKnowFirst() {
+        let alt = FocusWorkout.alternatives(for: "db-bench-press", excluding: ["push-up"], familiar: ["barbell-bench-press": 2])
+        XCTAssertEqual(alt.sameMove.first, "barbell-bench-press")
+        XCTAssertFalse(alt.sameMove.contains("db-bench-press"))
+        XCTAssertFalse(alt.sameMove.contains("push-up"))
+        XCTAssertTrue(Set(alt.sameMove).isDisjoint(with: alt.sameMuscle))
+        XCTAssertFalse(alt.sameMuscle.isEmpty)
+        XCTAssertTrue(alt.sameMuscle.allSatisfy { ExerciseLibrary.exercise($0)?.category == .chest })
+    }
 }

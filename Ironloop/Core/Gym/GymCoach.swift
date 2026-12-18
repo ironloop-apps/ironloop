@@ -300,3 +300,58 @@ enum GymCoach {
         }
     }
 }
+
+// MARK: - Short on time
+
+extension GymCoach {
+    /// Shorter versions offered for a day, in minutes: every 15 below its estimate, from 20.
+    static func shorterLengths(for day: ProgramDay) -> [Int] {
+        let full = GymPlan.estimatedMinutes(day)
+        return [20, 30, 45, 60, 75].filter { $0 < full }
+    }
+
+    /// The day cut to fit the time you have. Sets come off first (down to 2 each), then whole
+    /// exercises. Both start with the least needed: muscles worked most recently, then
+    /// isolation before big lifts, then later in the day. The order of what's left is kept,
+    /// and at least one exercise always stays.
+    static func trim(_ day: ProgramDay, to minutes: Int, status: [FocusArea: AreaStatus],
+                     now: Date = .now, calendar: Calendar = .current) -> ProgramDay {
+        var slots = day.slots
+        func fits() -> Bool { GymPlan.estimatedMinutes(ProgramDay(id: day.id, title: day.title, slots: slots)) <= minutes }
+        guard !fits() else { return day }
+
+        func compound(_ s: ProgramDay.Slot) -> Bool {
+            FocusWorkout.allBuckets.first { $0.ids.contains(s.exerciseID) }?.compound ?? (s.restSeconds >= 120)
+        }
+        func need(_ s: ProgramDay.Slot) -> Int {
+            primaryArea(of: s.exerciseID).map { staleDays(status[$0], now: now, calendar: calendar) } ?? 0
+        }
+        /// Least needed first.
+        func order(_ ids: [String]) -> [String] {
+            let pos = Dictionary(day.slots.enumerated().map { ($1.exerciseID, $0) }, uniquingKeysWith: { a, _ in a })
+            return ids.sorted { a, b in
+                let sa = slots.first { $0.exerciseID == a }!, sb = slots.first { $0.exerciseID == b }!
+                if need(sa) != need(sb) { return need(sa) < need(sb) }
+                if compound(sa) != compound(sb) { return !compound(sa) }
+                return (pos[a] ?? 0) > (pos[b] ?? 0)
+            }
+        }
+
+        // Fewer sets, one at a time, round-robin from the least needed.
+        var cutting = true
+        while !fits(), cutting {
+            cutting = false
+            for id in order(slots.map(\.exerciseID)) where !fits() {
+                guard let i = slots.firstIndex(where: { $0.exerciseID == id }), slots[i].prescription.sets > 2 else { continue }
+                let s = slots[i], p = s.prescription
+                slots[i] = .init(exerciseID: s.exerciseID, prescription: .init(sets: p.sets - 1, low: p.low, high: p.high), restSeconds: s.restSeconds)
+                cutting = true
+            }
+        }
+        // Then whole exercises.
+        while !fits(), slots.count > 1, let drop = order(slots.map(\.exerciseID)).first {
+            slots.removeAll { $0.exerciseID == drop }
+        }
+        return ProgramDay(id: day.id, title: day.title, slots: slots)
+    }
+}

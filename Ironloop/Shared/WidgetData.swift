@@ -35,6 +35,8 @@ struct WidgetSnapshot: Codable, Equatable {
         var exercises: [String] = []
         var minutes: Int?
         var lastWorkout: Date?
+        /// Why this day, e.g. "Legs not worked in 6 days".
+        var reason: String?
     }
 
     struct HabitItem: Codable, Equatable, Identifiable {

@@ -28,6 +28,8 @@ struct GymView: View {
     /// never sees stale values.
     @State private var focus: FocusRequest?
     @State private var pendingFocus: ProgramDay?
+    /// Minutes you have today, when that's less than the full day; nil does it all.
+    @State private var minutesCap: Int?
 
     private struct FocusRequest: Identifiable {
         let id = UUID()
@@ -46,6 +48,11 @@ struct GymView: View {
     private var suggestedDay: ProgramDay? { dayPick?.day }
     /// Today's day: your pick if you made one, otherwise the next in the rotation.
     private var nextDay: ProgramDay? { plan.first { $0.id == chosenDayID } ?? suggestedDay }
+    /// Today's day cut to the time you have, if you said you're short on time.
+    private var todayDay: ProgramDay? {
+        guard let day = nextDay, let minutesCap else { return nextDay }
+        return GymCoach.trim(day, to: minutesCap, status: GymCoach.status(history.done, now: .now))
+    }
     private let tint = Module.gym.tint
 
     var body: some View {
@@ -55,7 +62,7 @@ struct GymView: View {
                 if let unfinished {
                     if !unfinished.exerciseIDs.isEmpty { progressList(unfinished) }
                 } else {
-                    if let nextDay, !nextDay.slots.isEmpty { exerciseList(nextDay) }
+                    if let todayDay, !todayDay.slots.isEmpty { exerciseList(todayDay) }
                     let shown = tips
                     if !shown.isEmpty { forYou(shown) }
                 }
@@ -91,7 +98,12 @@ struct GymView: View {
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
         .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
-        .fullScreenCover(item: $open, onDismiss: { chosenDayID = nil }) { item in
+        // A different day has its own length; start over at the full workout.
+        .onChange(of: chosenDayID) { _, _ in minutesCap = nil }
+        .fullScreenCover(item: $open, onDismiss: {
+            chosenDayID = nil
+            minutesCap = nil
+        }) { item in
             WorkoutView(session: item.session, history: history, past: item.past)
         }
         .sheet(isPresented: $loggingPast, onDismiss: {
@@ -140,7 +152,7 @@ struct GymView: View {
             if unfinished == nil { dayChips }
             HStack(spacing: 10) {
                 Button {
-                    active = unfinished ?? start(nextDay)
+                    active = unfinished ?? start(todayDay)
                 } label: {
                     Label(unfinished == nil ? "Start workout" : "Resume", systemImage: "play.fill")
                         .font(.headline)
@@ -193,6 +205,7 @@ struct GymView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gym.focus")
+            timeChip
             ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
                 let selected = day.id == nextDay?.id
                 Button {
@@ -213,6 +226,31 @@ struct GymView: View {
         }
     }
 
+    /// "Short on time?": cuts today's day to fit, keeping what's waited longest.
+    @ViewBuilder
+    private var timeChip: some View {
+        if let day = nextDay, !day.slots.isEmpty, !GymCoach.shorterLengths(for: day).isEmpty {
+            Menu {
+                Picker("Time you have", selection: $minutesCap) {
+                    Text("Full workout, about \(GymPlan.estimatedMinutes(day)) min").tag(Int?.none)
+                    ForEach(GymCoach.shorterLengths(for: day), id: \.self) { m in
+                        Text("\(m) min").tag(Int?.some(m))
+                    }
+                }
+            } label: {
+                Label(minutesCap.map { "\($0) min" } ?? "Short on time?", systemImage: "clock")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(minutesCap != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.22)), in: Capsule())
+                    .foregroundStyle(minutesCap != nil ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
+            }
+            .accessibilityLabel(minutesCap.map { "Time you have: \($0) minutes" } ?? "Short on time?")
+            .accessibilityIdentifier("gym.time")
+        }
+    }
+
     private var heroTitle: String {
         if let unfinished { return WorkoutView.title(of: unfinished, days: plan) }
         return nextDay?.title ?? "Empty workout"
@@ -223,8 +261,9 @@ struct GymView: View {
             let n = unfinished.sets.filter(\.done).count
             return "\(n) of \(unfinished.sets.count) sets done"
         }
-        guard let nextDay, !nextDay.slots.isEmpty else { return "Add exercises as you go, or set up a plan." }
-        return "\(nextDay.slots.count) exercises · about \(GymPlan.estimatedMinutes(nextDay)) min"
+        guard let nextDay, let today = todayDay, !today.slots.isEmpty else { return "Add exercises as you go, or set up a plan." }
+        let line = "\(today.slots.count) exercises · about \(GymPlan.estimatedMinutes(today)) min"
+        return minutesCap == nil ? line : line + " · cut from \(GymPlan.estimatedMinutes(nextDay))"
     }
 
     private func exerciseList(_ day: ProgramDay) -> some View {
@@ -323,7 +362,7 @@ struct GymView: View {
 
     private var tips: [GymCoach.Tip] {
         let done = history.done
-        let up = (nextDay?.slots ?? []).compactMap { slot -> String? in
+        let up = (todayDay?.slots ?? []).compactMap { slot -> String? in
             guard history.target(for: slot).reason == .addWeight else { return nil }
             return ExerciseLibrary.exercise(slot.exerciseID)?.name
         }

@@ -270,7 +270,8 @@ extension WidgetSnapshot {
             Dose(medID: UUID(), name: "Vitamin D", amount: "1 tablet", time: at(9), taken: true),
             Dose(medID: UUID(), name: "Metformin", amount: "500 mg", time: at(21)),
         ]
-        s.gym = Gym(hasPlan: true, title: "Full body A", exercises: ["Goblet Squat", "Dumbbell Bench Press", "Lat Pulldown"], minutes: 40)
+        s.gym = Gym(hasPlan: true, title: "Full body A", exercises: ["Goblet Squat", "Dumbbell Bench Press", "Lat Pulldown"], minutes: 40,
+                    reason: "Legs and Core not worked in 6 days")
         s.habits = [HabitItem(id: UUID(), name: "Read", symbol: "book.fill", weekdays: [], doneDays: [today]),
                     HabitItem(id: UUID(), name: "Walk", symbol: "figure.walk", weekdays: [], doneDays: [])]
         s.dues = [Due(id: UUID(), name: "Credit card", symbol: "creditcard.fill", due: today.addingTimeInterval(3 * 86400), paid: false, amount: 12000)]

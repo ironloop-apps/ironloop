@@ -12,6 +12,8 @@ struct SettingsView: View {
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
     @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
     @ObservedObject private var sync = CloudSync.shared
+    @AppStorage(HealthWorkouts.enabledKey) private var saveToHealth = false
+    @State private var healthNote: String?
     @Environment(\.modelContext) private var context
 
     private var shownSummary: String {
@@ -53,6 +55,27 @@ struct SettingsView: View {
                 Text(CloudSync.isAvailable
                      ? "Your data syncs with your other devices through your private iCloud. The vault stays on each device. Keep reminders on for one device so alerts and calendar entries don't come twice."
                      : "Medicine, habit, stock and capture reminders, plus bill dates in your calendar.")
+            }
+
+            Section {
+                Toggle("Save workouts to Apple Health", isOn: $saveToHealth)
+                    .accessibilityIdentifier("settings.health")
+                    .onChange(of: saveToHealth) { _, on in
+                        // Turning it back off after a failure keeps the note on screen.
+                        guard on else { return }
+                        healthNote = nil
+                        Task {
+                            healthNote = await HealthWorkouts.turnOn()
+                            if healthNote != nil { saveToHealth = false }
+                        }
+                    }
+                if let healthNote {
+                    Text(healthNote).font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Apple Health")
+            } footer: {
+                Text("Each finished gym workout appears in Health and Fitness as strength training, with its start and end time.")
             }
 
             Section {

@@ -113,6 +113,12 @@ final class ScreenshotTests: XCTestCase {
         // The Gym screen keeps its scroll position; Start is at the top.
         app.swipeDown()
 
+        // Short on time: the day is cut to fit, keeping what waited longest.
+        tap("gym.time")
+        press("30 min")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'cut from'")).firstMatch.waitForExistence(timeout: 3), "day not cut to time")
+        snap("06c-gym-short-on-time")
+
         tap("gym.start")
         XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5), "workout did not open")
         snap("07-workout")
@@ -147,6 +153,20 @@ final class ScreenshotTests: XCTestCase {
             menu.tap()
             snap("10-exercise-menu")
             press("Add a set")
+            // Machine taken: alternatives for the same job, ones done before first.
+            menu.tap()
+            press("Swap exercise")
+            XCTAssertTrue(app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Instead of'")).firstMatch.waitForExistence(timeout: 3), "swap sheet missing")
+            snap("10b-swap-sheet")
+            press("Cancel")
+        }
+        let later = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'later.'")).firstMatch
+        if later.waitForExistence(timeout: 3) {
+            let id = later.identifier.replacingOccurrences(of: "later.", with: "")
+            later.tap()
+            // Pushed to the end: another exercise is now up first.
+            XCTAssertFalse(app.buttons["later.\(id)"].waitForExistence(timeout: 2), "exercise was not moved to later")
+            snap("10c-done-later")
         }
         app.swipeUp()
         app.swipeUp()

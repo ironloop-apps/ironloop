@@ -24,11 +24,17 @@ struct GymView: View {
     @State private var pendingPast: (WorkoutSession, WorkoutView.PastLog)?
     /// The plan day you picked for today; nil follows the rotation.
     @State private var chosenDayID: String?
-    @State private var focusing = false
+    /// The muscle builder, with what it opens on. Passed as the sheet's item so the sheet
+    /// never sees stale values.
+    @State private var focus: FocusRequest?
     @State private var pendingFocus: ProgramDay?
-    /// Muscles already ticked when the builder opens, and why.
-    @State private var focusAreas: Set<FocusArea> = []
-    @State private var focusNote: String?
+
+    private struct FocusRequest: Identifiable {
+        let id = UUID()
+        /// Muscles already ticked when the builder opens, and why.
+        let areas: Set<FocusArea>
+        let note: String?
+    }
     /// The exercise whose form guide is open, from a row on this screen.
     @State private var guide: Exercise?
 
@@ -100,14 +106,14 @@ struct GymView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $focusing, onDismiss: {
+        .sheet(item: $focus, onDismiss: {
             guard let day = pendingFocus else { return }
             pendingFocus = nil
             active = start(day, fromPlan: false)
-        }) {
-            FocusWorkoutSheet(history: history, initialAreas: focusAreas, note: focusNote, onStart: { day in
+        }) { request in
+            FocusWorkoutSheet(history: history, initialAreas: request.areas, note: request.note, onStart: { day in
                 pendingFocus = day
-                focusing = false
+                focus = nil
             }, onSave: { day in
                 GymSeed.addDays([day], context: context)
             })
@@ -307,14 +313,12 @@ struct GymView: View {
     /// Opens the builder with the suggested muscles ticked, or the ones given.
     private func openFocus(_ areas: Set<FocusArea>? = nil) {
         if let areas {
-            focusAreas = areas
-            focusNote = nil
+            focus = FocusRequest(areas: areas, note: nil)
         } else {
             let done = history.done
-            focusAreas = GymCoach.suggestedAreas(GymCoach.status(done, now: .now), hasHistory: !done.isEmpty)
-            focusNote = focusAreas.isEmpty ? nil : "Suggested from your log: rested, and furthest behind on this week's sets."
+            let areas = GymCoach.suggestedAreas(GymCoach.status(done, now: .now), hasHistory: !done.isEmpty)
+            focus = FocusRequest(areas: areas, note: areas.isEmpty ? nil : "Suggested from your log: rested, and furthest behind on this week's sets.")
         }
-        focusing = true
     }
 
     private var tips: [GymCoach.Tip] {

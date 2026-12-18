@@ -70,31 +70,39 @@ struct GymProgressView: View {
         .accessibilityIdentifier("progress.list")
     }
 
-    /// Sets per muscle this week against a good weekly amount.
+    /// Sets per muscle this week against a good weekly amount: name, bar, count.
     private var weekChart: some View {
         let status = GymCoach.status(history.done, now: .now)
         let rows = FocusArea.allCases.map { (area: $0, sets: status[$0]?.weekSets ?? 0, target: GymCoach.weeklyTarget($0)) }
-        return Chart(rows, id: \.area) { row in
-            BarMark(xStart: .value("Start", 0), xEnd: .value("Good amount", row.target), y: .value("Muscle", row.area.title))
-                .foregroundStyle(Color(.tertiarySystemFill))
-                .cornerRadius(6)
-            BarMark(xStart: .value("Start", 0), xEnd: .value("Sets", min(row.sets, row.target * 1.5)), y: .value("Muscle", row.area.title))
-                .foregroundStyle(row.sets >= row.target ? Module.gym.tint : Module.gym.tint.opacity(0.6))
-                .cornerRadius(6)
-                .annotation(position: .trailing) {
+        let scale = rows.map { max($0.sets, $0.target) }.max() ?? 1
+        let tint = Module.gym.tint
+        return VStack(spacing: 12) {
+            ForEach(rows, id: \.area) { row in
+                HStack(spacing: 12) {
+                    Text(row.area.title)
+                        .font(.subheadline)
+                        .frame(width: 84, alignment: .leading)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color(.tertiarySystemFill))
+                                .frame(width: g.size.width * row.target / scale)
+                            if row.sets > 0 {
+                                Capsule().fill(row.sets >= row.target ? tint : tint.opacity(0.55))
+                                    .frame(width: max(10, g.size.width * row.sets / scale))
+                            }
+                        }
+                    }
+                    .frame(height: 10)
                     Text("\(Int(row.sets.rounded()))")
-                        .font(.caption.monospacedDigit())
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .frame(width: 26, alignment: .trailing)
                 }
-        }
-        .chartXAxis(.hidden)
-        // Names beside the bars, not on top of them.
-        .chartYAxis {
-            AxisMarks(position: .leading) { _ in
-                AxisValueLabel().font(.subheadline)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(row.area.title): \(Int(row.sets.rounded())) of about \(Int(row.target)) sets")
             }
         }
-        .frame(height: 220)
+        .padding(.vertical, 6)
         .accessibilityIdentifier("progress.weekSets")
     }
 

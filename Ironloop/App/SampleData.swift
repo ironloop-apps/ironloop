@@ -26,8 +26,10 @@ enum SampleData {
             let round = n / 2
             for slot in day.slots {
                 let base = baseWeight[slot.exerciseID] ?? 0
+                // The last squat session hit the top of the range, so its weight goes up next.
+                let topped = slot.exerciseID == "goblet-squat" && n == 4
                 for i in 0..<slot.prescription.sets {
-                    let reps = min(slot.prescription.high, slot.prescription.low + round + (i == 2 ? -1 : 0))
+                    let reps = topped ? slot.prescription.high : min(slot.prescription.high, slot.prescription.low + round + (i == 2 ? -1 : 0))
                     let set = LoggedSet(exerciseID: slot.exerciseID, index: i, weight: base + Double(round) * 2, reps: reps)
                     set.done = true
                     set.loggedAt = start.addingTimeInterval(Double(i) * 120)

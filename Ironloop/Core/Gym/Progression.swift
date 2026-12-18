@@ -18,7 +18,7 @@ struct SetResult: Hashable {
 /// The suggestion for the next time an exercise is done.
 struct Target: Hashable {
     enum Reason: String {
-        case firstTime, addWeight, addReps, repeatWeight, deload
+        case firstTime, addWeight, addReps, repeatWeight, deload, returning
     }
 
     let weight: Double
@@ -32,18 +32,26 @@ struct Target: Hashable {
         case .addReps: "Same weight, aim for one more rep per set."
         case .repeatWeight: "Same weight as last time. Own every rep."
         case .deload: "Two tough sessions in a row. Lighter today, then build back."
+        case .returning: "First time in a while. A bit lighter today, then build back."
         }
     }
 }
 
 /// Double progression for beginners: add reps inside the range, then add weight.
 enum Progression {
+    /// After this many days away from a lift, it restarts about 10% lighter.
+    static let returnAfterDays = 14
+
     /// - Parameters:
     ///   - last: sets from the most recent session of this exercise (empty if never done).
     ///   - previousMissed: whether the session before `last` also fell below the range.
-    static func next(for p: Prescription, increment: Double, last: [SetResult], previousMissed: Bool) -> Target {
+    ///   - daysSinceLast: days since `last`; after a long gap the weight eases off.
+    static func next(for p: Prescription, increment: Double, last: [SetResult], previousMissed: Bool, daysSinceLast: Int? = nil) -> Target {
         guard let top = last.map(\.weight).max(), !last.isEmpty else {
             return Target(weight: 0, reps: p.high, reason: .firstTime)
+        }
+        if let gap = daysSinceLast, gap >= returnAfterDays, top > 0 {
+            return Target(weight: round(top * 0.9, to: increment), reps: p.low, reason: .returning)
         }
         let working = last.filter { $0.weight == top }
         let completeSets = working.count >= p.sets

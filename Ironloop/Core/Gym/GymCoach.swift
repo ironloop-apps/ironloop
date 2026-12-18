@@ -1,0 +1,271 @@
+import Foundation
+
+/// A finished workout as plain values, so recommendations can be worked out (and tested)
+/// without the database.
+struct DoneWorkout: Hashable {
+    struct DoneSet: Hashable {
+        let exerciseID: String
+        let result: SetResult
+    }
+
+    let date: Date
+    let dayID: String
+    /// Ticked sets only.
+    let sets: [DoneSet]
+}
+
+/// Recommendations from your past workouts: what to train today, which muscles are rested
+/// and a few short tips. Everything is worked out on the phone from your own log.
+enum GymCoach {
+    // MARK: - Muscles
+
+    /// Where an exercise's sets count: its own muscle fully, helpers at half. A bench press
+    /// also works shoulders and triceps; a row works biceps; a Romanian deadlift works the
+    /// lower back.
+    static func credit(for exerciseID: String) -> [(area: FocusArea, sets: Double)] {
+        guard let primary = primaryArea(of: exerciseID) else { return [] }
+        var out: [(FocusArea, Double)] = [(primary, 1)]
+        if isIn(exerciseID, .chestPress, .inclinePress) { out += [(.shoulders, 0.5), (.arms, 0.5)] }
+        if isIn(exerciseID, .shoulderPress) { out.append((.arms, 0.5)) }
+        if isIn(exerciseID, .verticalPull, .row) { out.append((.arms, 0.5)) }
+        if isIn(exerciseID, .hinge) { out.append((.back, 0.5)) }
+        return out
+    }
+
+    static func primaryArea(of exerciseID: String) -> FocusArea? {
+        guard let category = ExerciseLibrary.exercise(exerciseID)?.category else { return nil }
+        return FocusArea.allCases.first { $0.category == category }
+    }
+
+    private static func isIn(_ id: String, _ buckets: FocusBucket...) -> Bool {
+        buckets.contains { $0.ids.contains(id) }
+    }
+
+    /// Weekly sets that suit someone training 3–4 times a week. Big areas need more.
+    static func weeklyTarget(_ area: FocusArea) -> Double {
+        switch area {
+        case .legs: 12
+        case .chest, .back: 10
+        case .shoulders, .arms: 8
+        case .core: 6
+        }
+    }
+
+    struct AreaStatus: Hashable {
+        let area: FocusArea
+        /// Last workout where this was the main muscle of at least one exercise.
+        var lastTrained: Date?
+        /// Sets in the last 7 days, helpers counted at half.
+        var weekSets: Double = 0
+        /// Worked hard today or yesterday; core recovers fast, so it never is.
+        var recovering = false
+
+        var behind: Double { max(0, GymCoach.weeklyTarget(area) - weekSets) }
+    }
+
+    static func status(_ workouts: [DoneWorkout], now: Date, calendar: Calendar = .current) -> [FocusArea: AreaStatus] {
+        var out = Dictionary(uniqueKeysWithValues: FocusArea.allCases.map { ($0, AreaStatus(area: $0)) })
+        let weekAgo = now.addingTimeInterval(-7 * 86400)
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)) ?? now
+        for w in workouts where w.date <= now {
+            var primarySets: [FocusArea: Int] = [:]
+            for set in w.sets {
+                for (area, sets) in credit(for: set.exerciseID) {
+                    if w.date >= weekAgo { out[area]?.weekSets += sets }
+                    if sets == 1 { primarySets[area, default: 0] += 1 }
+                }
+            }
+            for (area, n) in primarySets where n > 0 {
+                if out[area]?.lastTrained.map({ $0 < w.date }) ?? true { out[area]?.lastTrained = w.date }
+                if area != .core, n >= 2, w.date >= yesterday { out[area]?.recovering = true }
+            }
+        }
+        return out
+    }
+
+    /// "Today", "Yesterday", "3 days ago"; nil if never trained.
+    static func lastTrainedText(_ date: Date?, now: Date, calendar: Calendar = .current) -> String? {
+        guard let date else { return nil }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        switch days {
+        case ..<1: return "Today"
+        case 1: return "Yesterday"
+        default: return "\(days) days ago"
+        }
+    }
+
+    // MARK: - Today's workout
+
+    struct DayPick: Equatable {
+        let day: ProgramDay
+        /// Why it isn't the usual next day, e.g. "Legs trained yesterday". Nil when it is.
+        let reason: String?
+    }
+
+    /// The next day in your plan, unless most of it hits muscles you worked today or
+    /// yesterday and another day doesn't. Then that day, with the reason.
+    static func pickDay(_ plan: [ProgramDay], afterLast lastID: String?, status: [FocusArea: AreaStatus]) -> DayPick? {
+        guard let rotation = GymPlan.nextDay(plan, afterLast: lastID) else { return nil }
+        let tired = Set(status.values.filter(\.recovering).map(\.area))
+        guard !tired.isEmpty, tiredShare(rotation, tired) >= 0.5 else { return DayPick(day: rotation, reason: nil) }
+        // Other days in rotation order, so ties keep the plan's order.
+        let start = plan.firstIndex { $0.id == rotation.id } ?? 0
+        let others = (1..<max(plan.count, 1)).map { plan[(start + $0) % plan.count] }
+        guard let better = others.first(where: { !$0.slots.isEmpty && tiredShare($0, tired) < 0.25 }) else {
+            return DayPick(day: rotation, reason: nil)
+        }
+        let hit = FocusArea.allCases.filter { area in
+            tired.contains(area) && rotation.slots.contains { primaryArea(of: $0.exerciseID) == area }
+        }
+        let names = (hit.isEmpty ? FocusArea.allCases.filter(tired.contains) : hit).map(\.title)
+        return DayPick(day: better, reason: "\(list(names)) still recovering, so \(better.title.isEmpty ? "this day" : better.title) today")
+    }
+
+    /// Share of a day's sets whose main muscle is still recovering.
+    static func tiredShare(_ day: ProgramDay, _ tired: Set<FocusArea>) -> Double {
+        let total = day.slots.reduce(0) { $0 + $1.prescription.sets }
+        guard total > 0 else { return 0 }
+        let hit = day.slots.filter { primaryArea(of: $0.exerciseID).map(tired.contains) ?? false }.reduce(0) { $0 + $1.prescription.sets }
+        return Double(hit) / Double(total)
+    }
+
+    // MARK: - Pick muscles
+
+    /// Two muscle groups to suggest when building a workout: rested, and furthest behind
+    /// this week's sets. Empty with no history, so a first workout starts blank.
+    static func suggestedAreas(_ status: [FocusArea: AreaStatus], hasHistory: Bool) -> Set<FocusArea> {
+        guard hasHistory else { return [] }
+        let ready = FocusArea.allCases.filter { $0 != .core }.compactMap { status[$0] }.filter { !$0.recovering }
+        let ranked = ready.sorted { a, b in
+            if a.behind != b.behind { return a.behind > b.behind }
+            // Then the one rested longest; never trained counts as longest.
+            return (a.lastTrained ?? .distantPast) < (b.lastTrained ?? .distantPast)
+        }
+        return Set(ranked.prefix(2).map(\.area))
+    }
+
+    // MARK: - Tips
+
+    struct Tip: Identifiable, Hashable {
+        enum Kind: Hashable {
+            case welcomeBack, weightUp, neglected(FocusArea), stalled(String), balance
+        }
+
+        let kind: Kind
+        let symbol: String
+        let text: String
+        var id: Kind { kind }
+    }
+
+    static let returnAfterDays = Progression.returnAfterDays
+    static let neglectedAfterDays = 10
+
+    /// At most three short tips, most useful first. Nothing when there's nothing worth saying.
+    /// - Parameter weightUp: names of today's exercises whose weight goes up.
+    static func tips(_ workouts: [DoneWorkout], status: [FocusArea: AreaStatus], weightUp: [String], now: Date,
+                     calendar: Calendar = .current) -> [Tip] {
+        let workouts = workouts.filter { $0.date <= now }.sorted { $0.date > $1.date }
+        guard let last = workouts.first else { return [] }
+        var out: [Tip] = []
+        let daysOff = days(from: last.date, to: now, calendar)
+
+        if daysOff >= returnAfterDays {
+            out.append(Tip(kind: .welcomeBack, symbol: "hand.wave.fill",
+                           text: "Welcome back. After \(daysOff) days off, weights start about 10% lighter today."))
+        }
+        if !weightUp.isEmpty {
+            let shown = weightUp.count > 2 ? weightUp.prefix(2) + ["\(weightUp.count - 2) more"] : weightUp[...]
+            out.append(Tip(kind: .weightUp, symbol: "arrow.up.circle.fill",
+                           text: "Weight goes up today on \(list(Array(shown))). You hit every rep last time."))
+        }
+        // Only worth saying while you're training; after a break the welcome covers it.
+        if daysOff < 7 {
+            let neglected = status.values
+                .filter { $0.area != .core }
+                .compactMap { s in s.lastTrained.map { (s.area, days(from: $0, to: now, calendar)) } }
+                .filter { $0.1 >= neglectedAfterDays }
+                .max { $0.1 < $1.1 }
+            if let (area, n) = neglected {
+                out.append(Tip(kind: .neglected(area), symbol: area.symbol,
+                               text: "No \(area.title.lowercased()) work in \(n) days. Tap to build a workout for it."))
+            }
+        }
+        if let (id, n) = stalledLift(workouts, now: now), let ex = ExerciseLibrary.exercise(id) {
+            out.append(Tip(kind: .stalled(id), symbol: "pause.circle.fill",
+                           text: "\(ex.name) hasn't gone up in \(n) workouts. A similar exercise for a few weeks often gets it moving."))
+        }
+        if let (push, pull) = pushPull(workouts, now: now), push >= 12, Double(push) >= Double(pull) * 1.5 {
+            out.append(Tip(kind: .balance, symbol: "scalemass.fill",
+                           text: "\(push) pushing sets to \(pull) pulling in two weeks. Add a row or pulldown to keep your shoulders balanced."))
+        }
+        return Array(out.prefix(3))
+    }
+
+    /// A weighted lift trained in the last three weeks whose last three workouts didn't beat
+    /// its best before them (heavier, or the same weight for more reps). Returns the most
+    /// recently trained one and how many workouts it has been since that best.
+    static func stalledLift(_ workouts: [DoneWorkout], now: Date) -> (id: String, workouts: Int)? {
+        let recent = now.addingTimeInterval(-21 * 86400)
+        var seen: [String] = []
+        for w in workouts.sorted(by: { $0.date > $1.date }) where w.date >= recent {
+            for s in w.sets where !seen.contains(s.exerciseID) { seen.append(s.exerciseID) }
+        }
+        for id in seen where ExerciseLibrary.exercise(id)?.measure == .weightReps {
+            // Newest first: one score per workout.
+            let scores = workouts.sorted { $0.date > $1.date }.compactMap { w -> Score? in
+                let sets = w.sets.filter { $0.exerciseID == id }.map(\.result)
+                return sets.isEmpty ? nil : Score(sets)
+            }
+            guard scores.count >= 4, let best = scores.dropFirst(3).max(),
+                  !scores.prefix(3).contains(where: { $0 > best }),
+                  let reached = scores.indices.last(where: { scores[$0] == best }) else { continue }
+            // Workouts since the best was first reached.
+            return (id, reached)
+        }
+        return nil
+    }
+
+    /// One workout's best for a lift: the heaviest weight, then the reps done at it.
+    struct Score: Comparable {
+        let weight: Double
+        let reps: Int
+
+        init(_ sets: [SetResult]) {
+            let top = sets.map(\.weight).max() ?? 0
+            weight = top
+            reps = sets.filter { $0.weight == top }.map(\.reps).reduce(0, +)
+        }
+
+        static func < (a: Score, b: Score) -> Bool { (a.weight, a.reps) < (b.weight, b.reps) }
+    }
+
+    /// Pressing sets (chest, shoulder press) and pulling sets (rows, pulldowns, rear shoulders)
+    /// in the last 14 days. Nil when there were none of either.
+    static func pushPull(_ workouts: [DoneWorkout], now: Date) -> (push: Int, pull: Int)? {
+        let since = now.addingTimeInterval(-14 * 86400)
+        var push = 0, pull = 0
+        for w in workouts where w.date >= since && w.date <= now {
+            for s in w.sets {
+                let id = s.exerciseID
+                if primaryArea(of: id) == .chest || isIn(id, .shoulderPress) { push += 1 }
+                else if (primaryArea(of: id) == .back && !isIn(id, .lowerBack, .hinge)) || isIn(id, .rearDelt) { pull += 1 }
+            }
+        }
+        return push + pull == 0 ? nil : (push, pull)
+    }
+
+    // MARK: - Helpers
+
+    static func days(from date: Date, to now: Date, _ calendar: Calendar) -> Int {
+        calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+    }
+
+    /// "Legs", "Chest and Arms", "A, B and C".
+    static func list(_ items: [String]) -> String {
+        switch items.count {
+        case 0: ""
+        case 1: items[0]
+        default: items.dropLast().joined(separator: ", ") + " and " + items.last!
+        }
+    }
+}

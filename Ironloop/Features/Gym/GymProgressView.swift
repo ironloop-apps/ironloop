@@ -31,6 +31,13 @@ struct GymProgressView: View {
                     .accessibilityIdentifier("progress.history")
                     LabeledContent("This week", value: "\(thisWeek)")
                 }
+                Section {
+                    weekChart
+                } header: {
+                    Text("Sets in the last 7 days")
+                } footer: {
+                    Text("Grey shows a good weekly amount. Presses and rows also count half toward shoulders and arms.")
+                }
                 ForEach(tracked) { ex in
                     let series = history.oneRepMaxSeries(of: ex.id)
                     if !series.isEmpty {
@@ -61,6 +68,28 @@ struct GymProgressView: View {
         .navigationTitle("Progress")
         .tint(Module.gym.tint)
         .accessibilityIdentifier("progress.list")
+    }
+
+    /// Sets per muscle this week against a good weekly amount.
+    private var weekChart: some View {
+        let status = GymCoach.status(history.done, now: .now)
+        let rows = FocusArea.allCases.map { (area: $0, sets: status[$0]?.weekSets ?? 0, target: GymCoach.weeklyTarget($0)) }
+        return Chart(rows, id: \.area) { row in
+            BarMark(xStart: .value("Start", 0), xEnd: .value("Good amount", row.target), y: .value("Muscle", row.area.title))
+                .foregroundStyle(Color(.tertiarySystemFill))
+                .cornerRadius(6)
+            BarMark(xStart: .value("Start", 0), xEnd: .value("Sets", min(row.sets, row.target * 1.5)), y: .value("Muscle", row.area.title))
+                .foregroundStyle(row.sets >= row.target ? Module.gym.tint : Module.gym.tint.opacity(0.6))
+                .cornerRadius(6)
+                .annotation(position: .trailing) {
+                    Text("\(Int(row.sets.rounded()))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+        }
+        .chartXAxis(.hidden)
+        .frame(height: 200)
+        .accessibilityIdentifier("progress.weekSets")
     }
 
     private var thisWeek: Int {

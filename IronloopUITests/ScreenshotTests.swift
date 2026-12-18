@@ -24,6 +24,11 @@ final class ScreenshotTests: XCTestCase {
         snap("02b-gym-exercise-guide")
         back()
         XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 3), "guide did not go back to Gym")
+        // Tips from the sample log: the last squat session hit every rep.
+        app.swipeUp()
+        XCTAssertNotNil(element("gym.tip.0", timeout: 3), "For you tips missing")
+        snap("02c-gym-for-you")
+        app.swipeDown()
 
         tap("gym.plan")
         snap("03a-plan")
@@ -200,6 +205,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "gym did not open")
         tap("gym.focus")
         XCTAssertTrue(app.buttons["focus.area.chest"].waitForExistence(timeout: 3), "builder did not open")
+        // Opens with muscles suggested from the log already ticked.
+        XCTAssertTrue(app.buttons["focus.swap.0"].waitForExistence(timeout: 3), "no suggested workout")
+        snap("17-focus-suggested")
+        for area in ["chest", "back", "shoulders", "arms", "legs", "core"] where app.buttons["focus.area.\(area)"].isSelected {
+            tap("focus.area.\(area)")
+        }
         tap("focus.area.chest")
         tap("focus.area.arms")
         XCTAssertTrue(app.buttons["focus.swap.0"].waitForExistence(timeout: 3), "no exercises built")

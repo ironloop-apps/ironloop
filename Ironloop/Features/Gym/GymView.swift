@@ -26,13 +26,18 @@ struct GymView: View {
     @State private var chosenDayID: String?
     @State private var focusing = false
     @State private var pendingFocus: ProgramDay?
+    /// Muscles already ticked when the builder opens, and why.
+    @State private var focusAreas: Set<FocusArea> = []
+    @State private var focusNote: String?
     /// The exercise whose form guide is open, from a row on this screen.
     @State private var guide: Exercise?
 
     private var history: GymHistory { GymHistory(sessions) }
     private var unfinished: WorkoutSession? { sessions.first { !$0.isFinished } }
     private var plan: [ProgramDay] { days.map(\.program) }
-    private var suggestedDay: ProgramDay? { GymPlan.nextDay(plan, afterLast: history.lastDayID) }
+    /// Next in the rotation, or another day when that one would hit muscles still recovering.
+    private var dayPick: GymCoach.DayPick? { history.pickDay(plan) }
+    private var suggestedDay: ProgramDay? { dayPick?.day }
     /// Today's day: your pick if you made one, otherwise the next in the rotation.
     private var nextDay: ProgramDay? { plan.first { $0.id == chosenDayID } ?? suggestedDay }
     private let tint = Module.gym.tint
@@ -43,8 +48,10 @@ struct GymView: View {
                 hero
                 if let unfinished {
                     if !unfinished.exerciseIDs.isEmpty { progressList(unfinished) }
-                } else if let nextDay, !nextDay.slots.isEmpty {
-                    exerciseList(nextDay)
+                } else {
+                    if let nextDay, !nextDay.slots.isEmpty { exerciseList(nextDay) }
+                    let shown = tips
+                    if !shown.isEmpty { forYou(shown) }
                 }
                 HStack(spacing: 14) {
                     NavigationLink { PlanView() } label: {
@@ -98,7 +105,7 @@ struct GymView: View {
             pendingFocus = nil
             active = start(day, fromPlan: false)
         }) {
-            FocusWorkoutSheet(history: history, onStart: { day in
+            FocusWorkoutSheet(history: history, initialAreas: focusAreas, note: focusNote, onStart: { day in
                 pendingFocus = day
                 focusing = false
             }, onSave: { day in
@@ -117,6 +124,12 @@ struct GymView: View {
                 Text(heroSubtitle)
                     .font(.subheadline)
                     .opacity(0.85)
+                if unfinished == nil, chosenDayID == nil, let reason = dayPick?.reason {
+                    Label(reason, systemImage: "sparkles")
+                        .font(.footnote.weight(.medium))
+                        .padding(.top, 2)
+                        .accessibilityIdentifier("gym.pickReason")
+                }
             }
             if unfinished == nil { dayChips }
             HStack(spacing: 10) {
@@ -136,7 +149,7 @@ struct GymView: View {
                         if plan.count == 1, let day = plan.first {
                             Button(day.title.isEmpty ? "Untitled day" : day.title) { active = start(day) }
                         }
-                        Button { focusing = true } label: { Label("Pick muscles to train", systemImage: "figure.strengthtraining.traditional") }
+                        Button { openFocus() } label: { Label("Pick muscles to train", systemImage: "figure.strengthtraining.traditional") }
                         Button { active = start(nil) } label: { Label("Empty workout", systemImage: "plus") }
                         Button { loggingPast = true } label: { Label("Log a past workout", systemImage: "calendar.badge.clock") }
                     } label: {
@@ -163,7 +176,7 @@ struct GymView: View {
     /// Chips wrap onto new lines so every day stays inside the card.
     private var dayChips: some View {
         WrapLayout(spacing: 8) {
-            Button { focusing = true } label: {
+            Button { openFocus() } label: {
                 Label("Pick muscles", systemImage: "slider.horizontal.3")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -288,6 +301,77 @@ struct GymView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Opens the builder with the suggested muscles ticked, or the ones given.
+    private func openFocus(_ areas: Set<FocusArea>? = nil) {
+        if let areas {
+            focusAreas = areas
+            focusNote = nil
+        } else {
+            let done = history.done
+            focusAreas = GymCoach.suggestedAreas(GymCoach.status(done, now: .now), hasHistory: !done.isEmpty)
+            focusNote = focusAreas.isEmpty ? nil : "Suggested from your log: rested, and furthest behind on this week's sets."
+        }
+        focusing = true
+    }
+
+    private var tips: [GymCoach.Tip] {
+        let done = history.done
+        let up = (nextDay?.slots ?? []).compactMap { slot -> String? in
+            guard history.target(for: slot).reason == .addWeight else { return nil }
+            return ExerciseLibrary.exercise(slot.exerciseID)?.name
+        }
+        return GymCoach.tips(done, status: GymCoach.status(done, now: .now), weightUp: up, now: .now)
+    }
+
+    /// A few short tips from your log. Tips about a muscle open the builder for it.
+    private func forYou(_ tips: [GymCoach.Tip]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("For you").font(.headline).padding(.leading, 4)
+            Card(padding: 6) {
+                VStack(spacing: 0) {
+                    ForEach(Array(tips.enumerated()), id: \.element.id) { i, tip in
+                        tipRow(tip).accessibilityIdentifier("gym.tip.\(i)")
+                        if i < tips.count - 1 {
+                            Divider().padding(.leading, 58)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tipRow(_ tip: GymCoach.Tip) -> some View {
+        let row = HStack(spacing: 14) {
+            Image(systemName: tip.symbol)
+                .font(.title3)
+                .foregroundStyle(tint)
+                .frame(width: 32)
+            Text(tip.text)
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        if case .neglected(let area) = tip.kind {
+            Button { openFocus([area]) } label: {
+                HStack(spacing: 0) {
+                    row
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .padding(.trailing, 12)
+                }
+            }
+            .buttonStyle(.plain)
+        } else {
+            row
         }
     }
 

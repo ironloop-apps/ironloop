@@ -85,11 +85,28 @@ struct GymHistory {
         }
     }
 
-    func target(for slot: ProgramDay.Slot) -> Target {
+    func target(for slot: ProgramDay.Slot, now: Date = .now) -> Target {
         let h = history(of: slot.exerciseID)
         let increment = ExerciseLibrary.increment(for: slot.exerciseID)
         let previousMissed = h.count > 1 && Progression.missed(h[1].sets, slot.prescription)
-        return Progression.next(for: slot.prescription, increment: increment, last: h.first?.sets ?? [], previousMissed: previousMissed)
+        let gap = h.first.map { GymCoach.days(from: $0.date, to: now, .current) }
+        return Progression.next(for: slot.prescription, increment: increment, last: h.first?.sets ?? [],
+                                previousMissed: previousMissed, daysSinceLast: gap)
+    }
+
+    /// Finished workouts as plain values for `GymCoach`.
+    var done: [DoneWorkout] {
+        sessions.map { s in
+            DoneWorkout(date: s.startedAt, dayID: s.dayID,
+                        sets: s.sets.filter(\.done).sorted { $0.index < $1.index }
+                            .map { .init(exerciseID: $0.exerciseID, result: $0.result) })
+        }
+    }
+
+    /// Today's plan day: the next in the rotation, or another one if most of it would hit
+    /// muscles still recovering.
+    func pickDay(_ plan: [ProgramDay], now: Date = .now) -> GymCoach.DayPick? {
+        GymCoach.pickDay(plan, afterLast: lastDayID, status: GymCoach.status(done, now: now))
     }
 
     /// Best estimated 1RM per session date, oldest first, for charts.

@@ -75,7 +75,7 @@ enum WidgetSync {
             s.gym.setsDone = open.sets.filter(\.done).count
             s.gym.setsTotal = open.sets.count
             s.gym.exercises = open.exerciseIDs.compactMap { ExerciseLibrary.exercise($0)?.name }
-        } else if let next = GymPlan.nextDay(days, afterLast: history.lastDayID) {
+        } else if let next = history.pickDay(days, now: now)?.day {
             s.gym.title = next.title
             s.gym.exercises = next.slots.compactMap { ExerciseLibrary.exercise($0.exerciseID)?.name }
             s.gym.minutes = GymPlan.estimatedMinutes(next)

@@ -7,6 +7,10 @@ struct FocusWorkoutSheet: View {
     let history: GymHistory
     /// From the Plan screen: the only action is saving the day.
     var saveOnly = false
+    /// Muscles ticked when the sheet opens, e.g. the ones suggested from your log.
+    var initialAreas: Set<FocusArea> = []
+    /// Shown under the muscles while they're still the ones given.
+    var note: String?
     var onStart: (ProgramDay) -> Void = { _ in }
     let onSave: (ProgramDay) -> Void
 
@@ -16,6 +20,8 @@ struct FocusWorkoutSheet: View {
     @State private var day: ProgramDay?
     @State private var saved = false
     @State private var guide: Exercise?
+    /// When each muscle was last trained, worked out once when the sheet opens.
+    @State private var status: [FocusArea: GymCoach.AreaStatus] = [:]
 
     private let tint = Module.gym.tint
 
@@ -34,6 +40,11 @@ struct FocusWorkoutSheet: View {
                     .listRowInsets(EdgeInsets())
                 } header: {
                     Text("What do you want to train?")
+                } footer: {
+                    if let note, !initialAreas.isEmpty, areas == initialAreas {
+                        Label(note, systemImage: "sparkles")
+                            .accessibilityIdentifier("focus.note")
+                    }
                 }
                 Section {
                     Picker("Time", selection: $minutes) {
@@ -96,6 +107,10 @@ struct FocusWorkoutSheet: View {
                 }
             }
             .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
+            .onAppear {
+                status = GymCoach.status(history.done, now: .now)
+                if areas.isEmpty, !initialAreas.isEmpty { areas = initialAreas }
+            }
             .onChange(of: areas) { rebuild() }
             .onChange(of: minutes) { rebuild() }
             .onChange(of: seed) { rebuild() }
@@ -110,9 +125,15 @@ struct FocusWorkoutSheet: View {
                 if on { areas.remove(area) } else { areas.insert(area) }
             }
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Image(systemName: area.symbol).font(.title3)
                 Text(area.title).font(.subheadline.weight(.semibold))
+                // When you last trained it, so a rested muscle is easy to spot.
+                Text(caption(area))
+                    .font(.caption2)
+                    .opacity(0.75)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
@@ -123,6 +144,10 @@ struct FocusWorkoutSheet: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("focus.area.\(area.rawValue)")
+    }
+
+    private func caption(_ area: FocusArea) -> String {
+        GymCoach.lastTrainedText(status[area]?.lastTrained, now: .now) ?? "Not yet"
     }
 
     private func row(_ slot: ProgramDay.Slot, at i: Int) -> some View {

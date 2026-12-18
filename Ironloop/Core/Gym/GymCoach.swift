@@ -105,44 +105,72 @@ enum GymCoach {
         let reason: String?
     }
 
-    /// The next day in your plan, unless most of it hits muscles you worked today or
-    /// yesterday and another day doesn't. Then that day, with the reason.
-    static func pickDay(_ plan: [ProgramDay], afterLast lastID: String?, status: [FocusArea: AreaStatus]) -> DayPick? {
-        guard let rotation = GymPlan.nextDay(plan, afterLast: lastID) else { return nil }
-        let tired = Set(status.values.filter(\.recovering).map(\.area))
-        guard !tired.isEmpty, tiredShare(rotation, tired) >= 0.5 else { return DayPick(day: rotation, reason: nil) }
-        // Other days in rotation order, so ties keep the plan's order.
-        let start = plan.firstIndex { $0.id == rotation.id } ?? 0
-        let others = (1..<max(plan.count, 1)).map { plan[(start + $0) % plan.count] }
-        guard let better = others.first(where: { !$0.slots.isEmpty && tiredShare($0, tired) < 0.25 }) else {
-            return DayPick(day: rotation, reason: nil)
-        }
-        let hit = FocusArea.allCases.filter { area in
-            tired.contains(area) && rotation.slots.contains { primaryArea(of: $0.exerciseID) == area }
-        }
-        let names = (hit.isEmpty ? FocusArea.allCases.filter(tired.contains) : hit).map(\.title)
-        return DayPick(day: better, reason: "\(list(names)) still recovering, so \(better.title.isEmpty ? "this day" : better.title) today")
+    /// Days since a muscle was last worked (helpers count), capped; never counts as the cap.
+    static let staleCap = 30
+
+    static func staleDays(_ s: AreaStatus?, now: Date, calendar: Calendar) -> Int {
+        guard let last = s?.lastWorked else { return staleCap }
+        return min(staleCap, max(0, days(from: last, to: now, calendar)))
     }
 
-    /// Share of a day's sets whose main muscle is still recovering.
-    static func tiredShare(_ day: ProgramDay, _ tired: Set<FocusArea>) -> Double {
-        let total = day.slots.reduce(0) { $0 + $1.prescription.sets }
-        guard total > 0 else { return 0 }
-        let hit = day.slots.filter { primaryArea(of: $0.exerciseID).map(tired.contains) ?? false }.reduce(0) { $0 + $1.prescription.sets }
-        return Double(hit) / Double(total)
+    /// How long, on average, a day's sets wait on their muscles: days since each set's main
+    /// muscle was last worked, weighted by sets.
+    static func staleness(_ day: ProgramDay, _ status: [FocusArea: AreaStatus], now: Date, calendar: Calendar) -> Double {
+        var total = 0, sum = 0
+        for slot in day.slots {
+            guard let area = primaryArea(of: slot.exerciseID) else { continue }
+            let n = slot.prescription.sets
+            total += n
+            sum += n * staleDays(status[area], now: now, calendar: calendar)
+        }
+        return total > 0 ? Double(sum) / Double(total) : -1
+    }
+
+    /// The plan day whose muscles have gone longest without work, going by what you actually
+    /// logged rather than the plan's order. Ties (and plans of near-identical days) keep the
+    /// plan's order. The reason names the muscles that tipped it, when the days differ.
+    static func pickDay(_ plan: [ProgramDay], afterLast lastID: String?, status: [FocusArea: AreaStatus],
+                        now: Date = .now, calendar: Calendar = .current) -> DayPick? {
+        guard let rotation = GymPlan.nextDay(plan, afterLast: lastID) else { return nil }
+        guard status.values.contains(where: { $0.lastWorked != nil }) else { return DayPick(day: rotation, reason: nil) }
+        // Rotation order from the usual next day, so the first of equals is the plan's pick.
+        let start = plan.firstIndex { $0.id == rotation.id } ?? 0
+        let ordered = plan.indices.map { plan[(start + $0) % plan.count] }.filter { !$0.slots.isEmpty }
+        let scored = ordered.map { ($0, staleness($0, status, now: now, calendar: calendar)) }
+        guard let top = scored.map(\.1).max(), let low = scored.map(\.1).min() else { return DayPick(day: rotation, reason: nil) }
+        // Within half a day of the best counts as a tie.
+        let best = scored.first { $0.1 >= top - 0.5 }?.0 ?? rotation
+        // Full-body plans hit the same muscles every day: nothing to explain.
+        guard top - low >= 1 else { return DayPick(day: best, reason: nil) }
+        let areas = Array(Set(best.slots.compactMap { primaryArea(of: $0.exerciseID) }))
+            .sorted { a, b in
+                let (da, db) = (staleDays(status[a], now: now, calendar: calendar), staleDays(status[b], now: now, calendar: calendar))
+                return da != db ? da > db : FocusArea.allCases.firstIndex(of: a)! < FocusArea.allCases.firstIndex(of: b)!
+            }
+        guard let first = areas.first else { return DayPick(day: best, reason: nil) }
+        let lead = staleDays(status[first], now: now, calendar: calendar)
+        let names = areas.prefix(2).filter { staleDays(status[$0], now: now, calendar: calendar) >= lead - 1 }.map(\.title)
+        let since: String
+        if status[first]?.lastWorked == nil { since = "not worked yet" }
+        else if lead == 0 { since = "worked today" }
+        else if lead == 1 { since = "last worked yesterday" }
+        else { since = "not worked in \(lead) days" }
+        return DayPick(day: best, reason: "\(list(names)) \(since)")
     }
 
     // MARK: - Pick muscles
 
-    /// Two muscle groups to suggest when building a workout: rested, and furthest behind
-    /// this week's sets. Empty with no history, so a first workout starts blank.
-    static func suggestedAreas(_ status: [FocusArea: AreaStatus], hasHistory: Bool) -> Set<FocusArea> {
+    /// Two muscle groups to suggest when building a workout: the ones gone longest without
+    /// work (helpers count), skipping anything still recovering. Ties go to the one furthest
+    /// behind this week's sets. Empty with no history, so a first workout starts blank.
+    static func suggestedAreas(_ status: [FocusArea: AreaStatus], hasHistory: Bool,
+                               now: Date = .now, calendar: Calendar = .current) -> Set<FocusArea> {
         guard hasHistory else { return [] }
         let ready = FocusArea.allCases.filter { $0 != .core }.compactMap { status[$0] }.filter { !$0.recovering }
         let ranked = ready.sorted { a, b in
-            if a.behind != b.behind { return a.behind > b.behind }
-            // Then the one rested longest; never trained counts as longest.
-            return (a.lastTrained ?? .distantPast) < (b.lastTrained ?? .distantPast)
+            let (da, db) = (staleDays(a, now: now, calendar: calendar), staleDays(b, now: now, calendar: calendar))
+            if da != db { return da > db }
+            return a.behind > b.behind
         }
         return Set(ranked.prefix(2).map(\.area))
     }

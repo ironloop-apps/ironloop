@@ -51,35 +51,43 @@ final class GymCoachTests: XCTestCase {
         XCTAssertNil(GymCoach.lastTrainedText(nil, now: now, calendar: cal))
     }
 
-    func testPicksAnotherDayWhenTheNextOneHitsTiredMuscles() {
+    func testPicksTheDayWhoseMusclesWaitedLongest() {
         let upper = ProgramDay(id: "upper", title: "Upper", slots: [slot("db-bench-press"), slot("lat-pulldown")])
         let lower = ProgramDay(id: "lower", title: "Lower", slots: [slot("goblet-squat"), slot("leg-press"), slot("plank")])
-        // Upper was last in the plan, so Lower is next; but legs were done yesterday off-plan.
+        // Upper was last in the plan, so Lower is next; but legs were done yesterday off-plan
+        // and back has never been worked.
         let legsYesterday = GymCoach.status([workout(1, [("goblet-squat", 4)]), workout(3, [("db-bench-press", 3)], day: "upper")], now: now, calendar: cal)
-        let pick = GymCoach.pickDay([upper, lower], afterLast: "upper", status: legsYesterday)
+        let pick = GymCoach.pickDay([upper, lower], afterLast: "upper", status: legsYesterday, now: now, calendar: cal)
         XCTAssertEqual(pick?.day.id, "upper")
-        XCTAssertEqual(pick?.reason, "Legs still recovering, so Upper today")
+        XCTAssertEqual(pick?.reason, "Back not worked yet")
 
-        // Rested: the plan's order stands.
-        let rested = GymCoach.status([workout(3, [("db-bench-press", 3)], day: "upper")], now: now, calendar: cal)
-        XCTAssertEqual(GymCoach.pickDay([upper, lower], afterLast: "upper", status: rested), .init(day: lower, reason: nil))
+        // Whatever the plan says, what you actually did decides: legs 6 days ago, upper body 2.
+        let log = [workout(6, [("goblet-squat", 3), ("plank", 3)]), workout(2, [("db-bench-press", 3), ("lat-pulldown", 3)])]
+        let s2 = GymCoach.status(log, now: now, calendar: cal)
+        let pick2 = GymCoach.pickDay([upper, lower], afterLast: "lower", status: s2, now: now, calendar: cal)
+        XCTAssertEqual(pick2, .init(day: lower, reason: "Legs and Core not worked in 6 days"))
+
+        // No history: the plan's order.
+        XCTAssertEqual(GymCoach.pickDay([upper, lower], afterLast: "upper", status: GymCoach.status([], now: now, calendar: cal), now: now, calendar: cal),
+                       .init(day: lower, reason: nil))
     }
 
     func testFullBodyDaysKeepTheRotation() {
         // Both days train legs, so switching wouldn't help.
         let status = GymCoach.status([workout(1, [("goblet-squat", 3)])], now: now, calendar: cal)
-        let pick = GymCoach.pickDay(BeginnerProgram.days, afterLast: "A", status: status)
+        let pick = GymCoach.pickDay(BeginnerProgram.days, afterLast: "A", status: status, now: now, calendar: cal)
         XCTAssertEqual(pick?.day.id, "B")
         XCTAssertNil(pick?.reason)
     }
 
-    func testSuggestsRestedMusclesFurthestBehind() {
+    func testSuggestsMusclesGoneLongestWithoutWork() {
         XCTAssertTrue(GymCoach.suggestedAreas(GymCoach.status([], now: now, calendar: cal), hasHistory: false).isEmpty)
-        let log = [workout(1, [("db-bench-press", 4)]), workout(3, [("goblet-squat", 12), ("lat-pulldown", 10), ("db-shoulder-press", 4)])]
-        // Chest is furthest behind but was trained yesterday. Shoulders are next, then arms,
-        // never the main muscle so rested longest.
-        let picked = GymCoach.suggestedAreas(GymCoach.status(log, now: now, calendar: cal), hasHistory: true)
-        XCTAssertEqual(picked, [.arms, .shoulders])
+        var log = [workout(2, [("goblet-squat", 6)]), workout(4, [("db-shoulder-press", 4)]), workout(6, [("lat-pulldown", 6)])]
+        // Chest never worked, back 6 days ago; shoulders and arms 4, legs 2.
+        XCTAssertEqual(GymCoach.suggestedAreas(GymCoach.status(log, now: now, calendar: cal), hasHistory: true, now: now, calendar: cal), [.chest, .back])
+        // Chest worked hard yesterday: it is recovering, and its press also worked shoulders and arms.
+        log.append(workout(1, [("db-bench-press", 4)]))
+        XCTAssertEqual(GymCoach.suggestedAreas(GymCoach.status(log, now: now, calendar: cal), hasHistory: true, now: now, calendar: cal), [.back, .legs])
     }
 
     func testWelcomeBackAfterABreak() {

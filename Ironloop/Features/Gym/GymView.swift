@@ -41,7 +41,7 @@ struct GymView: View {
     private var history: GymHistory { GymHistory(sessions) }
     private var unfinished: WorkoutSession? { sessions.first { !$0.isFinished } }
     private var plan: [ProgramDay] { days.map(\.program) }
-    /// Next in the rotation, or another day when that one would hit muscles still recovering.
+    /// The plan day whose muscles have gone longest without work, by what was actually logged.
     private var dayPick: GymCoach.DayPick? { history.pickDay(plan) }
     private var suggestedDay: ProgramDay? { dayPick?.day }
     /// Today's day: your pick if you made one, otherwise the next in the rotation.
@@ -317,7 +317,7 @@ struct GymView: View {
         } else {
             let done = history.done
             let areas = GymCoach.suggestedAreas(GymCoach.status(done, now: .now), hasHistory: !done.isEmpty)
-            focus = FocusRequest(areas: areas, note: areas.isEmpty ? nil : "Suggested from your log: rested, and furthest behind on this week's sets.")
+            focus = FocusRequest(areas: areas, note: areas.isEmpty ? nil : "Suggested from your log: the muscles you've gone longest without working.")
         }
     }
 

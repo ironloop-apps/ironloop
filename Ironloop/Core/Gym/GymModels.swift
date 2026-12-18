@@ -103,10 +103,10 @@ struct GymHistory {
         }
     }
 
-    /// Today's plan day: the next in the rotation, or another one if most of it would hit
-    /// muscles still recovering.
+    /// Today's plan day: the one whose muscles have gone longest without work, by what
+    /// was actually logged.
     func pickDay(_ plan: [ProgramDay], now: Date = .now) -> GymCoach.DayPick? {
-        GymCoach.pickDay(plan, afterLast: lastDayID, status: GymCoach.status(done, now: now))
+        GymCoach.pickDay(plan, afterLast: lastDayID, status: GymCoach.status(done, now: now), now: now)
     }
 
     /// Best estimated 1RM per session date, oldest first, for charts.

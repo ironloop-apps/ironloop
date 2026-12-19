@@ -78,7 +78,10 @@ struct RecipesView: View {
             Card(padding: 6) {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                        NavigationLink { RecipeView(recipe: r) } label: {
+                        Button {
+                            Keyboard.close()
+                            opened = r
+                        } label: {
                             HStack(spacing: 14) {
                                 IconBadge(symbol: r.favourite ? "star.fill" : "fork.knife", tint: tint, size: 36)
                                 VStack(alignment: .leading, spacing: 2) {

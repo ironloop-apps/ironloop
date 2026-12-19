@@ -136,9 +136,21 @@ struct LibraryView: View {
                     .accessibilityIdentifier("pick.\(ex.id)")
             }
         } else {
-            NavigationLink { ExerciseDetailView(exercise: ex) } label: {
-                HStack(spacing: 12) { ExerciseThumb(exercise: ex); text }
+            // A button, not a link, so the keyboard is closed before the guide opens.
+            Button {
+                Keyboard.close()
+                guide = ex
+            } label: {
+                HStack(spacing: 12) {
+                    ExerciseThumb(exercise: ex)
+                    text
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
             }
+            .foregroundStyle(.primary)
             .accessibilityIdentifier("library.\(ex.id)")
         }
     }

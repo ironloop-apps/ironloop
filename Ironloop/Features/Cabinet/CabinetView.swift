@@ -101,7 +101,7 @@ struct CabinetView: View {
                     .foregroundStyle(.orange)
                 ForEach(attention) { item in
                     HStack {
-                        Button { editing = item } label: {
+                        Button { Keyboard.close(); editing = item } label: {
                             HStack {
                                 Text(item.name).foregroundStyle(.primary)
                                 Spacer()
@@ -111,7 +111,7 @@ struct CabinetView: View {
                         .buttonStyle(.plain)
                         Menu {
                             Button("Add to shopping", systemImage: "cart.badge.plus") { Shopping.add(item.name, context: context) }
-                            Button("Edit", systemImage: "pencil") { editing = item }
+                            Button("Edit", systemImage: "pencil") { Keyboard.close(); editing = item }
                             Button("Throw it out", systemImage: "trash", role: .destructive) {
                                 context.delete(item)
                                 try? context.save()
@@ -135,7 +135,7 @@ struct CabinetView: View {
             Card(padding: 6) {
                 VStack(spacing: 0) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
-                        ItemRow(item: item, tint: tint) { editing = item }
+                        ItemRow(item: item, tint: tint) { Keyboard.close(); editing = item }
                         if i < list.count - 1 { Divider().padding(.leading, 14) }
                     }
                 }

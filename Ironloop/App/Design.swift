@@ -167,18 +167,23 @@ private struct SearchStaysDown: ViewModifier {
         content
             .onDisappear {
                 away = true
-                Self.closeKeyboard()
+                Keyboard.close()
             }
             .onAppear {
                 guard away else { return }
                 away = false
-                for delay in [0.05, 0.4] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.closeKeyboard() }
+                for delay in [0.05, 0.4, 0.8] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Keyboard.close() }
                 }
             }
     }
 
-    private static func closeKeyboard() {
+}
+
+enum Keyboard {
+    /// Closes the keyboard wherever it is. Search results call this before opening a result:
+    /// iOS reopens the keyboard on return if the search field still had it when you left.
+    static func close() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }

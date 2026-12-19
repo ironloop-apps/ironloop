@@ -89,7 +89,7 @@ struct SettingsView: View {
             } header: {
                 Text("Apple Health")
             } footer: {
-                Text("Each finished gym workout appears in Health and Fitness as strength training, with its start and end time.")
+                Text("Each finished gym workout appears in Health and Fitness as strength training, with its time and estimated calories from your weight in Body (or Health).")
             }
 
             Section {
@@ -182,7 +182,8 @@ struct SettingsView: View {
         let days = ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)
         let items = sessions.compactMap { s -> HealthWorkouts.Item? in
             guard let end = s.finishedAt, s.sets.contains(where: \.done) else { return nil }
-            return .init(id: s.id, title: WorkoutView.title(of: s, days: days), start: s.startedAt, end: end)
+            return .init(id: s.id, title: WorkoutView.title(of: s, days: days), start: s.startedAt, end: end,
+                         weightKg: HealthWorkouts.weight(near: s.startedAt, context: context))
         }
         let added = await HealthWorkouts.addEarlier(items)
         healthNote = added == 0 ? "All your workouts are in Health." : "Added \(added) earlier workout\(added == 1 ? "" : "s") to Health."

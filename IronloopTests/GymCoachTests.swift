@@ -193,4 +193,12 @@ final class GymCoachTests: XCTestCase {
         XCTAssertFalse(alt.sameMuscle.isEmpty)
         XCTAssertTrue(alt.sameMuscle.allSatisfy { ExerciseLibrary.exercise($0)?.category == .chest })
     }
+
+    func testStrengthCalories() {
+        // 46 min at 75 kg: 2.5 x 75 x 0.767 h.
+        XCTAssertEqual(StrengthCalories.active(minutes: 46, weightKg: 75), 144)
+        XCTAssertNil(StrengthCalories.active(minutes: 46, weightKg: nil))
+        XCTAssertNil(StrengthCalories.active(minutes: 46, weightKg: 4))
+        XCTAssertEqual(StrengthCalories.active(minutes: 600, weightKg: 60), StrengthCalories.active(minutes: 180, weightKg: 60))
+    }
 }

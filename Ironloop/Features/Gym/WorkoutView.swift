@@ -418,7 +418,8 @@ struct WorkoutView: View {
         try? context.save()
         if let end = session.finishedAt, session.sets.contains(where: \.done) {
             HealthWorkouts.save(id: session.id, title: Self.title(of: session, days: days.map(\.program)),
-                                start: session.startedAt, end: end)
+                                start: session.startedAt, end: end,
+                                weightKg: HealthWorkouts.weight(near: session.startedAt, context: context))
         }
         RestNotifier.cancel()
         dismiss()

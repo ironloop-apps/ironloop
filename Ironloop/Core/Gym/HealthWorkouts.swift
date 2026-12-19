@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import SwiftData
 
 /// Saves finished gym workouts to Apple Health as strength training, when turned on in
 /// Settings. Only the device that finishes a workout saves it, so synced devices don't
@@ -22,7 +23,8 @@ enum HealthWorkouts {
     static func turnOn() async -> String? {
         guard isAvailable else { return "Apple Health isn't available on this device." }
         do {
-            try await store.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [HKObjectType.workoutType()])
+            try await store.requestAuthorization(toShare: [HKObjectType.workoutType(), energyType],
+                                                 read: [HKObjectType.workoutType(), weightType])
         } catch {
             // Most likely this install was signed without the Health capability.
             return "Apple Health isn't set up for this install yet."
@@ -33,18 +35,43 @@ enum HealthWorkouts {
         return nil
     }
 
+    private static let energyType = HKQuantityType(.activeEnergyBurned)
+    private static let weightType = HKQuantityType(.bodyMass)
+
     struct Item {
         let id: UUID
         let title: String
         let start: Date
         let end: Date
+        /// Body weight near the workout, from Body; Health's own weight is used when missing.
+        var weightKg: Double?
+    }
+
+    /// Your weight from Body: the last reading on or before the day, else the first after it.
+    static func weight(near date: Date, context: ModelContext) -> Double? {
+        let kind = BodyKind.weight.rawValue
+        let all = (try? context.fetch(FetchDescriptor<BodyReading>(predicate: #Predicate { $0.kindRaw == kind },
+                                                                  sortBy: [SortDescriptor(\.date)]))) ?? []
+        let cutoff = Calendar.current.startOfDay(for: date).addingTimeInterval(86400)
+        return (all.last { $0.date < cutoff } ?? all.first)?.value
     }
 
     /// Saves one finished workout. Quietly does nothing when turned off; failures are dropped,
     /// since the workout itself is already safe in Ironloop.
-    static func save(id: UUID, title: String, start: Date, end: Date) {
+    static func save(id: UUID, title: String, start: Date, end: Date, weightKg: Double?) {
         guard isOn else { return }
-        Task { _ = await write(Item(id: id, title: title, start: start, end: end)) }
+        Task { _ = await write(Item(id: id, title: title, start: start, end: end, weightKg: weightKg)) }
+    }
+
+    /// The latest weight in Health, for when Body has none.
+    private static func healthWeight() async -> Double? {
+        await withCheckedContinuation { cont in
+            let query = HKSampleQuery(sampleType: weightType, predicate: nil, limit: 1,
+                                      sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]) { _, samples, _ in
+                cont.resume(returning: (samples?.first as? HKQuantitySample)?.quantity.doubleValue(for: .gramUnit(with: .kilo)))
+            }
+            store.execute(query)
+        }
     }
 
     /// Adds earlier workouts that aren't in Health yet. Returns how many were added.
@@ -76,8 +103,16 @@ enum HealthWorkouts {
         config.activityType = .traditionalStrengthTraining
         config.locationType = .indoor
         let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        var weight = item.weightKg
+        if weight == nil { weight = await healthWeight() }
+        let kcal = StrengthCalories.active(minutes: item.end.timeIntervalSince(item.start) / 60, weightKg: weight)
         do {
             try await builder.beginCollection(at: item.start)
+            if let kcal, store.authorizationStatus(for: energyType) == .sharingAuthorized {
+                // Estimated, so it fills the Move ring without claiming to be measured.
+                try await builder.addSamples([HKQuantitySample(type: energyType, quantity: HKQuantity(unit: .kilocalorie(), doubleValue: kcal),
+                                                               start: item.start, end: item.end)])
+            }
             try await builder.addMetadata([
                 HKMetadataKeyExternalUUID: item.id.uuidString,
                 // Health keeps one copy per sync id, so the same workout saved from the

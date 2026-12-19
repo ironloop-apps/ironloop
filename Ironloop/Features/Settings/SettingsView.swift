@@ -1,3 +1,4 @@
+import SwiftData
 import LocalAuthentication
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct SettingsView: View {
     @ObservedObject private var sync = CloudSync.shared
     @AppStorage(HealthWorkouts.enabledKey) private var saveToHealth = false
     @State private var healthNote: String?
+    @State private var addingToHealth = false
     @Environment(\.modelContext) private var context
 
     private var shownSummary: String {
@@ -66,9 +68,21 @@ struct SettingsView: View {
                         healthNote = nil
                         Task {
                             healthNote = await HealthWorkouts.turnOn()
-                            if healthNote != nil { saveToHealth = false }
+                            if healthNote != nil { saveToHealth = false; return }
+                            await addEarlierToHealth()
                         }
                     }
+                if saveToHealth {
+                    Button("Add earlier workouts") {
+                        Task {
+                            // Also asks to read back Ironloop's own workouts, if not asked before.
+                            if let problem = await HealthWorkouts.turnOn() { healthNote = problem; return }
+                            await addEarlierToHealth()
+                        }
+                    }
+                    .disabled(addingToHealth)
+                    .accessibilityIdentifier("settings.healthEarlier")
+                }
                 if let healthNote {
                     Text(healthNote).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -158,6 +172,20 @@ struct SettingsView: View {
         .confirmationDialog("Replace everything with the backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
         }
+    }
+
+    /// Sends every finished workout that isn't in Health yet.
+    private func addEarlierToHealth() async {
+        addingToHealth = true
+        defer { addingToHealth = false }
+        let sessions = (try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? []
+        let days = ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)
+        let items = sessions.compactMap { s -> HealthWorkouts.Item? in
+            guard let end = s.finishedAt, s.sets.contains(where: \.done) else { return nil }
+            return .init(id: s.id, title: WorkoutView.title(of: s, days: days), start: s.startedAt, end: end)
+        }
+        let added = await HealthWorkouts.addEarlier(items)
+        healthNote = added == 0 ? "All your workouts are in Health." : "Added \(added) earlier workout\(added == 1 ? "" : "s") to Health."
     }
 
     private func saveAndTest() async {

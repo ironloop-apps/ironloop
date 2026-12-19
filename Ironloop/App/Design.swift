@@ -157,19 +157,28 @@ extension View {
 /// Coming back from a result to a search screen keeps the keyboard down, like Apple's apps:
 /// your search and its results stay, but the field isn't focused again. Put it right after
 /// `.searchable`.
+///
+/// iOS brings the keyboard back if the search field was focused when you left, so a tap
+/// anywhere in the results closes the keyboard before the next screen opens. In case iOS
+/// still restores it, it's closed again just after you come back.
 private struct SearchStaysDown: ViewModifier {
-    @FocusState private var focused: Bool
+    @State private var away = false
 
     func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content
-                .searchFocused($focused)
-                // Leaving for a detail screen drops focus, so iOS has nothing to restore.
-                .onDisappear { focused = false }
-                .onAppear { focused = false }
-        } else {
-            content
-        }
+        content
+            .simultaneousGesture(TapGesture().onEnded { Self.closeKeyboard() })
+            .onDisappear { away = true }
+            .onAppear {
+                guard away else { return }
+                away = false
+                for delay in [0.05, 0.4] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.closeKeyboard() }
+                }
+            }
+    }
+
+    private static func closeKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 

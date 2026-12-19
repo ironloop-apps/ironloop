@@ -55,6 +55,7 @@ struct CabinetView: View {
         }
         .moduleBackground()
         .searchable(text: $search, prompt: kind == .medical ? "Name or what it's for" : "Search")
+        .searchKeyboardStaysDown()
         .navigationTitle(kind.module.title)
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)

@@ -61,6 +61,7 @@ struct RecipesView: View {
             .readableColumn()
         }
         .searchable(text: $search, prompt: "Dish or ingredient")
+        .searchKeyboardStaysDown()
         .moduleBackground()
         .navigationTitle("Recipes")
         .navigationBarTitleDisplayMode(.large)

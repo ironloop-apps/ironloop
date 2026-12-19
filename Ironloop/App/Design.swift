@@ -153,3 +153,26 @@ extension View {
         background(Color(.systemGroupedBackground).ignoresSafeArea())
     }
 }
+
+/// Coming back from a result to a search screen keeps the keyboard down, like Apple's apps:
+/// your search and its results stay, but the field isn't focused again. Put it right after
+/// `.searchable`.
+private struct SearchStaysDown: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .searchFocused($focused)
+                // Leaving for a detail screen drops focus, so iOS has nothing to restore.
+                .onDisappear { focused = false }
+                .onAppear { focused = false }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func searchKeyboardStaysDown() -> some View { modifier(SearchStaysDown()) }
+}

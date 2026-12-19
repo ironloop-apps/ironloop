@@ -78,6 +78,11 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertNotNil(element("detail.photos", timeout: 3), "pec deck has no bundled photos")
             snap("05f-guide-pec-deck")
             back()
+            // Back to the results with the search kept but the keyboard down.
+            XCTAssertTrue(app.staticTexts["Pec Deck (Machine Fly)"].waitForExistence(timeout: 3), "search results gone after going back")
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertEqual(app.keyboards.count, 0, "keyboard came back after returning from a result")
+            snap("05g-library-search-back")
             press("close", "cancel")  // newer iOS closes search with an X labelled "close"
         }
         tap("library.new")

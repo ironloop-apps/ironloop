@@ -90,6 +90,7 @@ struct LibraryView: View {
             }
         }
         .searchable(text: $search, prompt: "Exercise, muscle or equipment")
+        .searchKeyboardStaysDown()
         .navigationTitle(onPick == nil ? "Exercises" : "Add exercise")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

@@ -158,16 +158,17 @@ extension View {
 /// your search and its results stay, but the field isn't focused again. Put it right after
 /// `.searchable`.
 ///
-/// iOS brings the keyboard back if the search field was focused when you left, so a tap
-/// anywhere in the results closes the keyboard before the next screen opens. In case iOS
-/// still restores it, it's closed again just after you come back.
+/// iOS brings the keyboard back if the search field was focused when you left, so it's
+/// closed as the screen goes, and again just after you come back in case iOS restores it.
 private struct SearchStaysDown: ViewModifier {
     @State private var away = false
 
     func body(content: Content) -> some View {
         content
-            .simultaneousGesture(TapGesture().onEnded { Self.closeKeyboard() })
-            .onDisappear { away = true }
+            .onDisappear {
+                away = true
+                Self.closeKeyboard()
+            }
             .onAppear {
                 guard away else { return }
                 away = false

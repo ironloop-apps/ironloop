@@ -39,7 +39,7 @@ struct GymProgressView: View {
                     Text("Grey shows a good weekly amount. Presses and rows also count half toward shoulders and arms.")
                 }
                 ForEach(tracked) { ex in
-                    let series = history.oneRepMaxSeries(of: ex.id)
+                    let series = history.oneRepMaxSeries(of: ex.id).map { (date: $0.date, value: WeightUnit.current.value($0.value)) }
                     if !series.isEmpty {
                         Section(ex.name) {
                             Chart(series, id: \.date) { point in
@@ -55,7 +55,7 @@ struct GymProgressView: View {
                                     .symbolSize(30)
                             }
                             .chartYScale(domain: .automatic(includesZero: false))
-                            .chartYAxisLabel("est. 1RM (kg)")
+                            .chartYAxisLabel("est. 1RM (\(WeightUnit.current.label))")
                             .frame(height: 140)
                             if let best = history.bestWeight(of: ex.id) {
                                 LabeledContent("Heaviest set", value: TargetFormat.weight(best))

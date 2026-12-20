@@ -190,7 +190,14 @@ enum ExerciseLibrary {
     }
 
     /// The weight step to use: yours if set, otherwise the exercise's default.
+    /// In kg, for storing and progression; in lb mode it is a whole number of pounds.
     static func increment(for id: String) -> Double {
+        let unit = WeightUnit.current
+        if unit == .lb {
+            // Steps saved in kg from before become the nearest 2.5 lb.
+            let own = incrementOverrides[id].map { max(2.5, (unit.value($0) / 2.5).rounded() * 2.5) }
+            return unit.kg(own ?? unit.defaultStep)
+        }
         if let own = incrementOverrides[id], own > 0 { return own }
         let base = exercise(id)?.increment ?? 2.5
         return base > 0 ? base : 2.5

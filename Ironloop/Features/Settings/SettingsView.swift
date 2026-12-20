@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
     @ObservedObject private var sync = CloudSync.shared
     @AppStorage(HealthWorkouts.enabledKey) private var saveToHealth = false
+    @AppStorage(WeightUnit.key) private var weightUnit = WeightUnit.lb.rawValue
     @State private var healthNote: String?
     @State private var addingToHealth = false
     @Environment(\.modelContext) private var context
@@ -57,6 +58,20 @@ struct SettingsView: View {
                 Text(CloudSync.isAvailable
                      ? "Your data syncs with your other devices through your private iCloud. The vault stays on each device. Keep reminders on for one device so alerts and calendar entries don't come twice."
                      : "Medicine, habit, stock and capture reminders, plus bill dates in your calendar.")
+            }
+
+            Section {
+                Picker("Weights in", selection: $weightUnit) {
+                    ForEach(WeightUnit.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("settings.weightUnit")
+            } header: {
+                Text("Gym")
+            } footer: {
+                Text(weightUnit == WeightUnit.lb.rawValue
+                     ? "Weights go up 10 lb at a time. For a 5 lb add-on plate, change an exercise's weight step in Exercises. Your log is kept as is; switching only changes how it's shown."
+                     : "Weights go up by each exercise's step, set in Exercises. Your log is kept as is; switching only changes how it's shown.")
             }
 
             Section {

@@ -140,6 +140,8 @@ struct CaptureView: View {
                                 .foregroundStyle(selected == l.key ? .white : .primary)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected == l.key ? .isSelected : [])
+                        .accessibilityIdentifier("capture.list.\(l.key)")
                     }
                 }
                 .padding(.horizontal, 20)
@@ -219,6 +221,12 @@ struct CaptureView: View {
         }
         .onChange(of: lists.map(\.key)) {
             if !lists.contains(where: { $0.key == selected }) { selected = CaptureBucket.inbox.rawValue }
+        }
+        // Opened from a list widget: show that list.
+        .onChange(of: DeepLink.shared.captureList, initial: true) { _, key in
+            guard let key else { return }
+            if lists.contains(where: { $0.key == key }) { selected = key }
+            DeepLink.shared.captureList = nil
         }
     }
 

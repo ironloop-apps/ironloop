@@ -123,12 +123,54 @@ final class ProgressionTests: XCTestCase {
     }
 
     func testWeightStepOverride() {
+        WeightUnit.current = .kg
+        defer { UserDefaults.standard.removeObject(forKey: WeightUnit.key) }
         XCTAssertEqual(ExerciseLibrary.increment(for: "db-shoulder-press"), 1)
         ExerciseLibrary.incrementOverrides["db-shoulder-press"] = 2.5
         defer { ExerciseLibrary.incrementOverrides = [:] }
         XCTAssertEqual(ExerciseLibrary.increment(for: "db-shoulder-press"), 2.5)
         // Bodyweight exercises still get a usable step if weight is ever added.
         XCTAssertEqual(ExerciseLibrary.increment(for: "push-up"), 2.5)
+    }
+}
+
+final class WeightUnitTests: XCTestCase {
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: WeightUnit.key)
+        ExerciseLibrary.incrementOverrides = [:]
+    }
+
+    func testPoundsByDefaultTenPoundSteps() {
+        XCTAssertEqual(WeightUnit.current, .lb)
+        let step = ExerciseLibrary.increment(for: "lat-pulldown")
+        XCTAssertEqual(WeightUnit.lb.value(step), 10, accuracy: 1e-9)
+        // A 5 lb add-on plate, set per exercise.
+        ExerciseLibrary.incrementOverrides["lat-pulldown"] = WeightUnit.lb.kg(5)
+        XCTAssertEqual(WeightUnit.lb.value(ExerciseLibrary.increment(for: "lat-pulldown")), 5, accuracy: 1e-9)
+        // A step saved in kg before becomes the nearest 2.5 lb.
+        ExerciseLibrary.incrementOverrides["lat-pulldown"] = 2.5
+        XCTAssertEqual(WeightUnit.lb.value(ExerciseLibrary.increment(for: "lat-pulldown")), 5, accuracy: 1e-9)
+    }
+
+    func testShowingAndStepping() {
+        XCTAssertEqual(WeightUnit.lb.format(WeightUnit.lb.kg(40)), "40 lb")
+        // Logged in kg before: shown to the half pound.
+        XCTAssertEqual(WeightUnit.lb.format(14), "31 lb")
+        XCTAssertEqual(WeightUnit.kg.format(14), "14 kg")
+        // Stepping lands on whole steps.
+        XCTAssertEqual(WeightUnit.stepped(31, by: 10, up: true), 40)
+        XCTAssertEqual(WeightUnit.stepped(31, by: 10, up: false), 30)
+        XCTAssertEqual(WeightUnit.stepped(40, by: 10, up: true), 50)
+        XCTAssertEqual(WeightUnit.stepped(10, by: 10, up: false), 0)
+        XCTAssertEqual(WeightUnit.stepped(0, by: 10, up: false), 0)
+    }
+
+    func testProgressionGoesUpTenPounds() {
+        // 40 lb for every rep last time: next is 50 lb.
+        let step = WeightUnit.lb.kg(10)
+        let last = Array(repeating: SetResult(weight: WeightUnit.lb.kg(40), reps: 12), count: 3)
+        let t = Progression.next(for: .init(sets: 3, low: 8, high: 12), increment: step, last: last, previousMissed: false)
+        XCTAssertEqual(WeightUnit.lb.shown(t.weight), 50)
     }
 }
 

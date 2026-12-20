@@ -27,6 +27,11 @@ enum WidgetTint {
 enum WidgetLink {
     static func open(_ module: String) -> URL { URL(string: "ironloop://open/\(module)")! }
     static let capture = URL(string: "ironloop://capture")!
+    /// Quick capture open on one list, e.g. Shopping.
+    static func capture(list key: String?) -> URL {
+        guard let key, let safe = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return capture }
+        return URL(string: "ironloop://capture/\(safe)") ?? capture
+    }
 }
 
 /// True when the app draws the widgets in its own gallery (screenshots), not on the Home Screen.
@@ -293,7 +298,7 @@ struct ListWidgetView: View {
             HStack {
                 Header(symbol: list?.symbol ?? "checklist", title: list?.name ?? "Lists", tint: WidgetTint.capture,
                        trailing: list.map { "\($0.items.count)" })
-                Link(destination: WidgetLink.capture) {
+                Link(destination: WidgetLink.capture(list: list?.key)) {
                     Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(WidgetTint.capture)
                 }
             }
@@ -319,7 +324,7 @@ struct ListWidgetView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetURL(WidgetLink.capture)
+        .widgetURL(WidgetLink.capture(list: list?.key))
         .widgetBackground()
     }
 }

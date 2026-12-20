@@ -134,6 +134,8 @@ final class DeepLink {
 
     /// Where to go next; the home screens watch it and clear it once they've gone there.
     var target: Target?
+    /// The list Quick capture should open on (from a list widget); it clears it once shown.
+    var captureList: String?
 
     static var pending: Module? {
         get { if case .module(let m) = shared.target { m } else { nil } }
@@ -145,7 +147,10 @@ final class DeepLink {
     static func handle(_ url: URL) -> Bool {
         guard url.scheme == "ironloop", let host = url.host() else { return false }
         switch host {
-        case "capture": shared.target = .capture
+        case "capture":
+            let key = url.pathComponents.dropFirst().first?.removingPercentEncoding
+            shared.captureList = key
+            shared.target = .capture
         case "due": shared.target = .module(.dues)
         case "open":
             guard let m = Module(rawValue: url.lastPathComponent), m.isLive else { return false }

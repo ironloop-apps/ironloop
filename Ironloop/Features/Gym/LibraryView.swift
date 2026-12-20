@@ -315,12 +315,14 @@ struct ExerciseDetailView: View {
     }
 }
 
-/// Weight step in kg, from 0.5 to 10.
+/// Weight step, stored in kg: 0.5 to 10 kg, or 2.5 to 20 lb (5 lb for an add-on plate).
 private struct StepEditor: View {
     @Binding var value: Double
 
     var body: some View {
-        Stepper(value: $value, in: 0.5...10, step: 0.5) {
+        let unit = WeightUnit.current
+        let shown = Binding(get: { unit.shown(value) }, set: { value = unit.kg($0) })
+        Stepper(value: shown, in: unit == .lb ? 2.5...20 : 0.5...10, step: unit == .lb ? 2.5 : 0.5) {
             LabeledContent("Weight step", value: TargetFormat.weight(value))
         }
         .accessibilityIdentifier("detail.step")

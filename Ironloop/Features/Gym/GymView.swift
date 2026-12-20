@@ -462,7 +462,7 @@ private struct MiniTile: View {
 
 enum TargetFormat {
     static func weight(_ kg: Double) -> String {
-        "\(WeightFormat.short(kg)) kg"
+        WeightUnit.current.format(kg)
     }
 
     static func short(_ t: Target, prescription p: Prescription, measure: Exercise.Measure) -> String {

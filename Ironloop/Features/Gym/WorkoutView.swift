@@ -601,9 +601,11 @@ private struct SetRow: View {
                 .frame(width: 26, height: 26)
                 .background(Color(.tertiarySystemFill), in: Circle())
             if exercise.measure == .weightReps {
-                Stepper(value: Binding(get: { set.weight }, set: setWeight),
-                        step: ExerciseLibrary.increment(for: exercise.id), unit: "kg",
-                        id: "w.\(exercise.id).\(set.index)") { entering = .weight }
+                let unit = WeightUnit.current
+                // Shown and stepped in your unit, stored in kg; steps land on whole plates.
+                Stepper(value: Binding(get: { unit.shown(set.weight) }, set: { setWeight(unit.kg($0)) }),
+                        step: unit.value(ExerciseLibrary.increment(for: exercise.id)), unit: unit.label,
+                        id: "w.\(exercise.id).\(set.index)", snaps: true) { entering = .weight }
             }
             Stepper(
                 value: Binding(get: { Double(set.reps) }, set: setReps),
@@ -632,9 +634,13 @@ private struct SetRow: View {
         .sheet(item: $entering) { field in
             switch field {
             case .weight:
-                let inc = ExerciseLibrary.increment(for: exercise.id)
-                ValueEntrySheet(title: "Set \(set.index + 1) weight", unit: "kg", current: set.weight, decimals: true,
-                                nudges: inc == 2.5 || inc == 5 ? [-5, -2.5, -1, 1, 2.5, 5] : [-5, -inc, -1, 1, inc, 5].uniqued()) { setWeight($0) }
+                let unit = WeightUnit.current
+                let inc = unit.value(ExerciseLibrary.increment(for: exercise.id))
+                let nudges: [Double] = unit == .lb
+                    ? [-10, -5, 5, 10]
+                    : (inc == 2.5 || inc == 5 ? [-5, -2.5, -1, 1, 2.5, 5] : [-5, -inc, -1, 1, inc, 5].uniqued())
+                ValueEntrySheet(title: "Set \(set.index + 1) weight", unit: unit.label, current: unit.shown(set.weight), decimals: true,
+                                nudges: nudges) { setWeight(unit.kg($0)) }
             case .reps:
                 let big: Double = exercise.measure == .seconds ? 15 : 5
                 let small = exercise.measure.step
@@ -651,11 +657,15 @@ private struct SetRow: View {
         let step: Double
         let unit: String
         let id: String
+        /// Steps land on whole steps (31 lb + 10 is 40), for weights carried over from kg.
+        var snaps = false
         var onTapValue: () -> Void = {}
 
         var body: some View {
             HStack(spacing: 0) {
-                RepeatButton(symbol: "minus", label: "Less \(unit)") { value = max(0, value - step) }
+                RepeatButton(symbol: "minus", label: "Less \(unit)") {
+                    value = snaps ? WeightUnit.stepped(value, by: step, up: false) : max(0, value - step)
+                }
                 Button(action: onTapValue) {
                     VStack(spacing: -2) {
                         Text(WeightFormat.short(value)).font(.callout.weight(.semibold).monospacedDigit()).accessibilityIdentifier(id)
@@ -667,7 +677,9 @@ private struct SetRow: View {
                 .accessibilityLabel("\(WeightFormat.short(value)) \(unit)")
                 .accessibilityHint("Type a value")
                 .accessibilityIdentifier("edit.\(id)")
-                RepeatButton(symbol: "plus", label: "More \(unit)") { value += step }
+                RepeatButton(symbol: "plus", label: "More \(unit)") {
+                    value = snaps ? WeightUnit.stepped(value, by: step, up: true) : value + step
+                }
             }
             .font(.footnote.weight(.bold))
             .buttonStyle(.plain)

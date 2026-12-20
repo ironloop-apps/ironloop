@@ -139,10 +139,10 @@ final class ScreenshotTests: XCTestCase {
             weight.tap()
             let entry = app.textFields["entry.field"]
             XCTAssertTrue(entry.waitForExistence(timeout: 3), "weight entry missing")
-            entry.typeText("21.25")
+            entry.typeText("22.5")
             snap("08b-weight-entry")
             tap("entry.done")
-            XCTAssertTrue(app.staticTexts["21.25"].waitForExistence(timeout: 3), "typed weight not shown")
+            XCTAssertTrue(app.staticTexts["22.5"].waitForExistence(timeout: 3), "typed weight not shown")
             snap("08c-weight-typed")
         }
 
@@ -393,6 +393,16 @@ final class ScreenshotTests: XCTestCase {
                 snap("97-vault-hidden")
             }
         }
+    }
+
+    /// The Shopping widget opens Quick capture on Shopping, not the Inbox.
+    func testListWidgetOpensItsList() {
+        app.open(URL(string: "ironloop://capture/shopping")!)
+        let tab = app.buttons["capture.list.shopping"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 8), "quick capture did not open")
+        XCTAssertTrue(tab.isSelected, "opened on another list, not Shopping")
+        XCTAssertTrue(app.staticTexts["Buy Milk"].waitForExistence(timeout: 3), "shopping items not shown")
+        snap("99c-widget-opens-shopping")
     }
 
     func testCaptureTour() {

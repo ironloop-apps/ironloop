@@ -42,10 +42,10 @@ enum WeightUnit: String, CaseIterable, Identifiable {
     /// "20 kg", "45 lb".
     func format(_ kg: Double) -> String { "\(WeightFormat.short(shown(kg))) \(label)" }
 
-    /// The weight step when nothing is set for an exercise: stacks and dumbbells go up 10 lb.
-    var defaultStep: Double { self == .kg ? 2.5 : 10 }
+    /// The weight step when nothing is set for an exercise: 5 lb.
+    var defaultStep: Double { self == .kg ? 2.5 : 5 }
 
-    /// The next value up or down a step, landing on a whole step: 31 lb up a 10 lb step is 40.
+    /// The next value up or down a step, landing on a whole step: 31 lb up a 5 lb step is 35.
     static func stepped(_ value: Double, by step: Double, up: Bool) -> Double {
         guard step > 0 else { return value }
         let n = value / step

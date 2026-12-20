@@ -70,7 +70,7 @@ struct SettingsView: View {
                 Text("Gym")
             } footer: {
                 Text(weightUnit == WeightUnit.lb.rawValue
-                     ? "Weights go up 10 lb at a time. For a 5 lb add-on plate, change an exercise's weight step in Exercises. Your log is kept as is; switching only changes how it's shown."
+                     ? "Weights go up 5 lb at a time. Your log is kept as is; switching only changes how it's shown."
                      : "Weights go up by each exercise's step, set in Exercises. Your log is kept as is; switching only changes how it's shown.")
             }
 

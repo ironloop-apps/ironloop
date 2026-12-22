@@ -414,7 +414,7 @@ struct MealsWidgetView: View {
         switch family {
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 1) {
-                Label(s.next.map { $0.slot } ?? "Meals", systemImage: "fork.knife").font(.headline).widgetAccentable()
+                Label(s.next.map { s.nextIsTomorrow ? "Tomorrow, \($0.slot.lowercased())" : $0.slot } ?? "Meals", systemImage: "fork.knife").font(.headline).widgetAccentable()
                 Text(s.next?.title ?? (s.today.isEmpty ? "Nothing logged today" : "\(s.today.count) logged today")).lineLimit(1)
                 if let line = numbers(s) { Text(line).foregroundStyle(.secondary).lineLimit(1) }
             }
@@ -454,6 +454,7 @@ struct MealsWidgetView: View {
             } else if let k = s.kcal {
                 Text(Int(k.rounded()).formatted()).font(.title.bold().monospacedDigit())
                 Text(snapshot.meals?.kcalTarget.map { "of \($0.formatted()) kcal" } ?? "kcal today").font(.caption).foregroundStyle(.secondary)
+                if let p = s.protein { Text("\(Int(p.rounded())) g protein").font(.caption2).foregroundStyle(.secondary) }
             } else {
                 Text(s.today.isEmpty ? "Nothing logged today" : "\(s.today.count) logged today").font(.subheadline.weight(.medium))
             }

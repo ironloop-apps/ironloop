@@ -212,8 +212,8 @@ extension WidgetSnapshot {
             for t in [d.time, d.time.addingTimeInterval(30 * 60 + 1)] where t > now && t <= horizon { dates.insert(t) }
         }
         for m in meals?.items ?? [] where !m.eaten {
-            let t = m.date.addingTimeInterval(2 * 3600 + 1)
-            if t > now, t <= horizon { dates.insert(t) }
+            // When "Had it" appears, and when an unticked plan stops being next.
+            for t in [m.date.addingTimeInterval(-2 * 3600), m.date.addingTimeInterval(2 * 3600 + 1)] where t > now && t <= horizon { dates.insert(t) }
         }
         if let midnight = calendar.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) {
             dates.insert(midnight)

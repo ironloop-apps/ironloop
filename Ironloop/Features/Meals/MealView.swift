@@ -37,7 +37,7 @@ struct MealView: View {
                             if writing { Spacer(); ProgressView() }
                         }
                     }
-                    .disabled(writing || meal.title.isEmpty)
+                    .disabled(writing || meal.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("meal.writeRecipe")
                 }
             } footer: {
@@ -151,7 +151,7 @@ struct MealView: View {
             let r = try await ServerAPI.writeRecipe(dish: meal.title, context: MealContext.build(context))
             guard meal.modelContext != nil, !meal.isDeleted else { return }
             guard !r.unreadable, !r.ingredients.isEmpty else { recipeError = "Couldn't write a recipe for that."; return }
-            let recipe = Recipe(title: r.title)
+            let recipe = Recipe(title: r.title.isEmpty ? meal.title : r.title)
             recipe.servings = max(1, r.servings ?? meal.servings)
             recipe.minutes = r.minutes
             recipe.ingredients = r.ingredients

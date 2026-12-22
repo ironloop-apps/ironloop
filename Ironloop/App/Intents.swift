@@ -127,6 +127,7 @@ struct LogMealIntent: AppIntent {
         ctx.insert(meal)
         try ctx.save()
         await MealEstimator.shared.run(meal, context: ctx, adoptSlot: true)
+        WidgetSync.refresh()
         let n = MealLogic.line(meal.nutrition)
         return .result(dialog: "Logged \(meal.title) for \(meal.slot.title.lowercased())\(n.isEmpty ? "" : ", \(n)").")
     }

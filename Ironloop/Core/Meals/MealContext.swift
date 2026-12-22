@@ -12,6 +12,7 @@ enum MealContext {
         let from = cal.date(byAdding: .day, value: -10, to: cal.startOfDay(for: now)) ?? now
         let meals = all(FetchDescriptor<Meal>(predicate: #Predicate { $0.date >= from }, sortBy: [SortDescriptor(\.date)])).map(\.facts)
         let today = MealLogic.on(now, meals)
+        let stock = all(FetchDescriptor<CabinetItem>()).filter { $0.kind == .home && $0.quantity > 0 && ($0.expiry.map { $0 >= cal.startOfDay(for: now) } ?? true) }
         let total = MealLogic.totals(today)
 
         func line(_ m: MealFacts) -> String {
@@ -31,7 +32,10 @@ enum MealContext {
                 d["main_ingredients"] = r.ingredients.prefix(8).map(\.name)
                 return d
             },
-            "kitchen_stock": all(FetchDescriptor<CabinetItem>()).filter { $0.kind == .home && $0.quantity > 0 }.prefix(120).map(\.name),
+            "kitchen_stock": stock.prefix(120).map(\.name),
+            // Worth using up first; anything already past its date is left out.
+            "use_up_soon": stock.filter { $0.expiry.map { $0 >= cal.startOfDay(for: now) && $0 < now.addingTimeInterval(10 * 86400) } ?? false }
+                .map { "\($0.name), by \(AskStamp.day($0.expiry ?? now))" },
         ]
         var totals: [String: Any] = [:]
         if let k = total.kcal { totals["kcal"] = Int(k.rounded()) }

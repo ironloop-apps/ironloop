@@ -8,7 +8,7 @@ final class WidgetGalleryTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["gallery.today"].waitForExistence(timeout: 10), "widget gallery missing")
         snap("w1-today")
-        for i in 2...6 {
+        for i in 2...8 {
             app.swipeUp(velocity: .slow)
             snap("w\(i)-widgets")
         }

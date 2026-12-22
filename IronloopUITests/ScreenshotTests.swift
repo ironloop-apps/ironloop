@@ -132,6 +132,16 @@ final class ScreenshotTests: XCTestCase {
         (firstDone.exists ? firstDone : alt).tap()
         XCTAssertTrue(app.otherElements["rest.banner"].waitForExistence(timeout: 3) || app.staticTexts["Rest"].exists, "rest timer missing")
         snap("08-rest-timer")
+        // Busy bench: add time to the rest, and see what's up next.
+        if app.buttons["rest.more"].waitForExistence(timeout: 2) {
+            app.buttons["rest.more"].tap()
+            app.buttons["rest.more"].tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Up next'")).firstMatch.exists
+                          || app.otherElements["rest.next"].exists, "up next missing")
+            snap("08a-rest-longer")
+        } else {
+            XCTFail("rest +15 missing")
+        }
 
         // Tap a weight to type it: any value, no step gaps.
         let weight = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'edit.w.'")).element(boundBy: 1)

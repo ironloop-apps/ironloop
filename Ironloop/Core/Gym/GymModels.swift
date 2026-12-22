@@ -90,8 +90,9 @@ struct GymHistory {
         let increment = ExerciseLibrary.increment(for: slot.exerciseID)
         let previousMissed = h.count > 1 && Progression.missed(h[1].sets, slot.prescription)
         let gap = h.first.map { GymCoach.days(from: $0.date, to: now, .current) }
-        return Progression.next(for: slot.prescription, increment: increment, last: h.first?.sets ?? [],
-                                previousMissed: previousMissed, daysSinceLast: gap)
+        let t = Progression.next(for: slot.prescription, increment: increment, last: h.first?.sets ?? [],
+                                 previousMissed: previousMissed, daysSinceLast: gap)
+        return Target(weight: WeightUnit.current.load(t.weight), reps: t.reps, reason: t.reason)
     }
 
     /// Finished workouts as plain values for `GymCoach`.

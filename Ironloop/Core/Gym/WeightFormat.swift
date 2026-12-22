@@ -39,6 +39,17 @@ enum WeightUnit: String, CaseIterable, Identifiable {
         return self == .kg ? v : (v * 2).rounded() / 2
     }
 
+    /// A suggested weight you can actually load. In lb, anything off the 2.5 lb marks (14 kg
+    /// logged before = 30.86 lb) goes to the nearest 5 lb, the way dumbbells and pins go up.
+    /// Weights already on a 2.5 lb mark, like 22.5 lb you typed, stay as they are.
+    func load(_ kg: Double) -> Double {
+        guard self == .lb, kg > 0 else { return kg }
+        let v = value(kg)
+        let half = (v / 2.5).rounded() * 2.5
+        if abs(v - half) < 0.05 { return kg }
+        return self.kg(max(5, (v / 5).rounded() * 5))
+    }
+
     /// "20 kg", "45 lb".
     func format(_ kg: Double) -> String { "\(WeightFormat.short(shown(kg))) \(label)" }
 

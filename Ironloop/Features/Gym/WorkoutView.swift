@@ -64,7 +64,8 @@ struct WorkoutView: View {
                     .toolbar { toolbarItems }
                     .safeAreaInset(edge: .bottom) {
                         if let restEnds {
-                            RestBanner(ends: restEnds, tint: tint) { self.restEnds = nil }
+                            RestBanner(ends: restEnds, next: upNext, tint: tint,
+                                       onAdjust: { adjustRest(by: $0) }) { self.restEnds = nil }
                                 .tint(tint)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -386,7 +387,17 @@ struct WorkoutView: View {
     }
 
     private func startRest(_ seconds: Int) {
-        let end = Date().addingTimeInterval(TimeInterval(seconds))
+        scheduleRest(until: Date().addingTimeInterval(TimeInterval(seconds)))
+    }
+
+    /// −15 / +15 s from the rest banner, like the Clock timer. Never below a few seconds left.
+    private func adjustRest(by seconds: Int) {
+        guard let restEnds else { return }
+        let end = max(Date().addingTimeInterval(5), restEnds.addingTimeInterval(TimeInterval(seconds)))
+        scheduleRest(until: end)
+    }
+
+    private func scheduleRest(until end: Date) {
         restEnds = end
         RestNotifier.schedule(at: end)
         // Lock Screen / Dynamic Island: what's next once the rest is over.
@@ -397,6 +408,20 @@ struct WorkoutView: View {
             next = "\(ex.name) · set \(n) of \(sets.count)"
         }
         RestLive.start(ends: end, workout: Self.title(of: session, days: days.map(\.program)), next: next)
+    }
+
+    /// The set waiting after this rest, for the banner: "Goblet Squat · 40 lb × 8".
+    private var upNext: String? {
+        guard let id = currentID, let ex = ExerciseLibrary.exercise(id),
+              let set = session.sets(for: id).first(where: { !$0.done }) else { return nil }
+        let detail: String
+        switch ex.measure {
+        case .weightReps: detail = set.weight > 0 ? "\(TargetFormat.weight(set.weight)) × \(set.reps)" : "\(set.reps) reps"
+        case .reps: detail = "\(set.reps) reps"
+        case .seconds: detail = "\(set.reps) sec"
+        case .minutes: detail = "\(set.reps) min"
+        }
+        return "\(ex.name) · \(detail)"
     }
 
     private func finish() {
@@ -786,13 +811,16 @@ private struct ValueEntrySheet: View {
 
 private struct RestBanner: View {
     let ends: Date
+    let next: String?
     let tint: Color
+    let onAdjust: (Int) -> Void
     let onDone: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let left = max(0, Int(ends.timeIntervalSince(ctx.date).rounded(.up)))
-            HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
                 Image(systemName: left > 0 ? "timer" : "bell.fill")
                     .font(.title2)
                     .foregroundStyle(tint)
@@ -805,12 +833,34 @@ private struct RestBanner: View {
                         .contentTransition(.numericText(countsDown: true))
                 }
                 Spacer()
+                if left > 0 {
+                    Button { onAdjust(-15) } label: { Text("−15").monospacedDigit() }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityLabel("15 seconds less")
+                        .controlSize(.small)
+                        .accessibilityIdentifier("rest.less")
+                    Button { onAdjust(15) } label: { Text("+15").monospacedDigit() }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityLabel("15 seconds more")
+                        .controlSize(.small)
+                        .accessibilityIdentifier("rest.more")
+                }
                 Button(left > 0 ? "Skip" : "Done") {
                     RestNotifier.cancel()
                     onDone()
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
+            }
+            if let next {
+                Label("Up next: \(next)", systemImage: "arrow.turn.down.right")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("rest.next")
+            }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)

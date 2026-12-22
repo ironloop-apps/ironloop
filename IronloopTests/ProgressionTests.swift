@@ -162,6 +162,20 @@ final class WeightUnitTests: XCTestCase {
         XCTAssertEqual(WeightUnit.stepped(0, by: 5, up: false), 0)
     }
 
+    func testSuggestedWeightIsLoadable() {
+        let lb = WeightUnit.lb
+        // 14 kg from the kg days (30.86 lb) is suggested as 30 lb.
+        XCTAssertEqual(lb.value(lb.load(14)), 30, accuracy: 0.001)
+        // Weights already on a 2.5 lb mark stay.
+        XCTAssertEqual(lb.load(lb.kg(22.5)), lb.kg(22.5), accuracy: 0.0001)
+        XCTAssertEqual(lb.load(lb.kg(45)), lb.kg(45), accuracy: 0.0001)
+        // 14 kg + a 5 lb step (35.86 lb) lands on 35.
+        XCTAssertEqual(lb.value(lb.load(14 + lb.kg(5))), 35, accuracy: 0.001)
+        // Bodyweight and kg mode are untouched.
+        XCTAssertEqual(lb.load(0), 0)
+        XCTAssertEqual(WeightUnit.kg.load(14.3), 14.3)
+    }
+
     func testProgressionGoesUpFivePounds() {
         // 40 lb for every rep last time: next is 45 lb.
         let step = WeightUnit.lb.kg(5)

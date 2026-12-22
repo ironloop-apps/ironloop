@@ -14,6 +14,14 @@ enum MealSamples {
                 .init(title: "Masala dosa", why: "Fine too, but you already had one today.", kcal: 390, protein_g: 9, recipe_id: "", caution: "Chutneys often contain peanut. Ask first.")],
         unreadable: false)
 
+    static let recipe = ServerAPI.RecipeScan(
+        title: "Vegetable pasta", servings: 2, minutes: 25,
+        ingredients: [.init(name: "pasta", quantity: 200, unit: "g", note: ""), .init(name: "capsicum", quantity: 1, unit: "", note: "sliced"),
+                      .init(name: "tomatoes", quantity: 4, unit: "", note: "chopped")],
+        steps: [.init(text: "Boil the pasta in salted water.", minutes: 10), .init(text: "Cook the tomatoes and capsicum until soft.", minutes: 8),
+                .init(text: "Toss together and serve.", minutes: nil)],
+        unreadable: false)
+
     static func plan(_ context: [String: Any]) -> ServerAPI.MealPlanDraft {
         let ideas: [(String, Double, Double, [ServerAPI.PlannedMeal.Ingredient])] = [
             ("Chole and rice", 610, 21, [.init(name: "Chickpeas", quantity: 300, unit: "g"), .init(name: "Onions", quantity: 2, unit: "")]),

@@ -250,6 +250,12 @@ enum ServerAPI {
         return try await post("v1/meal/plan", meal(request, [], context), timeout: 95)
     }
 
+    /// A recipe for a dish that isn't saved yet, for your headcount and without your allergens.
+    static func writeRecipe(dish: String, context: [String: Any]) async throws -> RecipeScan {
+        if testing { return MealSamples.recipe }
+        return try await post("v1/meal/recipe", meal(dish, [], context), timeout: 95)
+    }
+
     private static func meal(_ text: String, _ jpegs: [Data], _ context: [String: Any]) -> [String: Any] {
         ["text": String(text.prefix(1500)), "images": jpegs.prefix(3).map { $0.base64EncodedString() }, "context": context]
     }

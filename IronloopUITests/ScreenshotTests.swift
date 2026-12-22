@@ -506,6 +506,16 @@ final class ScreenshotTests: XCTestCase {
         tap("meals.shopping")
         snap("96-meal-shopping")
         press("Cancel", "Done")
+        // Tomorrow is on the next week's strip when today is its last day.
+        if element("meals.day.1") == nil { tap("meals.nextWeek") }
+        tap("meals.day.1")
+        tap("meal.item.Vegetable pasta")
+        snap("96b-meal-planned")
+        tap("meal.writeRecipe")
+        XCTAssertNotNil(element("recipe.cook", timeout: 5), "recipe not written")
+        snap("96c-meal-recipe")
+        back()
+        back()
         tap("meals.history")
         snap("97-meal-history")
     }

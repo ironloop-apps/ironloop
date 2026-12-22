@@ -117,6 +117,7 @@ struct MealsView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(d.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(on.count) meals")
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("meals.day.\(cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: d).day ?? 0)")
     }
 
     private func move(_ days: Int) {

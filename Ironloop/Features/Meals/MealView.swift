@@ -9,6 +9,9 @@ struct MealView: View {
     @Query private var recipes: [Recipe]
     @State private var deleting = false
     @State private var repeated = false
+    @State private var writing = false
+    @State private var written: Recipe?
+    @State private var recipeError: String?
 
     private let tint = Module.meals.tint
     private var estimator: MealEstimator { .shared }
@@ -26,7 +29,19 @@ struct MealView: View {
                 DatePicker("When", selection: $meal.date)
                 if let r = recipes.first(where: { $0.id == meal.recipeID }) {
                     NavigationLink { RecipeView(recipe: r) } label: { Label("Open the recipe", systemImage: "book.closed") }
+                        .accessibilityIdentifier("meal.recipe")
+                } else {
+                    Button { Task { await writeRecipe() } } label: {
+                        HStack {
+                            Label(writing ? "Writing a recipe" : "Write me a recipe", systemImage: "book.closed")
+                            if writing { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(writing || meal.title.isEmpty)
+                    .accessibilityIdentifier("meal.writeRecipe")
                 }
+            } footer: {
+                if let recipeError { Text(recipeError).foregroundStyle(.orange) }
             }
             if !meal.eaten {
                 Section {
@@ -123,7 +138,32 @@ struct MealView: View {
                 try? context.save()
             }
         }
+        .navigationDestination(item: $written) { RecipeView(recipe: $0) }
         .onDisappear { try? context.save() }
+    }
+
+    /// Saved to Recipes and linked here, so shopping and cook mode work for this meal.
+    private func writeRecipe() async {
+        writing = true
+        recipeError = nil
+        defer { writing = false }
+        do {
+            let r = try await ServerAPI.writeRecipe(dish: meal.title, context: MealContext.build(context))
+            guard meal.modelContext != nil, !meal.isDeleted else { return }
+            guard !r.unreadable, !r.ingredients.isEmpty else { recipeError = "Couldn't write a recipe for that."; return }
+            let recipe = Recipe(title: r.title)
+            recipe.servings = max(1, r.servings ?? meal.servings)
+            recipe.minutes = r.minutes
+            recipe.ingredients = r.ingredients
+            recipe.steps = r.steps
+            recipe.notes = "Written by Claude for \"\(meal.title)\". Not tried yet."
+            context.insert(recipe)
+            meal.recipeID = recipe.id
+            try? context.save()
+            written = recipe
+        } catch {
+            recipeError = error.localizedDescription
+        }
     }
 
     private func number(_ title: String, _ value: Binding<Double?>, _ unit: String) -> some View {

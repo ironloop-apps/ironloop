@@ -1,0 +1,56 @@
+import Foundation
+
+/// One thing you logged, as Ask sends it. The id leads back to the module it came from.
+struct AskEntry: Equatable, Identifiable {
+    var id: String
+    /// A module's raw value, or "lists".
+    var area: String
+    var date: Date?
+    var text: String
+}
+
+enum AskLogic {
+    /// Never sent, whatever else changes.
+    static let blocked: Set<String> = ["vault"]
+    /// The server takes 160 kB; leave room for the question and the wrapping.
+    static let maxBytes = 110_000
+
+    /// Entries that fit, newest first within each area, sharing the room fairly: an area with a
+    /// long history can't push out the others. Undated entries (what's set up now) always go first.
+    static func fit(_ entries: [AskEntry], maxBytes: Int = maxBytes, now: Date = .now) -> [AskEntry] {
+        var queues = Dictionary(grouping: entries.filter { !blocked.contains($0.area.lowercased()) }, by: \.area)
+            .mapValues { $0.sorted { distance($0.date, now) < distance($1.date, now) } }
+        let areas = queues.keys.sorted()
+        var out: [AskEntry] = []
+        var used = 0
+        while !queues.isEmpty {
+            for a in areas {
+                guard var q = queues[a] else { continue }
+                let e = q.removeFirst()
+                queues[a] = q.isEmpty ? nil : q
+                let size = e.text.utf8.count + 90
+                // An area stops at its first entry that doesn't fit, so its coverage has no holes.
+                guard used + size <= maxBytes else { queues[a] = nil; continue }
+                used += size
+                out.append(e)
+            }
+        }
+        return out
+    }
+
+    private static func distance(_ d: Date?, _ now: Date) -> TimeInterval { d.map { abs($0.timeIntervalSince(now)) } ?? -1 }
+
+    /// How far back each area goes, so "nothing logged" and "not sent" aren't confused.
+    static func coverage(all: [AskEntry], sent: [AskEntry], areas: [String], stamp: (Date) -> String) -> [String: String] {
+        let ids = Set(sent.map(\.id))
+        var out: [String: String] = [:]
+        for a in areas where !blocked.contains(a.lowercased()) {
+            let mine = all.filter { $0.area == a }
+            if mine.isEmpty { out[a] = "nothing logged"; continue }
+            let kept = mine.filter { ids.contains($0.id) }
+            if kept.count == mine.count { out[a] = "everything logged"; continue }
+            out[a] = kept.compactMap(\.date).min().map { "only since \(stamp($0)); older entries exist but were not sent" } ?? "partly sent"
+        }
+        return out
+    }
+}

@@ -137,7 +137,7 @@ enum AskSource {
         let progress = GoalProgress(sessions: all(FetchDescriptor<WorkoutSession>()), habits: all(FetchDescriptor<Habit>()),
                                     checks: all(FetchDescriptor<HabitCheck>()), body: all(FetchDescriptor<BodyReading>()))
         for (i, g) in all(FetchDescriptor<Goal>()).enumerated() {
-            var t = "Goal \(g.title), \(Int((min(1, max(0, progress.fraction(g))) * 100).rounded()))% there"
+            var t = "Goal \(g.shownTitle), \(Int((min(1, max(0, progress.fraction(g))) * 100).rounded()))% there"
             if let d = g.deadline { t += ", by \(AskStamp.day(d))" }
             if let c = g.completedAt { t += ", reached \(AskStamp.day(c))" }
             add("goal\(i)", "goals", nil, t)

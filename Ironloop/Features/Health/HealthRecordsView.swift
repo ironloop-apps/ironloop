@@ -33,6 +33,21 @@ struct HealthRecordsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 addCard
+                NavigationLink { DoctorSummaryView() } label: {
+                    Card {
+                        HStack(spacing: 14) {
+                            IconBadge(symbol: "stethoscope", tint: tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Summary for the doctor").font(.headline).foregroundStyle(.primary)
+                                Text("Medicines, readings and labs as a PDF").font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("health.doctor")
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.orange)
                 }

@@ -256,6 +256,8 @@ struct RecipeView: View {
                 .listRowInsets(EdgeInsets())
                 .disabled(recipe.steps.isEmpty)
                 .accessibilityIdentifier("recipe.cook")
+            }
+            Section {
                 Button("Plan for a day", systemImage: "calendar.badge.plus") { planning = true }
                     .accessibilityIdentifier("recipe.plan")
             }

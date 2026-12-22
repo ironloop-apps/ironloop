@@ -37,7 +37,6 @@ final class IPadTests: XCTestCase {
             ("sidebar.dues", "ipad-08-dues"),
             ("sidebar.recipes", "ipad-09-recipes"),
             ("sidebar.meals", "ipad-20-meals"),
-            ("sidebar.ask", "ipad-21-ask"),
             ("sidebar.countdowns", "ipad-10-countdowns"),
             ("sidebar.goals", "ipad-11-goals"),
             ("sidebar.capture", "ipad-12-capture"),
@@ -49,6 +48,9 @@ final class IPadTests: XCTestCase {
         }
 
         XCUIDevice.shared.orientation = .portrait
+        // Ask sits at the top of the sidebar.
+        sidebar("sidebar.ask", scrollUp: true)
+        snap("ipad-21-ask")
         sidebar("sidebar.home", scrollUp: true)
         snap("ipad-14-home-portrait")
         sidebar("sidebar.gym")

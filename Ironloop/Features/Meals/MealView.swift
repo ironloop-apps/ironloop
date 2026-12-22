@@ -96,7 +96,7 @@ struct MealView: View {
                 .disabled(estimator.working.contains(meal.id) || meal.title.isEmpty)
                 .accessibilityIdentifier("meal.estimate")
             } header: {
-                Text(meal.eaten ? "What you had" : "Per person")
+                Text(meal.eaten ? "Total" : "Per person")
             } footer: {
                 if let f = estimator.failed[meal.id] {
                     Text(f).foregroundStyle(.orange)

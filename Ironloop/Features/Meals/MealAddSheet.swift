@@ -35,7 +35,14 @@ struct MealAddSheet: View {
     }
 
     private var repeats: [MealLogic.Repeat] {
-        let all = MealLogic.repeats(recent.map(\.facts), slot: slot, limit: typed.isEmpty ? 8 : 40)
+        let facts = recent.map(\.facts)
+        var all = MealLogic.repeats(facts, slot: slot, limit: typed.isEmpty ? 8 : 40)
+        // Nothing for this meal yet, or you're searching: any other time of day will do.
+        if all.isEmpty || !typed.isEmpty {
+            let known = Set(all.map { MealLogic.key($0.latest.title) })
+            all += MealSlot.allCases.filter { $0 != slot }.flatMap { MealLogic.repeats(facts, slot: $0, limit: typed.isEmpty ? 2 : 40) }
+                .filter { !known.contains(MealLogic.key($0.latest.title)) }
+        }
         return typed.isEmpty ? all : Array(all.filter { $0.latest.title.localizedCaseInsensitiveContains(typed) }.prefix(5))
     }
 
@@ -99,7 +106,7 @@ struct MealAddSheet: View {
             Image(systemName: symbol).foregroundStyle(tint).frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).foregroundStyle(Color.primary)
-                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary) }
+                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(Color.secondary) }
             }
             Spacer()
         }

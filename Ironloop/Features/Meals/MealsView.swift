@@ -16,7 +16,6 @@ struct MealsView: View {
     @State private var adding: MealLogic.Place?
     @State private var tool: Tool?
     @State private var opened: Meal?
-    @State private var history = false
 
     private let tint = Module.meals.tint
     private let cal = Calendar.current
@@ -54,7 +53,6 @@ struct MealsView: View {
             }
         }
         .navigationDestination(item: $opened) { MealView(meal: $0) }
-        .navigationDestination(isPresented: $history) { MealHistoryView() }
         .sheet(item: $adding) { MealAddSheet(place: $0) }
         .sheet(item: $tool) { t in
             switch t {
@@ -211,28 +209,32 @@ struct MealsView: View {
                     Divider().padding(.leading, 62)
                     toolRow("Shopping for the plan", "What planned meals still need", "cart.fill", "meals.shopping") { tool = .shopping }
                     Divider().padding(.leading, 62)
-                    toolRow("History", "Search, trends, most eaten", "clock.arrow.circlepath", "meals.history") { history = true }
+                    NavigationLink { MealHistoryView() } label: { toolLabel("History", "Search, trends, most eaten", "clock.arrow.circlepath") }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("meals.history")
                 }
             }
         }
     }
 
     private func toolRow(_ title: String, _ sub: String, _ symbol: String, _ id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                IconBadge(symbol: symbol, tint: tint, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                    Text(sub).font(.footnote).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        Button(action: action) { toolLabel(title, sub, symbol) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(id)
+    }
+
+    private func toolLabel(_ title: String, _ sub: String, _ symbol: String) -> some View {
+        HStack(spacing: 14) {
+            IconBadge(symbol: symbol, tint: tint, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.medium)).foregroundStyle(.primary)
+                Text(sub).font(.footnote).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .contentShape(Rectangle())
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 }
 

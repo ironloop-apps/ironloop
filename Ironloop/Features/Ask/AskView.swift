@@ -107,7 +107,7 @@ struct AskView: View {
             HStack(spacing: 12) {
                 IconBadge(symbol: module?.symbol ?? "tray.full.fill", tint: module?.tint ?? .pink, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(e.text).font(.footnote).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(AskLogic.shown(e.text)).font(.footnote).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
                     if let d = e.date { Text(d.formatted(.dateTime.day().month(.abbreviated).year())).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 4)

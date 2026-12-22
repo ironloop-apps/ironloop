@@ -60,6 +60,18 @@ enum AskLogic {
         return out
     }
 
+    /// An entry's text for the screen: Claude reads "2026-12-25", people read "25 Dec 2026".
+    static func shown(_ text: String, locale: Locale = .current) -> String {
+        var out = text
+        while let r = out.range(of: #"\b\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?\b"#, options: .regularExpression) {
+            let raw = String(out[r])
+            guard let day = AskStamp.parse(day: String(raw.prefix(10))) else { break }
+            let time = raw.count > 10 ? ", \(raw.suffix(5))" : ""
+            out.replaceSubrange(r, with: day.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated).year()) + time)
+        }
+        return out
+    }
+
     private static func distance(_ d: Date?, _ now: Date) -> TimeInterval { d.map { abs($0.timeIntervalSince(now)) } ?? -1 }
 
     /// How far back each area goes, so "nothing logged" and "not sent" aren't confused.

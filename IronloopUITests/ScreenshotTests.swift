@@ -517,6 +517,7 @@ final class ScreenshotTests: XCTestCase {
         back()
         back()
         tap("meals.history")
+        XCTAssertNotNil(element("history.show", timeout: 5), "history did not open")
         snap("97-meal-history")
     }
 

@@ -439,8 +439,9 @@ struct MealsWidgetView: View {
     private func numbers(_ s: WidgetSnapshot.MealsSummary) -> String? {
         var parts: [String] = []
         if let k = s.kcal { parts.append("\(Int(k.rounded())) kcal") }
-        if let p = s.protein { parts.append("\(Int(p.rounded())) g protein") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        if let p = s.protein { parts.append("\(Int(p.rounded())) g") }
+        // "Today" so it isn't read as the planned meal's own numbers.
+        return parts.isEmpty ? nil : "Today " + parts.joined(separator: " · ")
     }
 
     @ViewBuilder

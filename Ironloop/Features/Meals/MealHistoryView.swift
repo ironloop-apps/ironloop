@@ -82,6 +82,7 @@ struct MealHistoryView: View {
             }
             .pickerStyle(.segmented)
             .listRowSeparator(.hidden)
+            .accessibilityIdentifier("history.show")
             if let avg = MealLogic.average(data, value) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(MealLogic.number(avg)).font(.title2.bold().monospacedDigit())

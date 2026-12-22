@@ -1,0 +1,222 @@
+import SwiftData
+import SwiftUI
+
+/// One meal: correct the food, the numbers or when it was.
+struct MealView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var meal: Meal
+    @Query private var recipes: [Recipe]
+    @State private var deleting = false
+    @State private var repeated = false
+
+    private let tint = Module.meals.tint
+    private var estimator: MealEstimator { .shared }
+
+    var body: some View {
+        let items = meal.items
+        Form {
+            Section {
+                TextField("Meal", text: $meal.title, axis: .vertical)
+                    .font(.headline)
+                    .accessibilityIdentifier("meal.title")
+                Picker("Meal", selection: $meal.slot) {
+                    ForEach(MealSlot.allCases) { Text($0.title).tag($0) }
+                }
+                DatePicker("When", selection: $meal.date)
+                if let r = recipes.first(where: { $0.id == meal.recipeID }) {
+                    NavigationLink { RecipeView(recipe: r) } label: { Label("Open the recipe", systemImage: "book.closed") }
+                }
+            }
+            if !meal.eaten {
+                Section {
+                    Button("I had this", systemImage: "checkmark.circle.fill") {
+                        withAnimation { MealActions.markEaten(meal, context: context) }
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(meal.date > Calendar.current.startOfDay(for: .now).addingTimeInterval(86400))
+                    .accessibilityIdentifier("meal.eaten")
+                }
+            }
+            if !items.isEmpty {
+                Section("Food") {
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, i in
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(i.name)
+                                if !i.amount.isEmpty { Text(i.amount).font(.footnote).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            if let k = i.kcal { Text("\(MealLogic.number(k)) kcal").foregroundStyle(.secondary).monospacedDigit() }
+                        }
+                    }
+                    .onDelete { idx in
+                        var left = items
+                        left.remove(atOffsets: idx)
+                        meal.items = left
+                        meal.nutrition = .of(left)
+                    }
+                }
+            }
+            Section {
+                number("Calories", $meal.kcal, "kcal")
+                number("Protein", $meal.protein, "g")
+                number("Carbs", $meal.carbs, "g")
+                number("Fat", $meal.fat, "g")
+                if meal.kcal != nil {
+                    Menu("Portion was different", systemImage: "chart.pie") {
+                        Button("Half of it") { scale(0.5) }
+                        Button("One and a half") { scale(1.5) }
+                        Button("Double") { scale(2) }
+                    }
+                }
+                Button {
+                    estimator.estimate(meal, context: context)
+                } label: {
+                    HStack {
+                        Label(meal.kcal == nil ? "Estimate" : "Estimate again", systemImage: "sparkles")
+                        if estimator.working.contains(meal.id) { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(estimator.working.contains(meal.id) || meal.title.isEmpty)
+                .accessibilityIdentifier("meal.estimate")
+            } header: {
+                Text(meal.eaten ? "What you had" : "Per person")
+            } footer: {
+                if let f = estimator.failed[meal.id] {
+                    Text(f).foregroundStyle(.orange)
+                } else {
+                    Text(meal.assumed.isEmpty ? "Estimates, not measurements. Tap a number to change it." : meal.assumed + " Tap a number to change it.")
+                }
+            }
+            let buy = meal.ingredients
+            if !buy.isEmpty {
+                Section("Needs") {
+                    ForEach(Array(buy.enumerated()), id: \.offset) { _, i in
+                        LabeledContent(i.name, value: RecipeLogic.amount(.init(name: i.name, quantity: i.quantity, unit: i.unit, note: ""), base: 1, servings: 1))
+                    }
+                }
+            }
+            Section {
+                TextField("Notes", text: $meal.notes, axis: .vertical)
+            }
+            Section {
+                if meal.eaten {
+                    Button(repeated ? "Logged for today" : "Have it again today", systemImage: repeated ? "checkmark" : "arrow.counterclockwise") {
+                        context.insert(meal.copy(slot: .at(.now), date: .now, eaten: true))
+                        try? context.save()
+                        repeated = true
+                    }
+                    .disabled(repeated)
+                }
+                Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
+                    .foregroundStyle(.red)
+            }
+        }
+        .tint(tint)
+        .navigationTitle(meal.eaten ? meal.slot.title : "Planned \(meal.slot.title.lowercased())")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Delete this meal?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                dismiss()
+                context.delete(meal)
+                try? context.save()
+            }
+        }
+        .onDisappear { try? context.save() }
+    }
+
+    private func number(_ title: String, _ value: Binding<Double?>, _ unit: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField("–", value: value, format: .number.precision(.fractionLength(0)))
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 80)
+                .accessibilityLabel(title)
+            Text(unit).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
+        }
+    }
+
+    private func scale(_ f: Double) {
+        meal.nutrition = meal.nutrition.scaled(f)
+        meal.items = meal.items.map { i in
+            let n = MealNutrition(kcal: i.kcal, protein: i.protein, carbs: i.carbs, fat: i.fat).scaled(f)
+            return MealItem(name: i.name, amount: i.amount.isEmpty ? "" : "\(RecipeLogic.fraction(f)) × \(i.amount)", kcal: n.kcal, protein: n.protein, carbs: n.carbs, fat: n.fat)
+        }
+    }
+}
+
+/// What suggestions and plans should keep in mind.
+struct MealProfileSheet: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query private var profiles: [MealProfile]
+    @Query private var cards: [EmergencyInfo]
+
+    @State private var diet = ""
+    @State private var dislikes = ""
+    @State private var people = 1
+    @State private var kcal: Int?
+    @State private var protein: Int?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Vegetarian, no eggs on Tuesdays…", text: $diet, axis: .vertical).accessibilityIdentifier("profile.diet")
+                } header: { Text("How you eat") }
+                Section("Don't suggest") {
+                    TextField("Mushrooms, very spicy food…", text: $dislikes, axis: .vertical)
+                }
+                Section {
+                    Stepper("Cooking for \(people)", value: $people, in: 1...12)
+                }
+                Section {
+                    target("Calories", $kcal, "kcal")
+                    target("Protein", $protein, "g")
+                } header: { Text("Daily targets") } footer: { Text("Optional. Leave empty to only keep a record.") }
+                Section {
+                    LabeledContent("Allergies", value: (cards.first?.allergies).flatMap { $0.isEmpty ? nil : $0 } ?? "None entered")
+                } footer: {
+                    Text("From your Emergency card. Claude avoids these and warns about likely sources, but always check labels and ask yourself.")
+                }
+            }
+            .navigationTitle("How you eat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold) }
+            }
+            .onAppear {
+                guard let p = profiles.first else { return }
+                diet = p.diet; dislikes = p.dislikes; people = p.people; kcal = p.kcalTarget; protein = p.proteinTarget
+            }
+        }
+        .tint(Module.meals.tint)
+    }
+
+    private func target(_ title: String, _ value: Binding<Int?>, _ unit: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField("None", value: value, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 90)
+                .accessibilityLabel("\(title) target")
+            Text(unit).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
+        }
+    }
+
+    private func save() {
+        let p = MealProfile.current(context)
+        p.diet = diet.trimmingCharacters(in: .whitespacesAndNewlines)
+        p.dislikes = dislikes.trimmingCharacters(in: .whitespacesAndNewlines)
+        p.people = people
+        p.kcalTarget = kcal.flatMap { $0 > 0 ? $0 : nil }
+        p.proteinTarget = protein.flatMap { $0 > 0 ? $0 : nil }
+        p.updatedAt = .now
+        try? context.save()
+        dismiss()
+    }
+}

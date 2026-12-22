@@ -36,6 +36,8 @@ final class IPadTests: XCTestCase {
             ("sidebar.habits", "ipad-07-habits"),
             ("sidebar.dues", "ipad-08-dues"),
             ("sidebar.recipes", "ipad-09-recipes"),
+            ("sidebar.meals", "ipad-20-meals"),
+            ("sidebar.ask", "ipad-21-ask"),
             ("sidebar.countdowns", "ipad-10-countdowns"),
             ("sidebar.goals", "ipad-11-goals"),
             ("sidebar.capture", "ipad-12-capture"),

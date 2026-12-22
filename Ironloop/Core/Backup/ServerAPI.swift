@@ -177,6 +177,9 @@ enum ServerAPI {
 
     // MARK: Meals
 
+    /// UI tests have no server; these screens show made-up replies there.
+    private static var testing: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
+
     struct MealRead: Decodable, Equatable {
         struct Item: Decodable, Equatable {
             var name: String
@@ -195,7 +198,8 @@ enum ServerAPI {
 
     /// Turns "2 parathas and curd", photos of the plate, or both into foods with estimates.
     static func readMeal(text: String, jpegs: [Data] = []) async throws -> MealRead {
-        try await post("v1/meal/read", meal(text, jpegs, [:]), timeout: 95)
+        if testing { return MealSamples.read }
+        return try await post("v1/meal/read", meal(text, jpegs, [:]), timeout: 95)
     }
 
     struct MealPick: Decodable, Equatable, Hashable {
@@ -215,7 +219,8 @@ enum ServerAPI {
 
     /// Picks between options you typed, or from photos of a menu or the fridge.
     static func chooseMeal(text: String, jpegs: [Data] = [], context: [String: Any]) async throws -> MealChoice {
-        try await post("v1/meal/choose", meal(text, jpegs, context), timeout: 95)
+        if testing { return MealSamples.choice }
+        return try await post("v1/meal/choose", meal(text, jpegs, context), timeout: 95)
     }
 
     struct PlannedMeal: Decodable, Equatable {
@@ -241,7 +246,8 @@ enum ServerAPI {
     }
 
     static func planMeals(request: String, context: [String: Any]) async throws -> MealPlanDraft {
-        try await post("v1/meal/plan", meal(request, [], context), timeout: 95)
+        if testing { return MealSamples.plan(context) }
+        return try await post("v1/meal/plan", meal(request, [], context), timeout: 95)
     }
 
     private static func meal(_ text: String, _ jpegs: [Data], _ context: [String: Any]) -> [String: Any] {
@@ -257,7 +263,8 @@ enum ServerAPI {
     }
 
     static func ask(_ question: String, entries: [AskEntry], coverage: [String: String]) async throws -> AskAnswer {
-        try await post("v1/ask", [
+        if testing { return MealSamples.answer(entries) }
+        return try await post("v1/ask", [
             "question": String(question.prefix(1500)),
             "now": AskStamp.time(.now),
             "coverage": coverage,

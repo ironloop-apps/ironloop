@@ -337,7 +337,8 @@ struct HomeDashboard: View {
             guard let last = bodyReadings.first else { return "Weight, BP, sugar" }
             return "\(last.kind.title) \(BodyLogic.display(last.kind, value: last.value, value2: last.value2)) \(last.kind.unit)"
         case .meals:
-            return TileStatus(stringLiteral: MealLogic.tile(meals.prefix(60).map(\.facts)))
+            let today = meals.filter { Calendar.current.isDateInToday($0.date) }
+            return TileStatus(stringLiteral: MealLogic.tile((today.isEmpty ? Array(meals.prefix(1)) : today).map(\.facts)))
         case .recipes:
             return recipes.isEmpty ? "Save from a link or photo" : "\(recipes.count) recipe\(recipes.count == 1 ? "" : "s")"
         default:

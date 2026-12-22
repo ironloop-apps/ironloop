@@ -70,6 +70,11 @@ struct MealNutrition: Equatable {
         return MealNutrition(kcal: add(\.kcal), protein: add(\.protein), carbs: add(\.carbs), fat: add(\.fat))
     }
 
+    /// Half a portion, a double one.
+    func scaled(_ f: Double) -> MealNutrition {
+        MealNutrition(kcal: kcal.map { $0 * f }, protein: protein.map { $0 * f }, carbs: carbs.map { $0 * f }, fat: fat.map { $0 * f })
+    }
+
     static func of(_ items: [MealItem]) -> MealNutrition {
         sum(items.map { MealNutrition(kcal: $0.kcal, protein: $0.protein, carbs: $0.carbs, fat: $0.fat) })
     }
@@ -205,6 +210,13 @@ enum MealLogic {
         var amount: String
         var meals: [String]
         var id: String { MealLogic.key(name) }
+
+        /// "Paneer (400 g)". Spoons and cups aren't how anything is sold, so those are left off.
+        var entry: String {
+            let kitchen = ["tsp", "tbsp", "cup", "cups", "teaspoon", "tablespoon", "pinch", "sprig"]
+            let words = amount.lowercased().split { !$0.isLetter }.map(String.init)
+            return amount.isEmpty || words.contains(where: kitchen.contains) ? name : "\(name) (\(amount))"
+        }
     }
 
     struct RecipeInfo {

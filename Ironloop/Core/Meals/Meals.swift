@@ -37,12 +37,12 @@ final class Meal {
     }
 
     var items: [MealItem] {
-        get { (try? JSONDecoder().decode([MealItem].self, from: itemsData)) ?? [] }
+        get { itemsData.isEmpty ? [] : (try? JSONDecoder().decode([MealItem].self, from: itemsData)) ?? [] }
         set { itemsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
     }
 
     var ingredients: [MealIngredient] {
-        get { (try? JSONDecoder().decode([MealIngredient].self, from: ingredientsData)) ?? [] }
+        get { ingredientsData.isEmpty ? [] : (try? JSONDecoder().decode([MealIngredient].self, from: ingredientsData)) ?? [] }
         set { ingredientsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
     }
 
@@ -84,6 +84,14 @@ final class MealProfile {
     var updatedAt: Date = Date()
 
     init() {}
+
+    /// The one record, made the first time something is saved to it.
+    static func current(_ context: ModelContext) -> MealProfile {
+        if let p = try? context.fetch(FetchDescriptor<MealProfile>()).first { return p }
+        let p = MealProfile()
+        context.insert(p)
+        return p
+    }
 
     var planSlots: [MealSlot] {
         get {

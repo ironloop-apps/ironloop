@@ -1,0 +1,35 @@
+import Foundation
+
+/// Made-up replies for UI tests.
+enum MealSamples {
+    static let read = ServerAPI.MealRead(
+        title: "Poha and chai", slot: "breakfast",
+        items: [.init(name: "Poha", amount: "1 plate", kcal: 310, protein_g: 7, carbs_g: 52, fat_g: 9),
+                .init(name: "Chai", amount: "1 cup", kcal: 90, protein_g: 2.5, carbs_g: 13, fat_g: 3)],
+        assumed: "Assumed a medium plate with little oil.", unreadable: false)
+
+    static let choice = ServerAPI.MealChoice(
+        summary: "Go for the paneer wrap: it has the most protein, and you had dosa this morning.",
+        picks: [.init(title: "Paneer wrap", why: "Most protein of the three, and it isn't too heavy for the evening.", kcal: 480, protein_g: 23, recipe_id: "", caution: ""),
+                .init(title: "Masala dosa", why: "Fine too, but you already had one today.", kcal: 390, protein_g: 9, recipe_id: "", caution: "Chutneys often contain peanut. Ask first.")],
+        unreadable: false)
+
+    static func plan(_ context: [String: Any]) -> ServerAPI.MealPlanDraft {
+        let ideas: [(String, Double, Double, [ServerAPI.PlannedMeal.Ingredient])] = [
+            ("Chole and rice", 610, 21, [.init(name: "Chickpeas", quantity: 300, unit: "g"), .init(name: "Onions", quantity: 2, unit: "")]),
+            ("Vegetable omelette and toast", 430, 24, [.init(name: "Eggs", quantity: 4, unit: "")]),
+            ("Palak paneer and roti", 540, 25, [.init(name: "Spinach", quantity: 1, unit: "bunch"), .init(name: "Paneer", quantity: 200, unit: "g")]),
+        ]
+        let slots = context["slots"] as? [[String: String]] ?? []
+        return .init(summary: "Simple dinners, with chickpeas and paneer for protein.", meals: slots.enumerated().map { i, s in
+            let d = ideas[i % ideas.count]
+            return .init(date: s["date"] ?? "", slot: s["slot"] ?? "", title: d.0, note: i == 0 ? "Soak the chickpeas the night before." : "",
+                         kcal: d.1, protein_g: d.2, recipe_id: "", caution: "", ingredients: d.3)
+        })
+    }
+
+    static func answer(_ entries: [AskEntry]) -> ServerAPI.AskAnswer {
+        let bills = entries.filter { $0.area == "dues" }.prefix(2)
+        return .init(answer: "Two things are due next. Both are listed below with their dates.", used: bills.map(\.id))
+    }
+}

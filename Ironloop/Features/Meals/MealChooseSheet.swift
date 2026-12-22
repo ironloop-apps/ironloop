@@ -1,0 +1,118 @@
+import SwiftData
+import SwiftUI
+
+/// "Paneer wrap or dosa?", or a photo of the menu. Claude picks, knowing what you've had lately.
+struct MealChooseSheet: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var choice: ServerAPI.MealChoice?
+    @State private var working = false
+    @State private var scanning = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    private let tint = Module.meals.tint
+    private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Card {
+                        VStack(alignment: .leading, spacing: 12) {
+                            TextField("Paneer wrap, dosa or pasta? Something light…", text: $text, axis: .vertical)
+                                .lineLimit(2...5)
+                                .focused($focused)
+                                .accessibilityIdentifier("choose.text")
+                            HStack {
+                                Button("Menu or fridge", systemImage: "camera") { focused = false; scanning = true }
+                                    .font(.subheadline)
+                                    .accessibilityIdentifier("choose.photo")
+                                Spacer()
+                                Button { Task { await ask() } } label: {
+                                    if working { ProgressView() } else { Text("Choose").fontWeight(.semibold) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
+                                .disabled(typed.isEmpty || working)
+                                .accessibilityIdentifier("choose.go")
+                            }
+                        }
+                    }
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange).padding(.horizontal, 4)
+                    }
+                    if let choice { result(choice) }
+                    Text("Claude sees your recent meals, targets, recipes, kitchen stock, medicines, allergies and conditions. With an allergy, always check the label or ask the kitchen.")
+                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+                }
+                .padding(20)
+                .readableColumn(700)
+            }
+            .moduleBackground()
+            .tint(tint)
+            .navigationTitle("Help me choose")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .sheet(isPresented: $scanning) {
+                PhotoScanSheet(title: "Menu or fridge", hint: "Photograph the menu, or what's in the fridge. Up to three photos, sharp enough to read.",
+                               tint: tint, maxSide: 2000) { jpegs in
+                    let r = try await ServerAPI.chooseMeal(text: typed, jpegs: jpegs, context: MealContext.build(context))
+                    guard !r.unreadable, !r.picks.isEmpty else { return false }
+                    error = nil
+                    choice = r
+                    return true
+                }
+            }
+            .onAppear { focused = true }
+        }
+    }
+
+    @ViewBuilder
+    private func result(_ c: ServerAPI.MealChoice) -> some View {
+        Text(c.summary).font(.title3.weight(.semibold)).padding(.horizontal, 4)
+            .accessibilityIdentifier("choose.summary")
+        ForEach(Array(c.picks.enumerated()), id: \.offset) { n, p in
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(p.title).font(.headline)
+                    let numbers = MealLogic.line(MealNutrition(kcal: p.kcal, protein: p.protein_g))
+                    if !numbers.isEmpty { Text(numbers).font(.footnote).foregroundStyle(.secondary) }
+                    Text(p.why).font(.subheadline)
+                    if !p.caution.isEmpty {
+                        Label(p.caution, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+                    }
+                    Button("I'll have this") { have(p) }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityIdentifier("choose.have.\(n)")
+                }
+            }
+        }
+    }
+
+    private func ask() async {
+        focused = false
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            let r = try await ServerAPI.chooseMeal(text: typed, context: MealContext.build(context))
+            if r.picks.isEmpty { error = r.summary.isEmpty ? "Couldn't find anything to choose between." : r.summary } else { choice = r }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func have(_ p: ServerAPI.MealPick) {
+        let m = Meal(title: p.title, slot: .at(.now), date: .now)
+        m.kcal = p.kcal
+        m.protein = p.protein_g
+        m.recipeID = UUID(uuidString: p.recipe_id)
+        context.insert(m)
+        try? context.save()
+        dismiss()
+    }
+}

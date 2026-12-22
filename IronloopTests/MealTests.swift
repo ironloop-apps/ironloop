@@ -83,6 +83,9 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(lines.first?.amount, "5")
         XCTAssertEqual(lines.first?.meals, ["Dal tadka", "Omelette"])
         XCTAssertEqual(lines.last?.amount, "2 tbsp")
+        XCTAssertEqual(lines.map(\.entry), ["tomatoes (5)", "ghee"])
+        // What was added is recognised next time.
+        XCTAssertTrue(MealLogic.shopping([a, b], recipes: [recipe], stock: ["Toor dal"], listed: ["Buy tomatoes (5)", "Buy ghee", "Buy eggs"]).isEmpty)
     }
 
     func testTile() {

@@ -480,6 +480,47 @@ final class ScreenshotTests: XCTestCase {
         snap("70-recipe-add")
     }
 
+    func testMealsTour() {
+        tap("home.meals")
+        snap("90-meals")
+        tap("meals.add")
+        snap("91-meal-add")
+        press("Cancel")
+        tap("meal.item.Masala dosa and coffee")
+        snap("92-meal")
+        back()
+        tap("meals.choose")
+        let field = element("choose.text")
+        field?.tap()
+        field?.typeText("Paneer wrap or dosa?")
+        tap("choose.go")
+        XCTAssertNotNil(element("choose.summary", timeout: 5), "no choice shown")
+        snap("93-meal-choose")
+        press("Close")
+        tap("meals.plan")
+        snap("94-meal-plan-setup")
+        tap("plan.draft")
+        XCTAssertTrue(app.buttons["plan.add"].waitForExistence(timeout: 5), "no draft shown")
+        snap("95-meal-plan-draft")
+        app.buttons["plan.add"].tap()
+        tap("meals.shopping")
+        snap("96-meal-shopping")
+        press("Cancel", "Done")
+        tap("meals.history")
+        snap("97-meal-history")
+    }
+
+    func testAskTour() {
+        tap("home.ask")
+        snap("98-ask")
+        let field = element("ask.field")
+        field?.tap()
+        field?.typeText("What is due next?")
+        tap("ask.go")
+        XCTAssertNotNil(element("ask.answer", timeout: 5), "no answer shown")
+        snap("99-ask-answer")
+    }
+
     func testHomeTilesSetting() {
         tap("home.settings")
         XCTAssertTrue(app.switches["settings.remindersHere"].waitForExistence(timeout: 3), "device reminders switch missing")

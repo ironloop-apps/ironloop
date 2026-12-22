@@ -96,7 +96,11 @@ struct AskView: View {
             if entries.isEmpty, !q.isEmpty { entries = AskSource.entries(context) }
             found = AskLogic.search(q, in: entries)
         }
-        .onAppear { entries = [] }
+        .onAppear {
+            // Something may have changed on the screen you came back from.
+            entries = question.isEmpty ? [] : AskSource.entries(context)
+            found = AskLogic.search(question, in: entries)
+        }
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
     }

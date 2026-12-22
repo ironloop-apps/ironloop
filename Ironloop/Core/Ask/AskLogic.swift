@@ -95,7 +95,10 @@ enum AskLogic {
     private static let fillers: Set<String> = ["the", "a", "an", "my", "did", "do", "i", "is", "was", "when", "what", "how", "last", "of", "to", "in", "on", "for"]
 
     private static func tokens(_ s: String) -> [String] {
-        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            // "What's" is "what", not "what" and "s".
+            .replacingOccurrences(of: #"['’](s|t|re|ve|ll|m|d)\b"#, with: "", options: .regularExpression)
+            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 
     private static func distance(_ d: Date?, _ now: Date) -> TimeInterval { d.map { abs($0.timeIntervalSince(now)) } ?? -1 }

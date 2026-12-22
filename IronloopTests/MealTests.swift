@@ -114,6 +114,7 @@ final class MealTests: XCTestCase {
                  AskEntry(id: "x", area: "meals", date: at(20, 9), text: "Ate lunch: Dal")]
         XCTAssertEqual(AskLogic.search("when did I vit d", in: e).map(\.id), ["set", "new", "old"])
         XCTAssertEqual(AskLogic.search("dál", in: e).map(\.id), ["x"])
+        XCTAssertEqual(AskLogic.search("what's dal", in: e).map(\.id), ["x"])
         XCTAssertTrue(AskLogic.search("when", in: e).isEmpty)
         XCTAssertTrue(AskLogic.search("itamin", in: e).isEmpty)
     }

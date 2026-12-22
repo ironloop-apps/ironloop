@@ -98,6 +98,11 @@ enum MealLogic {
 
     static func day(_ date: Date, calendar: Calendar = .current) -> Date { calendar.startOfDay(for: date) }
 
+    /// Tomorrow or later: can't have been eaten yet.
+    static func isAfterToday(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> Bool {
+        date > now && !calendar.isDate(date, inSameDayAs: now)
+    }
+
     static func on(_ day: Date, _ meals: [MealFacts], calendar: Calendar = .current) -> [MealFacts] {
         meals.filter { calendar.isDate($0.date, inSameDayAs: day) }
             .sorted { ($0.slot.order, $0.date) < ($1.slot.order, $1.date) }
@@ -113,7 +118,8 @@ enum MealLogic {
     /// otherwise the slot's usual time on that day.
     static func time(slot: MealSlot, day: Date, now: Date = .now, calendar: Calendar = .current) -> Date {
         if calendar.isDate(day, inSameDayAs: now), MealSlot.at(now, calendar: calendar) == slot { return now }
-        return calendar.date(bySettingHour: slot.hour, minute: 0, second: 0, of: day) ?? day
+        let start = calendar.startOfDay(for: day)
+        return calendar.date(bySettingHour: slot.hour, minute: 0, second: 0, of: start) ?? start
     }
 
     /// Only what was eaten counts towards a day.

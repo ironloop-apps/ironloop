@@ -36,6 +36,11 @@ final class MealTests: XCTestCase {
         let now = at(22, 13, 40)
         XCTAssertEqual(MealLogic.time(slot: .lunch, day: now, now: now, calendar: cal), now)
         XCTAssertEqual(MealLogic.time(slot: .dinner, day: at(23, 0), now: now, calendar: cal), at(23, 20))
+        // "Dosa for breakfast", said in the afternoon, was this morning.
+        XCTAssertEqual(MealLogic.time(slot: .breakfast, day: now, now: now, calendar: cal), at(22, 9))
+        XCTAssertEqual(MealLogic.time(slot: .breakfast, day: at(24, 18), now: now, calendar: cal), at(24, 9))
+        XCTAssertFalse(MealLogic.isAfterToday(at(22, 23), now: now, calendar: cal))
+        XCTAssertTrue(MealLogic.isAfterToday(at(23, 0), now: now, calendar: cal))
     }
 
     func testWeekHasSevenDaysFromMonday() {

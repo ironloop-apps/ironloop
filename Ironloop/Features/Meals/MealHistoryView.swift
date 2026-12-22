@@ -72,6 +72,9 @@ struct MealHistoryView: View {
         let value: (MealNutrition) -> Double? = { protein ? $0.protein : $0.kcal }
         let target = protein ? profiles.first?.proteinTarget : profiles.first?.kcalTarget
         let unit = protein ? "g" : "kcal"
+        let cal = Calendar.current, today = cal.startOfDay(for: .now)
+        let first = cal.date(byAdding: .day, value: -(days - 1), to: today) ?? today
+        let end = cal.date(byAdding: .day, value: 1, to: today) ?? .now
         Section {
             Picker("Show", selection: $protein) {
                 Text("Calories").tag(false)
@@ -96,7 +99,7 @@ struct MealHistoryView: View {
                     RuleMark(y: .value("Target", target)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1, dash: [4, 4]))
                 }
             }
-            .chartXScale(domain: (Calendar.current.date(byAdding: .day, value: -(days - 1), to: Calendar.current.startOfDay(for: .now)) ?? .now)...Date.now)
+            .chartXScale(domain: first...end)
             .frame(height: 170)
             .padding(.vertical, 4)
             .listRowSeparator(.hidden)

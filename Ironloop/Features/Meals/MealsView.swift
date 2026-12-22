@@ -252,7 +252,7 @@ struct MealRow: View {
                     Image(systemName: "circle").font(.title3).foregroundStyle(.secondary).frame(width: 24, height: 36)
                 }
                 .buttonStyle(.plain)
-                .disabled(meal.date > Calendar.current.startOfDay(for: .now).addingTimeInterval(86400))
+                .disabled(MealLogic.isAfterToday(meal.date))
                 .accessibilityLabel("Had \(meal.title)")
                 .accessibilityIdentifier("meal.tick.\(meal.title)")
             }

@@ -34,7 +34,7 @@ struct MealView: View {
                         withAnimation { MealActions.markEaten(meal, context: context) }
                     }
                     .fontWeight(.semibold)
-                    .disabled(meal.date > Calendar.current.startOfDay(for: .now).addingTimeInterval(86400))
+                    .disabled(MealLogic.isAfterToday(meal.date))
                     .accessibilityIdentifier("meal.eaten")
                 }
             }

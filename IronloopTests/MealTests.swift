@@ -108,6 +108,16 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(AskLogic.shown("Room 2026-99-99", locale: en), "Room 2026-99-99")
     }
 
+    func testSearchMatchesWordStartsAndSkipsQuestionWords() {
+        let e = [AskEntry(id: "old", area: "meds", date: at(1, 9), text: "Took Vitamin D3"), AskEntry(id: "new", area: "meds", date: at(20, 9), text: "Took Vitamin D3"),
+                 AskEntry(id: "set", area: "meds", date: nil, text: "Medicine Vitamin D3, every day"), AskEntry(id: "v", area: "vault", date: nil, text: "Vitamin"),
+                 AskEntry(id: "x", area: "meals", date: at(20, 9), text: "Ate lunch: Dal")]
+        XCTAssertEqual(AskLogic.search("when did I vit d", in: e).map(\.id), ["set", "new", "old"])
+        XCTAssertEqual(AskLogic.search("dál", in: e).map(\.id), ["x"])
+        XCTAssertTrue(AskLogic.search("when", in: e).isEmpty)
+        XCTAssertTrue(AskLogic.search("itamin", in: e).isEmpty)
+    }
+
     func testAskNeverSendsTheVaultAndSharesRoom() {
         let now = at(22, 12)
         var e = [AskEntry(id: "v", area: "Vault", date: nil, text: "secret"), AskEntry(id: "m", area: "meds", date: nil, text: "Vitamin D daily")]

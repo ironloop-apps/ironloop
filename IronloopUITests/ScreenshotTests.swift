@@ -526,6 +526,9 @@ final class ScreenshotTests: XCTestCase {
         snap("98-ask")
         let field = element("ask.field")
         field?.tap()
+        field?.typeText("dosa")
+        snap("98b-ask-search")
+        for _ in 0..<4 { field?.typeText(XCUIKeyboardKey.delete.rawValue) }
         field?.typeText("What is due next?")
         tap("ask.go")
         XCTAssertNotNil(element("ask.answer", timeout: 5), "no answer shown")

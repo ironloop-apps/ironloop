@@ -17,6 +17,9 @@ struct AskView: View {
     @State private var replies: [Reply] = []
     @State private var asking = false
     @State private var error: String?
+    /// Loaded when you start typing, so results follow every letter without rereading the database.
+    @State private var entries: [AskEntry] = []
+    @State private var found: [AskEntry] = []
     @FocusState private var focused: Bool
 
     private let tint = Color.indigo
@@ -34,7 +37,7 @@ struct AskView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Card {
                     VStack(alignment: .leading, spacing: 10) {
-                        TextField("Ask about anything you've logged…", text: $question, axis: .vertical)
+                        TextField("Search or ask about anything you've logged…", text: $question, axis: .vertical)
                             .lineLimit(2...5)
                             .focused($focused)
                             .accessibilityIdentifier("ask.field")
@@ -54,7 +57,17 @@ struct AskView: View {
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange).padding(.horizontal, 4)
                 }
-                if replies.isEmpty {
+                if !found.isEmpty {
+                    Card {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("In your entries").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            ForEach(found.prefix(12)) { source($0) }
+                            if found.count > 12 { Text("Type more to narrow it down.").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .accessibilityIdentifier("ask.found")
+                }
+                if replies.isEmpty, found.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Try").font(.headline).padding(.leading, 4)
                         ForEach(suggestions, id: \.self) { s in
@@ -79,6 +92,11 @@ struct AskView: View {
         .scrollDismissesKeyboard(.interactively)
         .moduleBackground()
         .navigationTitle("Ask")
+        .onChange(of: question) { _, q in
+            if entries.isEmpty, !q.isEmpty { entries = AskSource.entries(context) }
+            found = AskLogic.search(q, in: entries)
+        }
+        .onAppear { entries = [] }
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
     }

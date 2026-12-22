@@ -72,6 +72,32 @@ enum AskLogic {
         return out
     }
 
+    /// Entries containing every word you typed, on the phone and without the server. Words match
+    /// from their start ("vit" finds Vitamin D). What's set up now comes first, then newest.
+    static func search(_ query: String, in entries: [AskEntry], limit: Int = 40) -> [AskEntry] {
+        let words = tokens(query).filter { !fillers.contains($0) }
+        guard words.contains(where: { $0.count >= 2 }) else { return [] }
+        return entries.filter { e in
+            guard !blocked.contains(e.area.lowercased()) else { return false }
+            let have = tokens(e.text)
+            return words.allSatisfy { w in have.contains { $0.hasPrefix(w) } }
+        }
+        .sorted { a, b in
+            switch (a.date, b.date) {
+            case let (x?, y?): x > y
+            case (nil, _?): true
+            default: false
+            }
+        }
+        .prefix(limit).map { $0 }
+    }
+
+    private static let fillers: Set<String> = ["the", "a", "an", "my", "did", "do", "i", "is", "was", "when", "what", "how", "last", "of", "to", "in", "on", "for"]
+
+    private static func tokens(_ s: String) -> [String] {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
     private static func distance(_ d: Date?, _ now: Date) -> TimeInterval { d.map { abs($0.timeIntervalSince(now)) } ?? -1 }
 
     /// How far back each area goes, so "nothing logged" and "not sent" aren't confused.

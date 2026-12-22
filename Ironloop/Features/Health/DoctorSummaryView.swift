@@ -73,14 +73,16 @@ struct DoctorSummaryView: View {
 
         let cal = Calendar.current
         let days = 30
-        let from = cal.date(byAdding: .day, value: -days, to: cal.startOfDay(for: now)) ?? now
+        let from = cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: now)) ?? now
         let logs = all(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from }))
         let meds = all(FetchDescriptor<Medication>(sortBy: [SortDescriptor(\.name)]))
-        let current = meds.filter(\.isActive).map { m -> DoctorSummary.Row in
+        // A course that has run its length counts as stopped even before the app has closed it.
+        func isCurrent(_ m: Medication) -> Bool { m.isActive && !MedLogic.courseEnded(end: m.endDate, now: now) }
+        let current = meds.filter(isCurrent).map { m -> DoctorSummary.Row in
             var parts = [m.dose, m.times.sorted().map(MedLogic.timeLabel(minutes:)).joined(separator: ", ")].filter { !$0.isEmpty }
             if !m.weekdays.isEmpty { parts.append("on " + m.weekdays.sorted().map { cal.shortWeekdaySymbols[max(0, min(6, $0 - 1))] }.joined(separator: ", ")) }
             if !m.instructions.isEmpty { parts.append(m.instructions.lowercased()) }
-            let doses = (0...days).compactMap { cal.date(byAdding: .day, value: $0, to: from) }
+            let doses = (0..<days).compactMap { cal.date(byAdding: .day, value: $0, to: from) }
                 .flatMap { m.schedule.doses(on: $0) }
                 .filter { $0 >= m.createdAt.addingTimeInterval(-60) }
                 .map { t in (scheduled: t, taken: logs.contains { $0.medicationID == m.id && $0.scheduledFor == t && $0.takenAt != nil }) }
@@ -89,7 +91,7 @@ struct DoctorSummaryView: View {
         }
         if !current.isEmpty { out.sections.append(.init(title: "Medicines now", rows: current)) }
         let half = now.addingTimeInterval(-180 * 86400)
-        let stopped = meds.filter { !$0.isActive && ($0.endDate ?? $0.createdAt) >= half }
+        let stopped = meds.filter { !isCurrent($0) && ($0.endDate ?? $0.createdAt) >= half }
             .map { DoctorSummary.Row(name: $0.name, detail: [$0.dose, $0.endDate.map { "until \(DoctorSummaryLogic.day($0))" } ?? "stopped"].filter { !$0.isEmpty }.joined(separator: " · ")) }
         if !stopped.isEmpty { out.sections.append(.init(title: "Stopped in the last 6 months", rows: stopped)) }
 
@@ -122,13 +124,16 @@ struct SummaryPDF: Transferable {
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)
         var containers: [NSTextContainer] = []
-        repeat {
+        while containers.count < 100 {
             let c = NSTextContainer(size: area.size)
             c.lineFragmentPadding = 0
             layout.addTextContainer(c)
-            containers.append(c)
             layout.ensureLayout(for: c)
-        } while containers.count < 20 && NSMaxRange(layout.glyphRange(for: containers[containers.count - 1])) < layout.numberOfGlyphs
+            let glyphs = layout.glyphRange(for: c)
+            guard glyphs.length > 0 else { break }
+            containers.append(c)
+            if NSMaxRange(glyphs) >= layout.numberOfGlyphs { break }
+        }
 
         return UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
             for (n, c) in containers.enumerated() {
@@ -163,6 +168,8 @@ struct SummaryPDF: Transferable {
                 if !r.detail.isEmpty { add(r.detail, 10.5, .regular, .darkGray, after: 3) }
             }
         }
+        // The last line break would start an empty page when the text just fills one.
+        if out.string.hasSuffix("\n") { out.deleteCharacters(in: NSRange(location: out.length - 1, length: 1)) }
         return out
     }
 }

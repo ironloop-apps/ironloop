@@ -125,7 +125,7 @@ struct MealHistoryView: View {
                         HStack {
                             Text(r.latest.title).foregroundStyle(Color.primary)
                             Spacer()
-                            Text("\(r.count)×").foregroundStyle(.secondary).monospacedDigit()
+                            Text("\(r.count)×").foregroundStyle(Color.secondary).monospacedDigit()
                         }
                     }
                 }

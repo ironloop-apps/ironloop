@@ -156,7 +156,7 @@ struct MealView: View {
             recipe.minutes = r.minutes
             recipe.ingredients = r.ingredients
             recipe.steps = r.steps
-            recipe.notes = "Written by Claude for \"\(meal.title)\". Not tried yet."
+            recipe.notes = "Written by Claude for \"\(meal.title)\". Check it reads right before you cook."
             context.insert(recipe)
             meal.recipeID = recipe.id
             try? context.save()

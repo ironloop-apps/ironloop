@@ -306,6 +306,9 @@ struct RecipeView: View {
                     }
                 }
             }
+            if !recipe.notes.isEmpty {
+                Section { Text(recipe.notes).font(.footnote).foregroundStyle(.secondary) }
+            }
             if !recipe.source.isEmpty, let url = URL(string: recipe.source) {
                 Section { Link("Original page", destination: url) }
             }

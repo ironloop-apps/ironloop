@@ -110,7 +110,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-$BUILD_NUMBER" build/Ironloop.ipa \
-            --title "Build $BUILD_NUMBER" \
-            --notes "Unsigned build of ${GITHUB_SHA::7}. Signed for install by sideload." \
-            --target "$GITHUB_SHA"
+          # A dropped connection here would waste the whole build, so try a few times.
+          tag="build-$BUILD_NUMBER"
+          for try in 1 2 3 4 5; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              # An earlier try made the release but may not have finished the upload.
+              gh release upload "$tag" build/Ironloop.ipa --clobber && gh release edit "$tag" --draft=false && exit 0
+            else
+              gh release create "$tag" build/Ironloop.ipa \
+                --title "Build $BUILD_NUMBER" \
+                --notes "Unsigned build of ${GITHUB_SHA::7}. Signed for install by sideload." \
+                --target "$GITHUB_SHA" && exit 0
+            fi
+            echo "Publish try $try failed"
+            sleep $((try * 20))
+          done
+          exit 1

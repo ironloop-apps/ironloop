@@ -8,6 +8,15 @@ import SwiftData
 enum AskSource {
     static let areas = ["gym", "body", "habits", "meds", "health", "medCabinet", "emergency", "dues", "meals", "recipes", "homeCabinet", "countdowns", "goals", "lists"]
 
+    /// The answer and the entries it rests on.
+    static func ask(_ question: String, context: ModelContext) async throws -> (answer: String, used: [AskEntry]) {
+        let all = entries(context)
+        let sent = AskLogic.fit(all)
+        let coverage = AskLogic.coverage(all: all, sent: sent, areas: areas, stamp: AskStamp.day)
+        let a = try await ServerAPI.ask(question, entries: sent, coverage: coverage)
+        return (a.answer, a.used.compactMap { id in sent.first { $0.id == id } })
+    }
+
     static func entries(_ context: ModelContext, now: Date = .now) -> [AskEntry] {
         func all<T: PersistentModel>(_ d: FetchDescriptor<T>) -> [T] { (try? context.fetch(d)) ?? [] }
         let cal = Calendar.current

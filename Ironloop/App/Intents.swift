@@ -110,6 +110,47 @@ struct HabitDoneIntent: AppIntent {
     }
 }
 
+/// "Log a meal": saved at once with your words; the estimate follows if the server answers in time.
+struct LogMealIntent: AppIntent {
+    static let title: LocalizedStringResource = "Log a meal"
+    static let description = IntentDescription("Saves what you ate, with estimated calories and protein.")
+
+    @Parameter(title: "What you had", requestValueDialog: "What did you have?")
+    var food: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let t = food.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return .result(dialog: "I didn't catch that.") }
+        let ctx = IntentStore.container.mainContext
+        let meal = Meal(title: t, slot: .at(.now), date: .now)
+        ctx.insert(meal)
+        try ctx.save()
+        await MealEstimator.shared.run(meal, context: ctx, adoptSlot: true)
+        let n = MealLogic.line(meal.nutrition)
+        return .result(dialog: "Logged \(meal.title) for \(meal.slot.title.lowercased())\(n.isEmpty ? "" : ", \(n)").")
+    }
+}
+
+/// "Ask Ironloop": one question over your own entries, spoken back. Never touches the Vault.
+struct AskIronloopIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask Ironloop"
+    static let description = IntentDescription("Answers a question from what you've logged.")
+
+    @Parameter(title: "Question", requestValueDialog: "What do you want to know?")
+    var question: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        do {
+            let r = try await AskSource.ask(question, context: IntentStore.container.mainContext)
+            return .result(dialog: "\(r.answer)")
+        } catch {
+            return .result(dialog: "\(error.localizedDescription)")
+        }
+    }
+}
+
 struct OpenGymIntent: AppIntent {
     static let title: LocalizedStringResource = "Open today's workout"
     static let openAppWhenRun = true
@@ -176,5 +217,9 @@ struct IronloopShortcuts: AppShortcutsProvider {
                     shortTitle: "Habit done", systemImageName: "checkmark.seal.fill")
         AppShortcut(intent: OpenGymIntent(), phrases: ["Start my workout in \(.applicationName)", "Open gym in \(.applicationName)"],
                     shortTitle: "Workout", systemImageName: "dumbbell.fill")
+        AppShortcut(intent: LogMealIntent(), phrases: ["Log a meal in \(.applicationName)", "Log food in \(.applicationName)"],
+                    shortTitle: "Log a meal", systemImageName: "fork.knife")
+        AppShortcut(intent: AskIronloopIntent(), phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) a question"],
+                    shortTitle: "Ask", systemImageName: "sparkles")
     }
 }

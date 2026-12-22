@@ -25,6 +25,26 @@ final class WidgetDataTests: XCTestCase {
         return s
     }
 
+    func testMealsNextAndTick() {
+        var s = WidgetSnapshot(made: at(17, 8))
+        XCTAssertNil(s.mealsToday(at: at(17, 12), calendar: cal).next)
+        let dinner = UUID()
+        s.meals = .init(items: [
+            .init(id: UUID(), slot: "Breakfast", title: "Poha", date: at(17, 9), eaten: true, kcal: 300),
+            .init(id: UUID(), slot: "Lunch", title: "Rajma", date: at(17, 13), eaten: false, kcal: 500),
+            .init(id: dinner, slot: "Dinner", title: "Dal", date: at(17, 20), eaten: false, kcal: 400),
+            .init(id: UUID(), slot: "Lunch", title: "Wrap", date: at(18, 13), eaten: false),
+        ])
+        XCTAssertEqual(s.mealsToday(at: at(17, 14), calendar: cal).next?.title, "Rajma")
+        XCTAssertEqual(s.mealsToday(at: at(17, 16), calendar: cal).next?.title, "Dal")
+        XCTAssertEqual(s.mealsToday(at: at(17, 16), calendar: cal).kcal, 300)
+        s.apply(.mealEaten(id: dinner), calendar: cal)
+        let after = s.mealsToday(at: at(17, 21), calendar: cal)
+        XCTAssertEqual(after.next?.title, "Wrap")
+        XCTAssertTrue(after.nextIsTomorrow)
+        XCTAssertEqual(after.kcal, 700)
+    }
+
     func testMedsSummaryLateAndNext() {
         let s = snapshot()
         let noon = s.meds(at: at(17, 12, 50), calendar: cal)

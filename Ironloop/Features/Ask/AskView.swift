@@ -125,12 +125,9 @@ struct AskView: View {
         asking = true
         error = nil
         defer { asking = false }
-        let all = AskSource.entries(context)
-        let sent = AskLogic.fit(all)
         do {
-            let a = try await ServerAPI.ask(q, entries: sent, coverage: AskLogic.coverage(all: all, sent: sent, areas: AskSource.areas, stamp: AskStamp.day))
-            let used = a.used.compactMap { id in sent.first { $0.id == id } }
-            withAnimation { replies.insert(Reply(question: q, answer: a.answer, used: Array(used.prefix(8))), at: 0) }
+            let a = try await AskSource.ask(q, context: context)
+            withAnimation { replies.insert(Reply(question: q, answer: a.answer, used: Array(a.used.prefix(8))), at: 0) }
             question = ""
         } catch {
             self.error = error.localizedDescription

@@ -14,6 +14,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var countdowns: [CountdownItem] = []
     var lists: [ListItems] = []
     var air: Air?
+    /// nil in snapshots written before Meals existed.
+    var meals: Meals?
 
     struct Dose: Codable, Equatable, Identifiable {
         var medID: UUID
@@ -78,6 +80,23 @@ struct WidgetSnapshot: Codable, Equatable {
             var id: UUID
             var text: String
             var remindAt: Date?
+        }
+    }
+
+    struct Meals: Codable, Equatable {
+        /// From the start of today to the end of tomorrow, in eating order.
+        var items: [Item] = []
+        var kcalTarget: Int?
+        var proteinTarget: Int?
+
+        struct Item: Codable, Equatable, Identifiable {
+            var id: UUID
+            var slot: String
+            var title: String
+            var date: Date
+            var eaten: Bool
+            var kcal: Double?
+            var protein: Double?
         }
     }
 
@@ -153,6 +172,32 @@ extension WidgetSnapshot {
             .sorted { $0.1 < $1.1 }
     }
 
+    struct MealsSummary: Equatable {
+        var today: [Meals.Item] = []
+        /// The next planned meal today, or tomorrow's first.
+        var next: Meals.Item?
+        var nextIsTomorrow = false
+        var kcal: Double?
+        var protein: Double?
+    }
+
+    func mealsToday(at now: Date, calendar: Calendar = .current) -> MealsSummary {
+        let all = meals?.items ?? []
+        var s = MealsSummary()
+        s.today = all.filter { calendar.isDate($0.date, inSameDayAs: now) }
+        let eaten = s.today.filter(\.eaten)
+        let k = eaten.compactMap(\.kcal), p = eaten.compactMap(\.protein)
+        s.kcal = k.isEmpty ? nil : k.reduce(0, +)
+        s.protein = p.isEmpty ? nil : p.reduce(0, +)
+        // A plan from more than two hours ago that wasn't ticked isn't what's next.
+        s.next = s.today.first { !$0.eaten && $0.date > now.addingTimeInterval(-2 * 3600) }
+        if s.next == nil, let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) {
+            s.next = all.first { !$0.eaten && calendar.isDate($0.date, inSameDayAs: tomorrow) }
+            s.nextIsTomorrow = s.next != nil
+        }
+        return s
+    }
+
     func list(_ key: String?) -> ListItems? {
         if let key, let l = lists.first(where: { $0.key == key }) { return l }
         return lists.first { $0.key == "todo" } ?? lists.first
@@ -165,6 +210,10 @@ extension WidgetSnapshot {
         var dates: Set<Date> = [now]
         for d in doses where !d.taken && !d.skipped {
             for t in [d.time, d.time.addingTimeInterval(30 * 60 + 1)] where t > now && t <= horizon { dates.insert(t) }
+        }
+        for m in meals?.items ?? [] where !m.eaten {
+            let t = m.date.addingTimeInterval(2 * 3600 + 1)
+            if t > now, t <= horizon { dates.insert(t) }
         }
         if let midnight = calendar.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) {
             dates.insert(midnight)
@@ -183,6 +232,8 @@ enum WidgetAction: Codable, Equatable {
     case takeDue(at: Date)
     case habit(id: UUID, day: Date, done: Bool)
     case itemDone(id: UUID)
+    /// Had a planned meal.
+    case mealEaten(id: UUID)
 }
 
 extension WidgetSnapshot {
@@ -202,6 +253,8 @@ extension WidgetSnapshot {
             if done { habits[i].doneDays.append(d) }
         case let .itemDone(id):
             for i in lists.indices { lists[i].items.removeAll { $0.id == id } }
+        case let .mealEaten(id):
+            if let i = meals?.items.firstIndex(where: { $0.id == id }) { meals?.items[i].eaten = true }
         }
     }
 }

@@ -100,6 +100,23 @@ struct ListItemDoneIntent: LiveActivityIntent {
     }
 }
 
+struct MealEatenIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Had a planned meal"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Meal") var mealID: String
+
+    init() {}
+    init(id: UUID) { mealID = id.uuidString }
+
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: mealID) {
+            await WidgetTap.run(.mealEaten(id: id))
+        }
+        return .result()
+    }
+}
+
 /// Opens the app somewhere (controls can't use a link). ironloop://capture, ironloop://open/gym ...
 struct OpenIronloopIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Ironloop"

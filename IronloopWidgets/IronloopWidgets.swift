@@ -14,6 +14,7 @@ struct IronloopWidgets: WidgetBundle {
         DuesWidget()
         CountdownWidget()
         AirWidget()
+        MealsWidget()
         RestActivityWidget()
         if #available(iOS 18.0, *) {
             TookMedsControl()
@@ -178,6 +179,17 @@ struct AirWidget: Widget {
     }
 }
 
+struct MealsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "meals", provider: SnapshotProvider()) { e in
+            SnapshotView(entry: e) { MealsWidgetView(snapshot: $0, date: $1, family: $2) }
+        }
+        .configurationDisplayName("Meals")
+        .description("What's planned next and what you've had today.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+    }
+}
+
 // MARK: - Rest timer Live Activity
 
 struct RestActivityWidget: Widget {
@@ -275,6 +287,10 @@ extension WidgetSnapshot {
         s.habits = [HabitItem(id: UUID(), name: "Read", symbol: "book.fill", weekdays: [], doneDays: [today]),
                     HabitItem(id: UUID(), name: "Walk", symbol: "figure.walk", weekdays: [], doneDays: [])]
         s.dues = [Due(id: UUID(), name: "Credit card", symbol: "creditcard.fill", due: today.addingTimeInterval(3 * 86400), paid: false, amount: 12000)]
+        s.meals = Meals(items: [
+            .init(id: UUID(), slot: "Breakfast", title: "Poha", date: at(9), eaten: true, kcal: 310, protein: 7),
+            .init(id: UUID(), slot: "Dinner", title: "Dal and rice", date: at(20), eaten: false, kcal: 520, protein: 18),
+        ], kcalTarget: 2000)
         s.countdowns = [CountdownItem(id: UUID(), title: "Holiday", symbol: "airplane", date: today.addingTimeInterval(12 * 86400), since: false, yearly: false)]
         s.lists = [ListItems(key: "todo", name: "To-do", symbol: "checklist",
                              items: [.init(id: UUID(), text: "Renew passport"), .init(id: UUID(), text: "Call the bank")])]

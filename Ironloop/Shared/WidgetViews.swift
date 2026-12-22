@@ -11,6 +11,7 @@ enum WidgetTint {
     static let countdowns = Color.purple
     static let capture = Color.pink
     static let air = Color.cyan
+    static let meals = Color(red: 0.36, green: 0.62, blue: 0.2)
 
     static func aqi(_ level: Int?) -> Color {
         switch level ?? 0 {
@@ -396,6 +397,95 @@ struct GymWidgetView: View {
             .widgetBackground {
                 LinearGradient(colors: [WidgetTint.gym, .red.opacity(0.85)], startPoint: .topLeading, endPoint: .bottomTrailing)
             }
+        }
+    }
+}
+
+// MARK: - Meals
+
+/// What's next to eat and how the day adds up. A planned meal can be ticked here.
+struct MealsWidgetView: View {
+    let snapshot: WidgetSnapshot
+    let date: Date
+    let family: WidgetFamily
+
+    var body: some View {
+        let s = snapshot.mealsToday(at: date)
+        switch family {
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 1) {
+                Label(s.next.map { $0.slot } ?? "Meals", systemImage: "fork.knife").font(.headline).widgetAccentable()
+                Text(s.next?.title ?? (s.today.isEmpty ? "Nothing logged today" : "\(s.today.count) logged today")).lineLimit(1)
+                if let line = numbers(s) { Text(line).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .widgetURL(WidgetLink.open("meals"))
+            .widgetBackground(inset: 0) { Color.clear }
+        case .systemMedium:
+            HStack(alignment: .top, spacing: 16) {
+                summary(s).frame(maxWidth: .infinity, alignment: .leading)
+                dayList(s.today).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .widgetURL(WidgetLink.open("meals"))
+            .widgetBackground()
+        default:
+            summary(s)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .widgetURL(WidgetLink.open("meals"))
+                .widgetBackground()
+        }
+    }
+
+    private func numbers(_ s: WidgetSnapshot.MealsSummary) -> String? {
+        var parts: [String] = []
+        if let k = s.kcal { parts.append("\(Int(k.rounded())) kcal") }
+        if let p = s.protein { parts.append("\(Int(p.rounded())) g protein") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func summary(_ s: WidgetSnapshot.MealsSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Header(symbol: "fork.knife", title: "Meals", tint: WidgetTint.meals)
+            Spacer(minLength: 0)
+            if let next = s.next {
+                Text(s.nextIsTomorrow ? "Tomorrow, \(next.slot.lowercased())" : next.slot).font(.caption).foregroundStyle(.secondary)
+                Text(next.title).font(.headline).lineLimit(2).minimumScaleFactor(0.85)
+            } else if let k = s.kcal {
+                Text(Int(k.rounded()).formatted()).font(.title.bold().monospacedDigit())
+                Text(snapshot.meals?.kcalTarget.map { "of \($0.formatted()) kcal" } ?? "kcal today").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(s.today.isEmpty ? "Nothing logged today" : "\(s.today.count) logged today").font(.subheadline.weight(.medium))
+            }
+            if s.next != nil, let line = numbers(s) { Text(line).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            if let next = s.next, !s.nextIsTomorrow, next.date <= date.addingTimeInterval(2 * 3600) {
+                Button(intent: MealEatenIntent(id: next.id)) {
+                    Label("Had it", systemImage: "checkmark").font(.caption.weight(.bold)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(WidgetTint.meals)
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private func dayList(_ items: [WidgetSnapshot.Meals.Item]) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if items.isEmpty { Text("Tap to log a meal").font(.caption).foregroundStyle(.secondary) }
+            ForEach(items.prefix(4)) { m in
+                HStack(spacing: 7) {
+                    Image(systemName: m.eaten ? "checkmark.circle.fill" : "circle")
+                        .font(.footnote)
+                        .foregroundStyle(m.eaten ? WidgetTint.meals : .secondary)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(m.title).font(.caption.weight(.medium)).lineLimit(1)
+                        Text(m.slot).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if items.count > 4 { Text("+\(items.count - 4) more").font(.caption2).foregroundStyle(.secondary) }
+            Spacer(minLength: 0)
         }
     }
 }

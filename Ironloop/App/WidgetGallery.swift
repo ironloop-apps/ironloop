@@ -52,6 +52,15 @@ struct WidgetGallery: View {
                         tile(medium) { DuesWidgetView(snapshot: s, date: now, family: .systemMedium) }
                     }
                     .accessibilityIdentifier("gallery.more")
+                    section("Meals") {
+                        HStack(spacing: 16) {
+                            tile(small) { MealsWidgetView(snapshot: s, date: now, family: .systemSmall) }
+                            accessory(CGSize(width: 172, height: 76)) { MealsWidgetView(snapshot: s, date: now, family: .accessoryRectangular) }
+                                .background(.black, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        tile(medium) { MealsWidgetView(snapshot: s, date: now, family: .systemMedium) }
+                    }
+                    .accessibilityIdentifier("gallery.meals")
                     section("Lock Screen") {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack(spacing: 14) {

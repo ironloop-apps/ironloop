@@ -14,33 +14,35 @@ final class MealEstimator {
 
     /// `adoptSlot`: move it to the meal you named ("dosa for breakfast") when you didn't pick one.
     func estimate(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) {
+        Task { await run(meal, context: context, adoptSlot: adoptSlot) }
+    }
+
+    func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) async {
         let id = meal.id, text = meal.title
         guard !working.contains(id), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         working.insert(id)
         failed[id] = nil
-        Task {
-            defer { working.remove(id) }
-            do {
-                let r = try await ServerAPI.readMeal(text: text)
-                // Deleted or renamed while waiting: leave it alone.
-                guard meal.modelContext != nil, !meal.isDeleted, meal.title == text else { return }
-                guard !r.unreadable, !r.items.isEmpty else {
-                    failed[id] = "Couldn't work out the food from that."
-                    return
-                }
-                let read = MealActions.meal(from: r, slot: meal.slot, date: meal.date)
-                meal.itemsData = read.itemsData
-                meal.nutrition = read.nutrition
-                meal.assumed = read.assumed
-                if !r.title.isEmpty { meal.title = r.title }
-                if adoptSlot, let s = MealSlot(rawValue: r.slot), s != meal.slot {
-                    meal.date = MealLogic.time(slot: s, day: meal.date)
-                    meal.slot = s
-                }
-                try? context.save()
-            } catch {
-                failed[id] = error.localizedDescription
+        defer { working.remove(id) }
+        do {
+            let r = try await ServerAPI.readMeal(text: text)
+            // Deleted or renamed while waiting: leave it alone.
+            guard meal.modelContext != nil, !meal.isDeleted, meal.title == text else { return }
+            guard !r.unreadable, !r.items.isEmpty else {
+                failed[id] = "Couldn't work out the food from that."
+                return
             }
+            let read = MealActions.meal(from: r, slot: meal.slot, date: meal.date)
+            meal.itemsData = read.itemsData
+            meal.nutrition = read.nutrition
+            meal.assumed = read.assumed
+            if !r.title.isEmpty { meal.title = r.title }
+            if adoptSlot, let s = MealSlot(rawValue: r.slot), s != meal.slot {
+                meal.date = MealLogic.time(slot: s, day: meal.date)
+                meal.slot = s
+            }
+            try? context.save()
+        } catch {
+            failed[id] = error.localizedDescription
         }
     }
 }

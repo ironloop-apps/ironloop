@@ -115,6 +115,13 @@ enum WidgetSync {
                          items: items.prefix(20).map { .init(id: $0.id, text: $0.text, remindAt: $0.remindAt) })
         }
 
+        let dayAfter = cal.date(byAdding: .day, value: 2, to: today) ?? today
+        let meals = (try? ctx.fetch(FetchDescriptor<Meal>(predicate: #Predicate { $0.date >= today && $0.date < dayAfter }))) ?? []
+        let eating = (try? ctx.fetch(FetchDescriptor<MealProfile>()))?.first
+        s.meals = .init(items: meals.sorted { (cal.startOfDay(for: $0.date), $0.slot.order, $0.date) < (cal.startOfDay(for: $1.date), $1.slot.order, $1.date) }
+            .map { .init(id: $0.id, slot: $0.slot.title, title: $0.title, date: $0.date, eaten: $0.eaten, kcal: $0.kcal, protein: $0.protein) },
+                        kcalTarget: eating?.kcalTarget, proteinTarget: eating?.proteinTarget)
+
         if let r = AirService.cached() {
             let (desc, symbol) = WeatherCode.describe(r.weatherCode)
             s.air = .init(place: r.place, fetchedAt: r.fetchedAt, aqi: r.aqi, level: r.category?.rawValue, category: r.category?.title,
@@ -147,6 +154,10 @@ enum WidgetSync {
                 item.done = true
                 try? ctx.save()
                 CaptureNotifier.reschedule(context: ctx)
+            }
+        case let .mealEaten(id):
+            if let m = try? ctx.fetch(FetchDescriptor<Meal>(predicate: #Predicate { $0.id == id })).first, !m.eaten {
+                MealActions.markEaten(m, context: ctx)
             }
         }
     }

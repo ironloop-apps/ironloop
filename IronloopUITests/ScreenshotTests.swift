@@ -375,6 +375,8 @@ final class ScreenshotTests: XCTestCase {
         tap("home.goals")
         XCTAssertNotNil(element("goals.done", timeout: 5), "finished goal should be in Done")
         snap("80-goals")
+        // Lift goals follow the gym unit (lb by default).
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Goblet Squat' AND label ENDSWITH ' lb'")).firstMatch.exists, "lift goal not in lb")
         let add = app.buttons["goal.add.Save for a new phone"]
         if add.waitForExistence(timeout: 3) {
             add.tap()

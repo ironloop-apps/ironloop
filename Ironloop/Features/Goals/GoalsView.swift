@@ -58,6 +58,14 @@ final class Goal {
     }
 
     var kind: GoalKind { GoalKind(rawValue: kindRaw) ?? .manual }
+
+    /// The title as shown. Lift targets are stored in kg and shown in your gym unit, so
+    /// switching kg/lb in Settings changes "Bench 20 kg" to "Bench 45 lb" too.
+    var shownTitle: String {
+        guard kind == .lift else { return title }
+        let name = ExerciseLibrary.exercise(ref)?.name ?? "Lift"
+        return "\(name) \(WeightUnit.current.format(target))"
+    }
 }
 
 /// Computes a goal's current value from the other modules' data.
@@ -157,7 +165,7 @@ struct GoalsView: View {
         }
         .sheet(isPresented: $adding) { GoalEditView(goal: nil) }
         .sheet(item: $editing) { GoalEditView(goal: $0) }
-        .alert(addingTo.map { "Add to \($0.title)" } ?? "", isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
+        .alert(addingTo.map { "Add to \($0.shownTitle)" } ?? "", isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
             TextField(addingTo.map { GoalCard.isMoney($0.unit) ? "\($0.unit) to add" : ($0.unit.isEmpty ? "How much" : "How many \($0.unit)") } ?? "",
                       text: $amount)
                 .keyboardType(.decimalPad)
@@ -197,7 +205,7 @@ struct GoalsView: View {
                     Button { editing = g } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "checkmark.seal.fill").font(.title3).foregroundStyle(.green)
-                            Text(g.title).foregroundStyle(.primary).lineLimit(1)
+                            Text(g.shownTitle).foregroundStyle(.primary).lineLimit(1)
                             Spacer()
                             if let at = g.completedAt {
                                 Text(at, format: .dateTime.day().month(.abbreviated).year()).font(.footnote).foregroundStyle(.secondary)
@@ -220,7 +228,7 @@ struct GoalsView: View {
         VStack(spacing: 16) {
             IconBadge(symbol: Module.goals.symbol, tint: tint, size: 72)
             Text("Set a goal").font(.title2.bold())
-            Text("Bench 40 kg, 30 workouts, a 21-day streak — progress fills in by itself from Gym and Habits. Anything else you can update by hand.")
+            Text("Bench \(WeightUnit.current == .lb ? "100 lb" : "40 kg"), 30 workouts, a 21-day streak — progress fills in by itself from Gym and Habits. Anything else you can update by hand.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button { adding = true } label: {
@@ -247,7 +255,7 @@ private struct GoalCard: View {
             HStack(spacing: 14) {
                 IconBadge(symbol: goal.kind.symbol, tint: fraction >= 1 ? .green : .orange, size: 44)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(goal.title).font(.headline).foregroundStyle(.primary)
+                    Text(goal.shownTitle).font(.headline).foregroundStyle(.primary)
                     Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
                     if let deadline = goal.deadline, fraction < 1 {
                         let days = CountdownLogic.days(to: deadline)
@@ -291,7 +299,9 @@ private struct GoalCard: View {
         let v = Self.fmt(value), t = Self.fmt(goal.target)
         var s: String
         switch goal.kind {
-        case .lift: s = "\(v) of \(t) kg"
+        case .lift:
+            let u = WeightUnit.current
+            s = "\(Self.fmt(u.shown(value))) of \(Self.fmt(u.shown(goal.target))) \(u.label)"
         case .workouts: s = "\(v) of \(t) workouts"
         case .streak: s = "\(v) of \(t) days"
         case .weight: s = "\(v) kg now · target \(t) kg"
@@ -342,6 +352,10 @@ struct GoalEditView: View {
     @State private var hasDeadline = false
     @State private var deadline = Calendar.current.date(byAdding: .month, value: 3, to: .now) ?? .now
     @State private var confirmDelete = false
+    private let liftUnit = WeightUnit.current
+
+    /// The target in kg, as stored: lift targets are edited in your gym unit.
+    private var targetKg: Double { kind == .lift ? liftUnit.kg(target) : target }
 
     /// Guided exercises plus anything in your plan, your own, or already logged; not all 880.
     private var liftable: [Exercise] {
@@ -367,7 +381,9 @@ struct GoalEditView: View {
                         Picker("Exercise", selection: $exerciseID) {
                             ForEach(liftable) { Text($0.name).tag($0.id) }
                         }
-                        Stepper("Target: \(GoalCard.fmt(target)) kg", value: $target, in: 1...300, step: 2.5)
+                        // Typed in your gym unit; stored in kg on save.
+                        Stepper("Target: \(GoalCard.fmt(target)) \(liftUnit.label)", value: $target,
+                                in: liftUnit == .lb ? 5...700 : 1...300, step: liftUnit.defaultStep)
                     case .workouts:
                         Stepper("Target: \(Int(target)) workouts", value: $target, in: 1...365, step: 1)
                     case .streak:
@@ -430,7 +446,7 @@ struct GoalEditView: View {
                 guard goal == nil else { return }
                 switch k {
                 case .weight: target = ((latestWeight ?? 75) - 3).rounded()
-                case .lift: target = 40
+                case .lift: target = liftUnit == .lb ? 95 : 40
                 case .workouts: target = 30
                 case .streak: target = 21
                 case .manual: target = 1
@@ -440,7 +456,7 @@ struct GoalEditView: View {
                 guard let goal else { return }
                 kind = goal.kind
                 title = goal.title
-                target = goal.target
+                target = goal.kind == .lift ? liftUnit.shown(goal.target) : goal.target
                 current = goal.current
                 unit = goal.unit
                 if goal.kind == .lift { exerciseID = goal.ref }
@@ -452,14 +468,19 @@ struct GoalEditView: View {
     }
 
     private func save() {
-        let targetChanged = goal.map { $0.target != self.target || $0.kind != kind } ?? true
+        // Lift targets are compared as shown, so editing only the deadline keeps the exact kg.
+        let targetChanged = goal.map { g in
+            let was = g.kind == .lift ? liftUnit.shown(g.target) : g.target
+            return abs(was - target) > 0.001 || g.kind != kind
+        } ?? true
         let target = goal ?? {
-            let g = Goal(title: "", kind: kind, target: self.target)
+            let g = Goal(title: "", kind: kind, target: targetKg)
             context.insert(g)
             return g
         }()
         target.kindRaw = kind.rawValue
-        target.target = self.target
+        // An unchanged lift target keeps its exact kg (shown rounds to the half pound).
+        if targetChanged { target.target = targetKg }
         if kind == .weight {
             // Progress is measured from the weight when the goal was set (or its target changed).
             if targetChanged { target.current = latestWeight ?? 0 }
@@ -473,7 +494,7 @@ struct GoalEditView: View {
         switch kind {
         case .lift:
             target.ref = exerciseID
-            target.title = "\(ExerciseLibrary.exercise(exerciseID)?.name ?? "Lift") \(GoalCard.fmt(self.target)) kg"
+            target.title = "\(ExerciseLibrary.exercise(exerciseID)?.name ?? "Lift") \(liftUnit.format(targetKg))"
         case .workouts:
             target.ref = ""
             target.title = "\(Int(self.target)) workouts"

@@ -869,6 +869,8 @@ private struct RestBanner: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 6)
             .readableColumn(560)
+            // Keep the buttons' own ids; only the container is "rest.banner".
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("rest.banner")
         }
     }

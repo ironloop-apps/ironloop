@@ -133,11 +133,11 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.otherElements["rest.banner"].waitForExistence(timeout: 3) || app.staticTexts["Rest"].exists, "rest timer missing")
         snap("08-rest-timer")
         // Busy bench: add time to the rest, and see what's up next.
-        if app.buttons["rest.more"].waitForExistence(timeout: 2) {
-            app.buttons["rest.more"].tap()
-            app.buttons["rest.more"].tap()
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Up next'")).firstMatch.exists
-                          || app.otherElements["rest.next"].exists, "up next missing")
+        let more = app.buttons.matching(NSPredicate(format: "identifier == 'rest.more' OR label == '15 seconds more'")).firstMatch
+        if more.waitForExistence(timeout: 2) {
+            more.tap()
+            more.tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Up next'")).firstMatch.exists, "up next missing")
             snap("08a-rest-longer")
         } else {
             XCTFail("rest +15 missing")
@@ -376,7 +376,8 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertNotNil(element("goals.done", timeout: 5), "finished goal should be in Done")
         snap("80-goals")
         // Lift goals follow the gym unit (lb by default).
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Goblet Squat' AND label ENDSWITH ' lb'")).firstMatch.exists, "lift goal not in lb")
+        let liftGoal = NSPredicate(format: "label CONTAINS 'Goblet Squat 44 lb'")
+        XCTAssertTrue(app.staticTexts.matching(liftGoal).firstMatch.exists || app.buttons.matching(liftGoal).firstMatch.exists, "lift goal not in lb")
         let add = app.buttons["goal.add.Save for a new phone"]
         if add.waitForExistence(timeout: 3) {
             add.tap()

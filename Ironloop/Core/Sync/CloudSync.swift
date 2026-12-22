@@ -93,6 +93,11 @@ enum SyncTidy {
                                   extra: c.contacts.count + c.extraFields.count)
         })
 
+        let eating = (try? context.fetch(FetchDescriptor<MealProfile>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
+        drop(SyncLogic.extras(eating, key: { _ in "profile" }) { p in
+            SyncLogic.filledCount([p.diet, p.dislikes], extra: (p.kcalTarget == nil ? 0 : 1) + (p.proteinTarget == nil ? 0 : 1))
+        })
+
         let prefs = (try? context.fetch(FetchDescriptor<ExercisePreference>())) ?? []
         drop(SyncLogic.extras(prefs, key: { $0.exerciseID }) { _ in 0 })
 

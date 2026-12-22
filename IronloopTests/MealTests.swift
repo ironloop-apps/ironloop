@@ -75,7 +75,7 @@ final class MealTests: XCTestCase {
         a.recipeID = dal
         a.servings = 4
         var b = meal("Omelette", 24, .breakfast, eaten: false)
-        b.ingredients = [.init(name: "Tomato", quantity: 1), .init(name: "Eggs", quantity: 4)]
+        b.ingredients = [.init(name: "Tomato", quantity: 1, unit: "pcs"), .init(name: "Eggs", quantity: 4)]
         var eaten = meal("Dal tadka", 21, .dinner)
         eaten.recipeID = dal
         let lines = MealLogic.shopping([a, b, eaten], recipes: [recipe], stock: ["Toor dal 1 kg"], listed: ["Buy Eggs"])

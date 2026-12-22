@@ -175,6 +175,96 @@ enum ServerAPI {
         try await post("v1/recipe", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 120)
     }
 
+    // MARK: Meals
+
+    struct MealRead: Decodable, Equatable {
+        struct Item: Decodable, Equatable {
+            var name: String
+            var amount: String
+            var kcal: Double?
+            var protein_g: Double?
+            var carbs_g: Double?
+            var fat_g: Double?
+        }
+        var title: String
+        var slot: String
+        var items: [Item]
+        var assumed: String
+        var unreadable: Bool
+    }
+
+    /// Turns "2 parathas and curd", photos of the plate, or both into foods with estimates.
+    static func readMeal(text: String, jpegs: [Data] = []) async throws -> MealRead {
+        try await post("v1/meal/read", meal(text, jpegs, [:]), timeout: 95)
+    }
+
+    struct MealPick: Decodable, Equatable, Hashable {
+        var title: String
+        var why: String
+        var kcal: Double?
+        var protein_g: Double?
+        var recipe_id: String
+        var caution: String
+    }
+
+    struct MealChoice: Decodable, Equatable {
+        var summary: String
+        var picks: [MealPick]
+        var unreadable: Bool
+    }
+
+    /// Picks between options you typed, or from photos of a menu or the fridge.
+    static func chooseMeal(text: String, jpegs: [Data] = [], context: [String: Any]) async throws -> MealChoice {
+        try await post("v1/meal/choose", meal(text, jpegs, context), timeout: 95)
+    }
+
+    struct PlannedMeal: Decodable, Equatable {
+        struct Ingredient: Decodable, Equatable {
+            var name: String
+            var quantity: Double?
+            var unit: String
+        }
+        var date: String
+        var slot: String
+        var title: String
+        var note: String
+        var kcal: Double?
+        var protein_g: Double?
+        var recipe_id: String
+        var caution: String
+        var ingredients: [Ingredient]
+    }
+
+    struct MealPlanDraft: Decodable, Equatable {
+        var summary: String
+        var meals: [PlannedMeal]
+    }
+
+    static func planMeals(request: String, context: [String: Any]) async throws -> MealPlanDraft {
+        try await post("v1/meal/plan", meal(request, [], context), timeout: 95)
+    }
+
+    private static func meal(_ text: String, _ jpegs: [Data], _ context: [String: Any]) -> [String: Any] {
+        ["text": String(text.prefix(1500)), "images": jpegs.prefix(3).map { $0.base64EncodedString() }, "context": context]
+    }
+
+    // MARK: Ask
+
+    struct AskAnswer: Decodable, Equatable {
+        var answer: String
+        /// Ids of the entries it rests on.
+        var used: [String]
+    }
+
+    static func ask(_ question: String, entries: [AskEntry], coverage: [String: String]) async throws -> AskAnswer {
+        try await post("v1/ask", [
+            "question": String(question.prefix(1500)),
+            "now": AskStamp.time(.now),
+            "coverage": coverage,
+            "entries": entries.map { ["id": $0.id, "area": $0.area, "date": $0.date.map(AskStamp.time) ?? "", "text": $0.text] },
+        ] as [String: Any], timeout: 95)
+    }
+
     private static func post<T: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
         req.timeoutInterval = timeout

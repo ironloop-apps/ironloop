@@ -171,6 +171,50 @@ enum SampleData {
         ]
         rice.steps = [RecipeStep(text: "Boil the rice in salted water until done, about 15 minutes.", minutes: 15)]
         context.insert(rice)
+        seedMeals(context, today: today, dal: dal)
+    }
+
+    /// Two weeks of made-up meals and a few planned ones.
+    private static func seedMeals(_ context: ModelContext, today: Date, dal: Recipe) {
+        let cal = Calendar.current
+        func add(_ daysAhead: Int, _ slot: MealSlot, _ title: String, _ kcal: Double?, _ protein: Double?, eaten: Bool = true,
+                 items: [MealItem] = [], recipe: Recipe? = nil, buy: [MealIngredient] = []) {
+            let day = cal.date(byAdding: .day, value: daysAhead, to: today)!
+            let m = Meal(title: title, slot: slot, date: cal.date(bySettingHour: slot.hour, minute: 0, second: 0, of: day)!, eaten: eaten)
+            m.kcal = kcal
+            m.protein = protein
+            m.items = items
+            m.recipeID = recipe?.id
+            m.servings = 2
+            m.ingredients = buy
+            context.insert(m)
+        }
+        let breakfasts: [(String, Double, Double)] = [("Poha", 310, 7), ("Masala dosa", 390, 9), ("Eggs and toast", 340, 19)]
+        let lunches: [(String, Double, Double)] = [("Rajma rice", 560, 19), ("Roti, bhindi and curd", 480, 16)]
+        let dinners: [(String, Double, Double)] = [("Paneer wrap", 520, 24), ("Khichdi", 430, 15), ("Chicken curry and rice", 640, 38)]
+        for ago in 1...13 where ago != 6 {
+            let b = breakfasts[ago % 3], l = lunches[ago % 2], d = dinners[ago % 3]
+            add(-ago, .breakfast, b.0, b.1, b.2)
+            add(-ago, .lunch, l.0, l.1, l.2)
+            if ago != 4 { add(-ago, .dinner, d.0, d.1, d.2) }
+        }
+        add(0, .breakfast, "Masala dosa and coffee", 470, 12, items: [
+            MealItem(name: "Masala dosa", amount: "1", kcal: 390, protein: 9, carbs: 58, fat: 13),
+            MealItem(name: "Filter coffee", amount: "1 cup", kcal: 80, protein: 3, carbs: 10, fat: 3),
+        ])
+        add(0, .dinner, "Dal tadka", 420, 18, eaten: false, recipe: dal)
+        add(1, .lunch, "Leftover dal and rice", 450, 16, eaten: false)
+        add(1, .dinner, "Vegetable pasta", 560, 17, eaten: false, buy: [
+            MealIngredient(name: "Pasta", quantity: 200, unit: "g"), MealIngredient(name: "Capsicum", quantity: 1), MealIngredient(name: "Tomatoes", quantity: 4),
+        ])
+        add(3, .dinner, "Egg curry", 480, 24, eaten: false, buy: [MealIngredient(name: "Tomatoes", quantity: 2), MealIngredient(name: "Onions", quantity: 2)])
+        let p = MealProfile()
+        p.diet = "Eats everything, light dinners"
+        p.dislikes = "Mushrooms"
+        p.people = 2
+        p.kcalTarget = 2100
+        p.proteinTarget = 100
+        context.insert(p)
     }
 
     private static func seedDues(_ context: ModelContext, today: Date) {

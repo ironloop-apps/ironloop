@@ -13,6 +13,11 @@ struct HomeView: View {
             HomeDashboard { path.append($0) }
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
+                        NavigationLink { AskView() } label: { Image(systemName: "sparkles") }
+                            .accessibilityLabel("Ask")
+                            .accessibilityIdentifier("home.ask")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
                         NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
                             .accessibilityLabel("Settings")
                             .accessibilityIdentifier("home.settings")
@@ -44,7 +49,7 @@ struct HomeView: View {
 
 /// What the iPad sidebar can show.
 enum Pane: Hashable {
-    case home, module(Module), capture, settings
+    case home, module(Module), ask, capture, settings
 }
 
 /// iPad: a sidebar of every module, like Apple's own iPad apps, with the tile grid as Home.
@@ -60,6 +65,9 @@ struct SplitHomeView: View {
                 Label("Home", systemImage: "square.grid.2x2.fill")
                     .tag(Pane.home)
                     .accessibilityIdentifier("sidebar.home")
+                Label("Ask", systemImage: "sparkles")
+                    .tag(Pane.ask)
+                    .accessibilityIdentifier("sidebar.ask")
                 let hidden = Module.hidden(hiddenRaw)
                 ForEach(HomeSection.allCases) { section in
                     let modules = Module.live.filter { $0.section == section && !hidden.contains($0) }
@@ -99,6 +107,7 @@ struct SplitHomeView: View {
                                 .padding(.bottom, 24)
                         }
                 case .module(let m): ModuleScreen(module: m)
+                case .ask: AskView()
                 case .capture: CaptureView()
                 case .settings: SettingsView()
                 }
@@ -152,6 +161,7 @@ struct ModuleScreen: View {
         case .health: HealthRecordsView()
         case .body: BodyView()
         case .recipes: RecipesView()
+        case .meals: MealsView()
         }
     }
 }
@@ -173,6 +183,7 @@ struct HomeDashboard: View {
     @Query(sort: \LabResult.date, order: .reverse) private var labResults: [LabResult]
     @Query(sort: \BodyReading.date, order: .reverse) private var bodyReadings: [BodyReading]
     @Query private var recipes: [Recipe]
+    @Query(sort: \Meal.date, order: .reverse) private var meals: [Meal]
 
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
     @State private var width: CGFloat = 0
@@ -325,6 +336,8 @@ struct HomeDashboard: View {
         case .body:
             guard let last = bodyReadings.first else { return "Weight, BP, sugar" }
             return "\(last.kind.title) \(BodyLogic.display(last.kind, value: last.value, value2: last.value2)) \(last.kind.unit)"
+        case .meals:
+            return TileStatus(stringLiteral: MealLogic.tile(meals.prefix(60).map(\.facts)))
         case .recipes:
             return recipes.isEmpty ? "Save from a link or photo" : "\(recipes.count) recipe\(recipes.count == 1 ? "" : "s")"
         default:

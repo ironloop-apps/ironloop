@@ -9,6 +9,28 @@ struct AskEntry: Equatable, Identifiable {
     var text: String
 }
 
+/// Dates as Claude reads them: local time, no zone.
+enum AskStamp {
+    static func time(_ d: Date) -> String { format("yyyy-MM-dd'T'HH:mm", d) }
+    static func day(_ d: Date) -> String { format("yyyy-MM-dd", d) }
+
+    static func parse(day s: String) -> Date? {
+        let f = formatter("yyyy-MM-dd")
+        return f.date(from: s)
+    }
+
+    private static func format(_ pattern: String, _ d: Date) -> String { formatter(pattern).string(from: d) }
+
+    private static func formatter(_ pattern: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = .current
+        f.dateFormat = pattern
+        return f
+    }
+}
+
 enum AskLogic {
     /// Never sent, whatever else changes.
     static let blocked: Set<String> = ["vault"]

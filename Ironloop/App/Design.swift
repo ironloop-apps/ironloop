@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every module the app can show on Home. Only `isLive` modules appear.
 enum Module: String, CaseIterable, Identifiable, Hashable {
-    case gym, body, habits, meds, health, medCabinet, emergency, dues, homeCabinet, recipes, vault, countdowns, goals, air
+    case gym, body, habits, meds, health, medCabinet, emergency, dues, meals, recipes, homeCabinet, vault, countdowns, goals, air
 
     var id: String { rawValue }
 
@@ -22,6 +22,7 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .health: "Health records"
         case .body: "Body"
         case .recipes: "Recipes"
+        case .meals: "Meals"
         }
     }
 
@@ -30,7 +31,7 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .meds, .health, .medCabinet, .emergency: .medical
         case .gym, .body, .habits: .fitness
         case .dues: .money
-        case .homeCabinet, .recipes: .home
+        case .homeCabinet, .recipes, .meals: .home
         case .vault, .countdowns, .goals, .air: .personal
         }
     }
@@ -50,7 +51,8 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .homeCabinet: "shippingbox.fill"
         case .health: "list.clipboard.fill"
         case .body: "figure"
-        case .recipes: "fork.knife"
+        case .recipes: "book.closed.fill"
+        case .meals: "fork.knife"
         }
     }
 
@@ -70,11 +72,12 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .health: .pink
         case .body: .blue
         case .recipes: Color(red: 0.8, green: 0.36, blue: 0.22)
+        case .meals: Color(red: 0.36, green: 0.62, blue: 0.2)
         }
     }
 
     /// Modules that are built. Others stay hidden so Home never shows placeholders.
-    var isLive: Bool { [.gym, .body, .habits, .meds, .health, .medCabinet, .homeCabinet, .recipes, .dues, .countdowns, .emergency, .goals, .air, .vault].contains(self) }
+    var isLive: Bool { [.gym, .body, .habits, .meds, .health, .medCabinet, .homeCabinet, .meals, .recipes, .dues, .countdowns, .emergency, .goals, .air, .vault].contains(self) }
 
     static var live: [Module] { allCases.filter(\.isLive) }
 

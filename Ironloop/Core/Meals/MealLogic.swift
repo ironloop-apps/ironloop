@@ -225,7 +225,9 @@ enum MealLogic {
             guard !k.isEmpty, !RecipeLogic.staples.contains(n.lowercased()) else { return }
             if needs[k] == nil { needs[k] = Need(name: n, amounts: [], meals: []); order.append(k) }
             if let quantity, quantity > 0 {
-                let u = unit.trimmingCharacters(in: .whitespaces).lowercased()
+                var u = unit.trimmingCharacters(in: .whitespaces).lowercased()
+                // "2 pcs onions" and "2 onions" are the same amount.
+                if ["pc", "pcs", "piece", "pieces", "nos", "whole", "unit", "units"].contains(u) { u = "" }
                 if let i = needs[k]!.amounts.firstIndex(where: { $0.0 == u }) { needs[k]!.amounts[i].1 += quantity } else { needs[k]!.amounts.append((u, quantity)) }
             }
             if !needs[k]!.meals.contains(meal) { needs[k]!.meals.append(meal) }

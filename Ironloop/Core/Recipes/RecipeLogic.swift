@@ -139,13 +139,13 @@ enum Alteration {
 
     /// `current_recipe` in the context holds the recipe itself.
     static func recipePrompt(title: String, servings: Int, request: String) -> String {
-        "\(title.prefix(120)). This is a saved recipe, given in full as current_recipe in the context. Rewrite it with this change: \(request.prefix(700)). "
+        "\(title.prefix(120)). This is a saved recipe, given in full as current_recipe in the context. Rewrite it with this change: \(request.prefix(800)). "
             + "Keep it for \(servings) servings and keep every ingredient, amount and step the change doesn't affect exactly as it is. "
             + "\"Use what I have\" means swapping missing ingredients for ones in the kitchen stock. Change the title only if the dish is no longer the same."
     }
 
     static func pickPrompt(title: String, why: String, question: String, request: String) -> String {
-        "You suggested \"\(title.prefix(120))\" (\(why.prefix(200))) when I asked: \(question.prefix(300)). I want that dish with this change: \(request.prefix(600)). "
+        "You suggested \"\(title.prefix(120))\" (\(why.prefix(200))) when I asked: \(question.prefix(300)). I want that dish with this change: \(request.prefix(500)). "
             + "Return exactly one pick: the changed dish, titled so the change is clear, with new estimates. "
             + "In \"why\", say what is different and how to ask for it or make it. If the change isn't possible, say so there and give the closest version."
     }

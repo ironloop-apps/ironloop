@@ -104,7 +104,7 @@ struct AlterRecipeSheet: View {
 
     @ViewBuilder
     private func review(_ r: ServerAPI.RecipeScan) -> some View {
-        let servings = max(1, r.servings ?? servings)
+        let servings = max(1, r.servings ?? self.servings)
         let changes = Alteration.changes(from: recipe.ingredients, servings: recipe.servings, to: r.ingredients, servings: servings)
         Section {
             VStack(alignment: .leading, spacing: 4) {

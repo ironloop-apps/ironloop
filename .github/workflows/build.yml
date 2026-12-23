@@ -17,7 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 120  # the gym tour sometimes stalls and takes 45 minutes instead of 5
     steps:
       - uses: actions/checkout@v4
 

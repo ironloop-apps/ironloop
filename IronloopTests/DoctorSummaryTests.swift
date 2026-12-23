@@ -8,6 +8,7 @@ final class DoctorSummaryTests: XCTestCase {
     func testDosesNotYetDueDontCount() {
         XCTAssertNil(DoctorSummaryLogic.taken([(now, false)], days: 30, now: now))
         XCTAssertEqual(DoctorSummaryLogic.taken([(ago(2), true), (ago(1), false), (now, false)], days: 30, now: now), "marked taken 1 of 2 doses in 30 days")
+        XCTAssertNil(DoctorSummaryLogic.taken([(ago(2), false), (ago(1), false)], days: 30, now: now), "never ticked is not the same as missed")
     }
 
     func testBodyShowsLatestAndSpread() {

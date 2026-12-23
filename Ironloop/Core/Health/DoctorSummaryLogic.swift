@@ -40,10 +40,11 @@ enum DoctorSummaryLogic {
         var flag: LabFlag
     }
 
-    /// "Taken 26 of 30 doses in the last 30 days", or nil when nothing was due yet.
+    /// "Taken 26 of 30 doses in the last 30 days", or nil when nothing was due yet
+    /// or no dose was ever ticked: that means it isn't tracked here, not that it was missed.
     static func taken(_ doses: [(scheduled: Date, taken: Bool)], days: Int, now: Date = .now) -> String? {
         let past = doses.filter { $0.scheduled.addingTimeInterval(MedLogic.grace) <= now }
-        guard !past.isEmpty else { return nil }
+        guard past.contains(where: \.taken) else { return nil }
         return "marked taken \(past.filter(\.taken).count) of \(past.count) doses in \(days) days"
     }
 

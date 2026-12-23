@@ -21,6 +21,7 @@ struct IronloopApp: App {
         if !testing { BackupManager.applyPendingRestore() }
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
         WidgetSync.start(container: container)
+        MealHealth.start(container: container)
     }
 
     var body: some Scene {

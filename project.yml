@@ -39,7 +39,7 @@ targets:
         NSMicrophoneUsageDescription: Dictate quick-capture notes.
         NSSpeechRecognitionUsageDescription: Turn quick-capture dictation into text.
         NSLocationWhenInUseUsageDescription: Show air quality and weather for your area. Your location is rounded to about 10 km before it is used.
-        NSHealthUpdateUsageDescription: Save your finished gym workouts to Apple Health.
+        NSHealthUpdateUsageDescription: Save your finished gym workouts and the meals you log to Apple Health.
         NSHealthShareUsageDescription: Ironloop only reads back the workouts it saved, so it never adds one twice.
         NSSupportsLiveActivities: true
         CFBundleURLTypes:

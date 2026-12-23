@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
     @ObservedObject private var sync = CloudSync.shared
     @AppStorage(HealthWorkouts.enabledKey) private var saveToHealth = false
+    @AppStorage(MealHealth.enabledKey) private var saveMealsToHealth = false
     @AppStorage(WeightUnit.key) private var weightUnit = WeightUnit.lb.rawValue
     @State private var healthNote: String?
     @State private var addingToHealth = false
@@ -98,13 +99,25 @@ struct SettingsView: View {
                     .disabled(addingToHealth)
                     .accessibilityIdentifier("settings.healthEarlier")
                 }
+                Toggle("Save meals to Apple Health", isOn: $saveMealsToHealth)
+                    .accessibilityIdentifier("settings.healthMeals")
+                    .onChange(of: saveMealsToHealth) { _, on in
+                        guard on else { return }
+                        healthNote = nil
+                        Task {
+                            healthNote = await MealHealth.turnOn()
+                            if healthNote != nil { saveMealsToHealth = false; return }
+                            let n = await MealHealth.sync()
+                            healthNote = n == 0 ? "Meals you eat from now on go to Health." : "Added \(n) meal\(n == 1 ? "" : "s") to Health."
+                        }
+                    }
                 if let healthNote {
                     Text(healthNote).font(.footnote).foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Apple Health")
             } footer: {
-                Text("Each finished gym workout appears in Health and Fitness as strength training, with its time and estimated calories from your weight in Body (or Health).")
+                Text("Each finished gym workout appears in Health and Fitness as strength training, with its time and estimated calories from your weight in Body (or Health). Each meal you've eaten appears under Nutrition with its estimated calories, protein, carbs and fat; editing or deleting the meal updates Health too.")
             }
 
             Section {

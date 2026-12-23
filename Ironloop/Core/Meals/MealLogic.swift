@@ -396,3 +396,27 @@ extension MealLogic {
                          sections: [.init(title: "Days counted", rows: rows)], notes: notes)
     }
 }
+
+// MARK: - Apple Health
+
+extension MealLogic {
+    /// What Apple Health should get: eaten meals, up to now, with at least one number.
+    /// `sent` maps meal id to the fingerprint last saved; a changed fingerprint is saved again
+    /// (replacing the old entry), and ids no longer wanted are removed from Health.
+    static func healthPlan(_ meals: [MealFacts], sent: [String: String], now: Date = .now) -> (save: [MealFacts], remove: [String]) {
+        let wanted = meals.filter { m in
+            let n = m.nutrition
+            return m.eaten && m.date <= now && (n.kcal != nil || n.protein != nil || n.carbs != nil || n.fat != nil)
+        }
+        let save = wanted.filter { sent[$0.id.uuidString] != healthFingerprint($0) }
+        let keep = Set(wanted.map(\.id.uuidString))
+        return (save, sent.keys.filter { !keep.contains($0) }.sorted())
+    }
+
+    /// Changes when anything Health shows for the meal changes.
+    static func healthFingerprint(_ m: MealFacts) -> String {
+        let n = m.nutrition
+        let parts = [n.kcal, n.protein, n.carbs, n.fat].map { $0.map { String(format: "%.1f", $0) } ?? "-" }
+        return ([m.title, String(Int(m.date.timeIntervalSince1970))] + parts).joined(separator: "|")
+    }
+}

@@ -171,4 +171,30 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(b.sections[0].rows.count, 2)
         XCTAssertTrue(b.notes.contains("1 day with only one meal logged is left out."))
     }
+
+    func testHealthPlanSavesChangesAndRemovesGoneMeals() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let dosa = MealFacts(date: now.addingTimeInterval(-3600), slot: .breakfast, title: "Dosa", nutrition: MealNutrition(kcal: 400, protein: 9))
+        let planned = MealFacts(date: now.addingTimeInterval(-60), slot: .lunch, title: "Dal", eaten: false, nutrition: MealNutrition(kcal: 500))
+        let unknown = MealFacts(date: now.addingTimeInterval(-120), slot: .snack, title: "Biscuits")
+        let later = MealFacts(date: now.addingTimeInterval(7200), slot: .dinner, title: "Wrap", nutrition: MealNutrition(kcal: 480))
+        // First pass: only the eaten meal with numbers, up to now.
+        var plan = MealLogic.healthPlan([dosa, planned, unknown, later], sent: [:], now: now)
+        XCTAssertEqual(plan.save.map(\.title), ["Dosa"])
+        XCTAssertTrue(plan.remove.isEmpty)
+        // Nothing changed: nothing to do.
+        var sent = [dosa.id.uuidString: MealLogic.healthFingerprint(dosa)]
+        plan = MealLogic.healthPlan([dosa], sent: sent, now: now)
+        XCTAssertTrue(plan.save.isEmpty)
+        // Edited protein: saved again.
+        var edited = dosa
+        edited.nutrition.protein = 12
+        XCTAssertEqual(MealLogic.healthPlan([edited], sent: sent, now: now).save.count, 1)
+        // Deleted, or un-ticked: removed from Health.
+        XCTAssertEqual(MealLogic.healthPlan([], sent: sent, now: now).remove, [dosa.id.uuidString])
+        var unticked = dosa
+        unticked.eaten = false
+        sent[dosa.id.uuidString] = MealLogic.healthFingerprint(dosa)
+        XCTAssertEqual(MealLogic.healthPlan([unticked], sent: sent, now: now).remove, [dosa.id.uuidString])
+    }
 }

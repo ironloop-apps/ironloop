@@ -405,6 +405,16 @@ struct LabReportView: View {
             }
             Section {
                 Button("Delete report", role: .destructive) { confirmDelete = true }
+                    .confirmationDialog("Delete this report?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) {
+                            for r in rows { context.delete(r) }
+                            context.delete(report)
+                            try? context.save()
+                            dismiss()
+                        }
+                    } message: {
+                        Text("Its results leave your trends too.")
+                    }
             }
         }
         .navigationTitle(report.lab.isEmpty ? "Report" : report.lab)
@@ -413,16 +423,6 @@ struct LabReportView: View {
             // The results follow the report's date, so trends stay right.
             for r in rows { r.date = d }
             try? context.save()
-        }
-        .confirmationDialog("Delete this report?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                for r in rows { context.delete(r) }
-                context.delete(report)
-                try? context.save()
-                dismiss()
-            }
-        } message: {
-            Text("Its results leave your trends too.")
         }
         .fullScreenCover(item: $page) { ref in
             NavigationStack {

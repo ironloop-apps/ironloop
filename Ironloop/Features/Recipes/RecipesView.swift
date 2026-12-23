@@ -486,7 +486,15 @@ struct RecipeEditView: View {
                     TextField("Soak the rice for 20 minutes.", text: $steps, axis: .vertical).lineLimit(4...)
                 } header: { Text("Method") } footer: { Text("One step per line. A step that says \u{201C}10 minutes\u{201D} gets a timer.") }
                 if recipe != nil {
-                    Section { Button("Delete recipe", role: .destructive) { confirmDelete = true } }
+                    Section {
+                        Button("Delete recipe", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("Delete this recipe?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) {
+                                    if let recipe { context.delete(recipe); try? context.save() }
+                                    dismiss()
+                                }
+                            }
+                    }
                 }
             }
             .tint(Module.recipes.tint)
@@ -498,12 +506,6 @@ struct RecipeEditView: View {
                     Button("Save", action: save).fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("recipe.save")
-                }
-            }
-            .confirmationDialog("Delete this recipe?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    if let recipe { context.delete(recipe); try? context.save() }
-                    dismiss()
                 }
             }
             .onAppear {

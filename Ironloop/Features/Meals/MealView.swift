@@ -118,8 +118,8 @@ struct MealView: View {
             Section {
                 TextField("Notes", text: $meal.notes, axis: .vertical)
             }
-            Section {
-                if meal.eaten {
+            if meal.eaten {
+                Section {
                     Button(repeated ? "Logged for today" : "Have it again today", systemImage: repeated ? "checkmark" : "arrow.counterclockwise") {
                         context.insert(meal.copy(slot: .at(.now), date: .now, eaten: true))
                         try? context.save()
@@ -127,20 +127,22 @@ struct MealView: View {
                     }
                     .disabled(repeated)
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
-                    .foregroundStyle(.red)
+            }
+            Section {
+                Button("Delete meal", role: .destructive) { deleting = true }
+                    .accessibilityIdentifier("meal.delete")
+                    .confirmationDialog("Delete this meal?", isPresented: $deleting, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) {
+                            dismiss()
+                            context.delete(meal)
+                            try? context.save()
+                        }
+                    }
             }
         }
         .tint(tint)
         .navigationTitle(meal.eaten ? meal.slot.title : "Planned \(meal.slot.title.lowercased())")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Delete this meal?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                dismiss()
-                context.delete(meal)
-                try? context.save()
-            }
-        }
         .navigationDestination(item: $written) { RecipeView(recipe: $0) }
         .onDisappear { try? context.save() }
     }

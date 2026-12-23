@@ -262,6 +262,18 @@ struct HabitEditView: View {
                 if habit != nil {
                     Section {
                         Button("Delete habit", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) {
+                                    if let habit {
+                                        let id = habit.id
+                                        try? context.delete(model: HabitCheck.self, where: #Predicate { $0.habitID == id })
+                                        context.delete(habit)
+                                    }
+                                    try? context.save()
+                                    HabitNotifier.reschedule(context: context)
+                                    dismiss()
+                                }
+                            } message: { Text("Its history is deleted too.") }
                     }
                 }
             }
@@ -277,18 +289,6 @@ struct HabitEditView: View {
                         .accessibilityIdentifier("habit.save")
                 }
             }
-            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    if let habit {
-                        let id = habit.id
-                        try? context.delete(model: HabitCheck.self, where: #Predicate { $0.habitID == id })
-                        context.delete(habit)
-                    }
-                    try? context.save()
-                    HabitNotifier.reschedule(context: context)
-                    dismiss()
-                }
-            } message: { Text("Its history is deleted too.") }
             .onAppear {
                 guard let habit else { return }
                 name = habit.name

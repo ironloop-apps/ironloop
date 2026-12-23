@@ -71,6 +71,11 @@ struct DueEditView: View {
                 if item != nil {
                     Section {
                         Button("Delete", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) { delete() }
+                            } message: {
+                                Text("Its calendar reminder is removed too.")
+                            }
                     }
                 }
             }
@@ -85,11 +90,6 @@ struct DueEditView: View {
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("due.save")
                 }
-            }
-            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { delete() }
-            } message: {
-                Text("Its calendar reminder is removed too.")
             }
             .sheet(isPresented: $scanning) {
                 PhotoScanSheet(title: scanTitle, hint: scanHint, tint: tint) { jpegs in

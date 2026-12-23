@@ -494,7 +494,16 @@ struct GoalEditView: View {
                     if hasDeadline { DatePicker("By", selection: $deadline, displayedComponents: .date) }
                 }
                 if goal != nil {
-                    Section { Button("Delete goal", role: .destructive) { confirmDelete = true } }
+                    Section {
+                        Button("Delete goal", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("Delete this goal?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) {
+                                    if let goal { context.delete(goal) }
+                                    try? context.save()
+                                    dismiss()
+                                }
+                            }
+                    }
                 }
             }
             .tint(Module.goals.tint)
@@ -507,13 +516,6 @@ struct GoalEditView: View {
                         .fontWeight(.semibold)
                         .disabled((kind == .manual && title.trimmingCharacters(in: .whitespaces).isEmpty) || (kind == .streak && habitID.isEmpty))
                         .accessibilityIdentifier("goal.save")
-                }
-            }
-            .confirmationDialog("Delete this goal?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    if let goal { context.delete(goal) }
-                    try? context.save()
-                    dismiss()
                 }
             }
             .onChange(of: kind) { _, k in

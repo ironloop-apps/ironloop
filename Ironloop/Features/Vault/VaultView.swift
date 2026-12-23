@@ -292,6 +292,13 @@ struct VaultDetailView: View {
                 Section {
                     Button("Edit") { editing = true }
                     Button("Delete", role: .destructive) { confirmDelete = true }
+                        .confirmationDialog("Delete \(entry.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("Delete", role: .destructive) {
+                                store.delete(entry, tier: tier)
+                                VaultReminders.remove(entry)
+                                dismiss()
+                            }
+                        }
                 }
             }
             .navigationTitle(entry.title)
@@ -305,13 +312,6 @@ struct VaultDetailView: View {
                 }
             }
             .sheet(isPresented: $editing) { VaultEditView(store: store, tier: tier, entry: entry) }
-            .confirmationDialog("Delete \(entry.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    store.delete(entry, tier: tier)
-                    VaultReminders.remove(entry)
-                    dismiss()
-                }
-            }
         }
     }
 

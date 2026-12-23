@@ -257,6 +257,11 @@ struct ExerciseDetailView: View {
                 Section {
                     Button("Edit exercise") { editing = true }
                     Button("Delete exercise", role: .destructive) { confirmDelete = true }
+                        .confirmationDialog("Delete \(ex.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("Delete", role: .destructive) { deleteOwn() }
+                        } message: {
+                            Text("It's also removed from your plan. Past workouts keep their sets.")
+                        }
                 }
             }
             if ex.source != .custom {
@@ -274,11 +279,6 @@ struct ExerciseDetailView: View {
         .accessibilityIdentifier("detail.\(ex.id)")
         .sheet(isPresented: $editing) {
             if let own { CustomExerciseEditView(existing: own) { _ in } }
-        }
-        .confirmationDialog("Delete \(ex.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { deleteOwn() }
-        } message: {
-            Text("It's also removed from your plan. Past workouts keep their sets.")
         }
     }
 

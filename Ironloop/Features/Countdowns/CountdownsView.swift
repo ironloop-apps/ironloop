@@ -206,7 +206,16 @@ struct CountdownEditView: View {
                     .padding(.vertical, 4)
                 }
                 if item != nil {
-                    Section { Button("Delete", role: .destructive) { confirmDelete = true } }
+                    Section {
+                        Button("Delete", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("Delete \(title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) {
+                                    if let item { context.delete(item) }
+                                    try? context.save()
+                                    dismiss()
+                                }
+                            }
+                    }
                 }
             }
             .tint(tint)
@@ -219,13 +228,6 @@ struct CountdownEditView: View {
                         .fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("countdown.save")
-                }
-            }
-            .confirmationDialog("Delete \(title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    if let item { context.delete(item) }
-                    try? context.save()
-                    dismiss()
                 }
             }
             .onAppear {

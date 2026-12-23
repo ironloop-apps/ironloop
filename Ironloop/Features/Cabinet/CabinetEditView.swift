@@ -102,6 +102,14 @@ struct CabinetEditView: View {
                 if item != nil {
                     Section {
                         Button("Delete", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) {
+                                    if let item { context.delete(item) }
+                                    try? context.save()
+                                    CabinetNotifier.reschedule(context: context)
+                                    dismiss()
+                                }
+                            }
                     }
                 }
             }
@@ -115,14 +123,6 @@ struct CabinetEditView: View {
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityIdentifier("cabinet.save")
-                }
-            }
-            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    if let item { context.delete(item) }
-                    try? context.save()
-                    CabinetNotifier.reschedule(context: context)
-                    dismiss()
                 }
             }
             .sheet(isPresented: $scanning) {

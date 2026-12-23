@@ -106,6 +106,11 @@ struct MedEditView: View {
                     Section {
                         Toggle("Active", isOn: $isActive)
                         Button("Delete medicine", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) { delete() }
+                            } message: {
+                                Text("Its dose history is deleted too.")
+                            }
                     } footer: {
                         Text("Pause instead of deleting to keep its history.")
                     }
@@ -122,11 +127,6 @@ struct MedEditView: View {
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (!everyDay && weekdays.isEmpty))
                         .accessibilityIdentifier("med.save")
                 }
-            }
-            .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { delete() }
-            } message: {
-                Text("Its dose history is deleted too.")
             }
             .sheet(isPresented: $scanning) {
                 MedScanSheet(tint: tint, onResult: apply)

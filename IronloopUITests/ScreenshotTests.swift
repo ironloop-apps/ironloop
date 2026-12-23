@@ -498,6 +498,12 @@ final class ScreenshotTests: XCTestCase {
         press("Cancel")
         tap("meal.item.Masala dosa and coffee")
         snap("92-meal")
+        // The question opens from the Delete button, not from the middle of the form.
+        tap("meal.delete")
+        XCTAssertTrue(app.staticTexts["Delete this meal?"].waitForExistence(timeout: 4), "no delete question")
+        snap("92a-meal-delete")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        _ = app.staticTexts["Delete this meal?"].waitForNonExistence(timeout: 3)
         back()
         tap("meals.choose")
         let field = element("choose.text")

@@ -198,6 +198,9 @@ struct SettingsView: View {
                     .font(.system(.body, design: .monospaced))
                 Button("Restore from backup", role: .destructive) { confirmRestore = true }
                     .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured)
+                    .confirmationDialog("Replace everything with the backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                        Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
+                    }
             } header: {
                 Text("Restore on a new phone")
             } footer: {
@@ -211,9 +214,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-        .confirmationDialog("Replace everything with the backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
-            Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
-        }
     }
 
     /// Sends every finished workout that isn't in Health yet.

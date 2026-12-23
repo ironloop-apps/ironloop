@@ -27,6 +27,26 @@ final class GymCoachTests: XCTestCase {
         XCTAssertTrue(GymCoach.credit(for: "no-such-exercise").isEmpty)
     }
 
+    func testWeekBreakdownShowsWhereSetsCameFrom() {
+        let log = [workout(1, [("db-bench-press", 3)]), workout(3, [("lat-pulldown", 2)]), workout(9, [("db-bench-press", 3)])]
+        let arms = GymCoach.weekBreakdown(.arms, log, now: now, calendar: cal)
+        // Two helpers at half: 3 bench sets = 1.5, 2 pulldown sets = 1; the 9-day-old one is out.
+        XCTAssertEqual(arms.total, "2.5 of about 8 sets")
+        let rows = arms.sections[0].rows
+        XCTAssertEqual(rows.map(\.value), [1.5, 1])
+        XCTAssertTrue(rows[0].detail.hasPrefix("3 sets"))
+        XCTAssertTrue(rows[0].detail.hasSuffix("helper, counts half"))
+        XCTAssertTrue(arms.notes.contains { $0.hasPrefix("Helper muscles") })
+        // Its own muscle counts fully, with no helper note on the row.
+        let chest = GymCoach.weekBreakdown(.chest, log, now: now, calendar: cal)
+        XCTAssertEqual(chest.total, "3 of about 10 sets")
+        XCTAssertFalse(chest.sections[0].rows[0].detail.contains("half"))
+        // Nothing logged says so.
+        let legs = GymCoach.weekBreakdown(.legs, log, now: now, calendar: cal)
+        XCTAssertTrue(legs.sections[0].rows.isEmpty)
+        XCTAssertEqual(legs.sections[0].detail, "Nothing for legs in the last 7 days.")
+    }
+
     func testStatusTracksRecoveryAndWeeklySets() {
         let log = [workout(1, [("goblet-squat", 3), ("plank", 3)]), workout(3, [("db-bench-press", 3)]), workout(9, [("lat-pulldown", 3)])]
         let s = GymCoach.status(log, now: now, calendar: cal)

@@ -8,6 +8,7 @@ import PackageDescription
 let logic = [
     "Ironloop/Core/Air/IndianAQI.swift",
     "Ironloop/Core/Backup/ServerAPI.swift",
+    "Ironloop/Core/Breakdown.swift",
     "Ironloop/Core/Cabinet/CabinetLogic.swift",
     "Ironloop/Core/Countdowns/CountdownLogic.swift",
     "Ironloop/Core/Dues/DueLogic.swift",

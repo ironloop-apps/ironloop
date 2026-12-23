@@ -93,6 +93,7 @@ final class ScreenshotTests: XCTestCase {
 
         tap("gym.progress")
         snap("06-progress")
+        breakdown("progress.area.arms", "06a-progress-arms-breakdown")
         // Past workouts: list, open one, edit it.
         tap("progress.history")
         let firstPast = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.'")).firstMatch
@@ -330,6 +331,7 @@ final class ScreenshotTests: XCTestCase {
     func testDuesTour() {
         tap("home.dues")
         snap("40-dues")
+        breakdown("dues.breakdown", "40a-dues-breakdown")
         app.swipeUp()
         snap("41-dues-scrolled")
         app.swipeDown()
@@ -487,6 +489,7 @@ final class ScreenshotTests: XCTestCase {
     func testMealsTour() {
         tap("home.meals")
         snap("90-meals")
+        breakdown("meals.breakdown.protein", "90a-meals-protein-breakdown")
         tap("meals.add")
         snap("91-meal-add")
         press("Cancel")
@@ -579,6 +582,16 @@ final class ScreenshotTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.3)
         } while Date() < deadline
         XCTFail("no button named \(names.joined(separator: " / "))", file: file, line: line)
+    }
+
+    /// Taps a stat, checks its breakdown sheet opened, takes a picture and closes it.
+    private func breakdown(_ id: String, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(id, file: file, line: line)
+        let done = app.buttons["breakdown.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 4), "breakdown for \(id) did not open", file: file, line: line)
+        snap(name)
+        if done.exists { done.tap() }
+        _ = done.waitForNonExistence(timeout: 3)
     }
 
     /// Finds an element by identifier, waiting up to `timeout`.

@@ -294,3 +294,105 @@ enum MealLogic {
         return "\(count) · \(number(k)) kcal"
     }
 }
+
+// MARK: - Breakdowns
+
+/// One of the numbers a meal carries.
+enum Nutrient: String, CaseIterable, Identifiable {
+    case kcal, protein, carbs, fat
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .kcal: "Calories"
+        case .protein: "Protein"
+        case .carbs: "Carbs"
+        case .fat: "Fat"
+        }
+    }
+    var unit: String { self == .kcal ? "kcal" : "g" }
+
+    func of(_ n: MealNutrition) -> Double? {
+        switch self {
+        case .kcal: n.kcal
+        case .protein: n.protein
+        case .carbs: n.carbs
+        case .fat: n.fat
+        }
+    }
+
+    func of(_ i: MealItem) -> Double? {
+        switch self {
+        case .kcal: i.kcal
+        case .protein: i.protein
+        case .carbs: i.carbs
+        case .fat: i.fat
+        }
+    }
+
+    func text(_ v: Double?) -> String { v.map { "\(MealLogic.number($0)) \(unit)" } ?? "–" }
+}
+
+/// A meal with its foods, for breakdowns.
+struct MealParts: Equatable {
+    var facts: MealFacts
+    var items: [MealItem]
+}
+
+extension MealLogic {
+    /// Where a day's total came from: each eaten meal, and inside it each food. A meal's own
+    /// number is its total; when you edited or scaled it and the foods no longer add up, the
+    /// difference shows as "Adjusted by you" instead of being spread over the foods.
+    static func breakdown(_ n: Nutrient, meals: [MealParts], title: String) -> Breakdown {
+        let eaten = meals.filter(\.facts.eaten)
+            .sorted { ($0.facts.slot.order, $0.facts.date) < ($1.facts.slot.order, $1.facts.date) }
+        let total = MealNutrition.sum(eaten.map(\.facts.nutrition))
+        var sections: [Breakdown.Section] = []
+        var noEstimate = 0
+        for m in eaten {
+            let v = n.of(m.facts.nutrition)
+            var s = Breakdown.Section(title: "\(m.facts.slot.title) · \(m.facts.title)", shown: n.text(v))
+            s.rows = m.items
+                .map { Breakdown.Row(title: $0.name, detail: $0.amount, value: n.of($0), shown: n.text(n.of($0))) }
+                .sorted { ($0.value ?? -1) > ($1.value ?? -1) }
+            let known = m.items.compactMap { n.of($0) }
+            if let v, !known.isEmpty {
+                let diff = v - known.reduce(0, +)
+                if abs(diff) >= (n == .kcal ? 5 : 1) {
+                    s.rows.append(.init(title: "Adjusted by you", detail: "The meal's total differs from its foods",
+                                        value: diff, shown: (diff > 0 ? "+" : "−") + n.text(abs(diff)), isAdjustment: true))
+                }
+            }
+            if v == nil {
+                noEstimate += 1
+                s.detail = "No estimate yet, so it isn't in the total."
+            } else if m.items.isEmpty {
+                s.detail = "No foods listed: the whole meal was estimated at once."
+                s.rows = [.init(title: m.facts.title, value: v, shown: n.text(v))]
+            }
+            sections.append(s)
+        }
+        var notes: [String] = []
+        let planned = meals.count - eaten.count
+        if planned > 0 { notes.append("\(planned) planned meal\(planned == 1 ? " isn't" : "s aren't") counted until marked eaten.") }
+        if noEstimate > 0 { notes.append("\(noEstimate) meal\(noEstimate == 1 ? " has" : "s have") no estimate, so the real total is higher.") }
+        notes.append("All numbers are estimates.")
+        return Breakdown(title: title, total: n.text(n.of(total)), sections: sections, notes: notes)
+    }
+
+    /// Where an average came from: each day that counted, and the days left out.
+    static func averageBreakdown(_ n: Nutrient, days: [DayTotal], period: Int) -> Breakdown {
+        let counted = days.filter { $0.meals >= 2 && n.of($0.nutrition) != nil }
+        let avg = average(days, { n.of($0) })
+        let rows = counted.sorted { $0.day > $1.day }.map { d in
+            Breakdown.Row(title: d.day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)),
+                          detail: "\(d.meals) meals", value: n.of(d.nutrition), shown: n.text(n.of(d.nutrition)))
+        }
+        var notes = ["Average of \(counted.count) day\(counted.count == 1 ? "" : "s") in the last \(period)."]
+        let short = days.filter { $0.meals < 2 }.count
+        if short > 0 { notes.append("\(short) day\(short == 1 ? "" : "s") with only one meal logged \(short == 1 ? "is" : "are") left out.") }
+        notes.append("Days with nothing logged are left out, not counted as zero.")
+        return Breakdown(title: "\(n.title) a day", total: n.text(avg),
+                         sections: [.init(title: "Days counted", rows: rows)], notes: notes)
+    }
+}

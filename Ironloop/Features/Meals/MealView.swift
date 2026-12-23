@@ -62,7 +62,10 @@ struct MealView: View {
                                 if !i.amount.isEmpty { Text(i.amount).font(.footnote).foregroundStyle(.secondary) }
                             }
                             Spacer()
-                            if let k = i.kcal { Text("\(MealLogic.number(k)) kcal").foregroundStyle(.secondary).monospacedDigit() }
+                            VStack(alignment: .trailing, spacing: 1) {
+                                if let k = i.kcal { Text("\(MealLogic.number(k)) kcal").foregroundStyle(Color.secondary).monospacedDigit() }
+                                if let p = i.protein { Text("\(MealLogic.number(p)) g protein").font(.footnote).foregroundStyle(Color.secondary).monospacedDigit() }
+                            }
                         }
                     }
                     .onDelete { idx in

@@ -355,3 +355,43 @@ extension GymCoach {
         return ProgramDay(id: day.id, title: day.title, slots: slots)
     }
 }
+
+extension GymCoach {
+    /// Where a muscle's sets in the last 7 days came from: each exercise, the days it was
+    /// done, and whether it counted fully or as a helper at half.
+    static func weekBreakdown(_ area: FocusArea, _ workouts: [DoneWorkout], now: Date, calendar: Calendar = .current) -> Breakdown {
+        let weekAgo = now.addingTimeInterval(-7 * 86400)
+        struct Part { var sets = 0; var credit = 0.0; var days: [Date] = []; var half = false }
+        var parts: [String: Part] = [:]
+        var total = 0.0
+        for w in workouts where w.date >= weekAgo && w.date <= now {
+            for set in w.sets {
+                guard let c = credit(for: set.exerciseID).first(where: { $0.area == area }) else { continue }
+                var p = parts[set.exerciseID, default: Part()]
+                p.sets += 1
+                p.credit += c.sets
+                p.half = c.sets < 1
+                if !p.days.contains(where: { calendar.isDate($0, inSameDayAs: w.date) }) { p.days.append(w.date) }
+                parts[set.exerciseID] = p
+                total += c.sets
+            }
+        }
+        let rows = parts.sorted { ($0.value.credit, $0.key) > ($1.value.credit, $1.key) }.map { id, p in
+            let days = p.days.sorted().map { $0.formatted(.dateTime.weekday(.abbreviated)) }.joined(separator: ", ")
+            var detail = "\(p.sets) set\(p.sets == 1 ? "" : "s") · \(days)"
+            if p.half { detail += " · helper, counts half" }
+            return Breakdown.Row(title: ExerciseLibrary.exercise(id)?.name ?? id, detail: detail,
+                                 value: p.credit, shown: WeightFormat.short(p.credit))
+        }
+        let target = weeklyTarget(area)
+        var section = Breakdown.Section(title: "Exercises", rows: rows)
+        if rows.isEmpty { section.detail = "Nothing for \(area.title.lowercased()) in the last 7 days." }
+        var notes = ["About \(WeightFormat.short(target)) sets a week suits training 3–4 times a week."]
+        if parts.values.contains(where: \.half) {
+            notes.append("Helper muscles count half: a press also works shoulders and arms, a row works arms.")
+        }
+        return Breakdown(title: "\(area.title) · last 7 days",
+                         total: "\(WeightFormat.short(total)) of about \(WeightFormat.short(target)) sets",
+                         sections: [section], notes: notes)
+    }
+}

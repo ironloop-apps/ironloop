@@ -36,7 +36,7 @@ struct GymProgressView: View {
                 } header: {
                     Text("Sets in the last 7 days")
                 } footer: {
-                    Text("Grey shows a good weekly amount. Presses and rows also count half toward shoulders and arms.")
+                    Text("Grey shows a good weekly amount. Tap a muscle to see which sets count toward it.")
                 }
                 ForEach(tracked) { ex in
                     let series = history.oneRepMaxSeries(of: ex.id).map { (date: $0.date, value: WeightUnit.current.value($0.value)) }
@@ -78,6 +78,8 @@ struct GymProgressView: View {
         let tint = Module.gym.tint
         return VStack(spacing: 12) {
             ForEach(rows, id: \.area) { row in
+                BreakdownButton(make: { GymCoach.weekBreakdown(row.area, history.done, now: .now) },
+                                tint: tint, id: "progress.area.\(row.area.rawValue)") {
                 HStack(spacing: 12) {
                     Text(row.area.title)
                         .font(.subheadline)
@@ -97,9 +99,13 @@ struct GymProgressView: View {
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 26, alignment: .trailing)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color(.tertiaryLabel))
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(row.area.title): \(Int(row.sets.rounded())) of about \(Int(row.target)) sets")
+                }
             }
         }
         .padding(.vertical, 6)

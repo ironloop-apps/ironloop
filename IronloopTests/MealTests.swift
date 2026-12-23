@@ -134,4 +134,41 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(c["habits"], "nothing logged")
         XCTAssertNil(c["vault"])
     }
+
+    func testProteinBreakdownShowsMealsFoodsAndAdjustments() {
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
+        let breakfast = MealParts(
+            facts: MealFacts(date: day, slot: .breakfast, title: "Poha and chai", nutrition: MealNutrition(kcal: 400, protein: 12)),
+            items: [MealItem(name: "Poha", amount: "1 plate", kcal: 310, protein: 7), MealItem(name: "Chai", kcal: 90, protein: 2.5)])
+        let lunch = MealParts(facts: MealFacts(date: day, slot: .lunch, title: "Dal rice", nutrition: MealNutrition(kcal: 600, protein: 20)), items: [])
+        let snack = MealParts(facts: MealFacts(date: day, slot: .snack, title: "Biscuits", nutrition: MealNutrition()), items: [])
+        let dinner = MealParts(facts: MealFacts(date: day, slot: .dinner, title: "Paneer wrap", eaten: false, nutrition: MealNutrition(protein: 23)), items: [])
+        let b = MealLogic.breakdown(.protein, meals: [dinner, lunch, snack, breakfast], title: "Protein today")
+        // Eaten meals only, in meal order; the planned dinner is left out of the total.
+        XCTAssertEqual(b.total, "32 g")
+        XCTAssertEqual(b.sections.map(\.title), ["Breakfast · Poha and chai", "Lunch · Dal rice", "Snack · Biscuits"])
+        // Foods biggest first, then the gap between the foods (9.5) and the meal's 12 g.
+        let rows = b.sections[0].rows
+        XCTAssertEqual(rows.map(\.title), ["Poha", "Chai", "Adjusted by you"])
+        XCTAssertTrue(rows[2].isAdjustment)
+        XCTAssertEqual(rows[2].value ?? 0, 2.5, accuracy: 0.001)
+        // A meal without foods is one row; one without an estimate says so.
+        XCTAssertEqual(b.sections[1].rows.map(\.title), ["Dal rice"])
+        XCTAssertTrue(b.sections[2].detail.hasPrefix("No estimate"))
+        XCTAssertTrue(b.notes.contains("1 planned meal isn't counted until marked eaten."))
+        XCTAssertTrue(b.notes.contains("1 meal has no estimate, so the real total is higher."))
+        // Shares compare against the biggest real part, never an adjustment.
+        XCTAssertEqual(b.largest, 20)
+    }
+
+    func testAverageBreakdownListsCountedDays() {
+        let d0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let days = [MealLogic.DayTotal(day: d0, nutrition: MealNutrition(kcal: 1800), meals: 3),
+                    MealLogic.DayTotal(day: d0.addingTimeInterval(86400), nutrition: MealNutrition(kcal: 2200), meals: 2),
+                    MealLogic.DayTotal(day: d0.addingTimeInterval(2 * 86400), nutrition: MealNutrition(kcal: 300), meals: 1)]
+        let b = MealLogic.averageBreakdown(.kcal, days: days, period: 30)
+        XCTAssertEqual(b.total, "2000 kcal")
+        XCTAssertEqual(b.sections[0].rows.count, 2)
+        XCTAssertTrue(b.notes.contains("1 day with only one meal logged is left out."))
+    }
 }

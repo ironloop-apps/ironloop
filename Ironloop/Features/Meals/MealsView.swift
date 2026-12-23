@@ -302,8 +302,8 @@ struct MealDaySummary: View {
             Card {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 24) {
-                        figure("Calories", t.kcal, "kcal", profile?.kcalTarget)
-                        figure("Protein", t.protein, "g", profile?.proteinTarget)
+                        tappable(.kcal) { figure("Calories", t.kcal, "kcal", profile?.kcalTarget) }
+                        tappable(.protein) { figure("Protein", t.protein, "g", profile?.proteinTarget) }
                     }
                     if unknown > 0 {
                         Text("Without \(unknown) meal\(unknown == 1 ? "" : "s") that \(unknown == 1 ? "has" : "have") no estimate.")
@@ -314,9 +314,20 @@ struct MealDaySummary: View {
         }
     }
 
+    /// Tap a figure to see which meals and foods it came from.
+    private func tappable(_ n: Nutrient, @ViewBuilder _ label: () -> some View) -> some View {
+        BreakdownButton(make: {
+            MealLogic.breakdown(n, meals: meals.map { MealParts(facts: $0.facts, items: $0.items) }, title: "\(n.title) today")
+        }, tint: Module.meals.tint, id: "meals.breakdown.\(n.rawValue)", label: label)
+    }
+
     private func figure(_ title: String, _ value: Double?, _ unit: String, _ target: Int?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            HStack(spacing: 3) {
+                Text(title)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+            }
+            .font(.subheadline).foregroundStyle(Color.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(MealLogic.number(value)).font(.title2.bold().monospacedDigit())
                 Text(target.map { "of \($0) \(unit)" } ?? unit).font(.footnote).foregroundStyle(.secondary)

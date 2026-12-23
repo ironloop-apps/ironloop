@@ -53,7 +53,18 @@ struct MealHistoryView: View {
                     HStack {
                         Text(day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
                         Spacer()
-                        if query.isEmpty, let k = MealLogic.totals(list.map(\.facts)).kcal { Text("\(MealLogic.number(k)) kcal").monospacedDigit() }
+                        if query.isEmpty, let k = MealLogic.totals(list.map(\.facts)).kcal {
+                            BreakdownButton(make: {
+                                MealLogic.breakdown(protein ? .protein : .kcal, meals: list.map { MealParts(facts: $0.facts, items: $0.items) },
+                                                    title: day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
+                            }, tint: tint, id: "history.day") {
+                                HStack(spacing: 3) {
+                                    Text(protein ? MealLogic.number(MealLogic.totals(list.map(\.facts)).protein) + " g protein" : "\(MealLogic.number(k)) kcal").monospacedDigit()
+                                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                                }
+                                .foregroundStyle(tint)
+                            }
+                        }
                     }
                 }
             }
@@ -84,9 +95,13 @@ struct MealHistoryView: View {
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("history.show")
             if let avg = MealLogic.average(data, value) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(MealLogic.number(avg)).font(.title2.bold().monospacedDigit())
-                    Text("\(unit) a day on average").font(.subheadline).foregroundStyle(.secondary)
+                BreakdownButton(make: { MealLogic.averageBreakdown(protein ? .protein : .kcal, days: data, period: days) },
+                                tint: tint, id: "history.average") {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(MealLogic.number(avg)).font(.title2.bold().monospacedDigit())
+                        Text("\(unit) a day on average").font(.subheadline).foregroundStyle(Color.secondary)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.secondary)
+                    }
                 }
                 .listRowSeparator(.hidden)
             }

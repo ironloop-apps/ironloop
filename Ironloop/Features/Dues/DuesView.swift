@@ -39,7 +39,11 @@ struct DuesView: View {
                 if items.isEmpty {
                     emptyState
                 } else {
-                    summary
+                    if needsAction.isEmpty {
+                        summary
+                    } else {
+                        BreakdownButton(make: { dueBreakdown }, tint: tint, id: "dues.breakdown") { summary }
+                    }
                     ForEach(DueKind.allCases) { kind in
                         let list = rows.filter { $0.item.kind == kind && !Self.isFinished($0.item, $0.status) }
                         if !list.isEmpty { section(kind, list) }
@@ -105,7 +109,11 @@ struct DuesView: View {
                         .opacity(0.9)
                 }
                 if total > 0 {
-                    Text("About ₹\(Int(total).formatted())").font(.subheadline.weight(.semibold)).opacity(0.9)
+                    HStack(spacing: 4) {
+                        Text("About ₹\(Int(total).formatted())")
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                    }
+                    .font(.subheadline.weight(.semibold)).opacity(0.9)
                 }
             }
         }
@@ -117,6 +125,24 @@ struct DuesView: View {
             in: RoundedRectangle(cornerRadius: 28, style: .continuous)
         )
         .accessibilityIdentifier("dues.summary")
+    }
+
+    /// What "N due · About ₹X" is made of: each bill in the next 7 days and its amount.
+    private var dueBreakdown: Breakdown {
+        let total = needsAction.compactMap(\.item.amount).reduce(0, +)
+        let rows = needsAction.map { r in
+            Breakdown.Row(title: r.item.name,
+                          detail: Self.relative(r.status).prefix(1).uppercased() + Self.relative(r.status).dropFirst()
+                              + " · " + r.due.formatted(.dateTime.day().month(.abbreviated)),
+                          value: r.item.amount,
+                          shown: r.item.amount.map { "₹\(Int($0).formatted())" } ?? "No amount")
+        }
+        var notes: [String] = []
+        let missing = needsAction.filter { $0.item.amount == nil }.count
+        if missing > 0 { notes.append("\(missing) without a usual amount \(missing == 1 ? "isn't" : "aren't") in the total.") }
+        notes.append("Amounts are the usual amount you set, so the real bill may differ.")
+        return Breakdown(title: "Next 7 days", total: total > 0 ? "About ₹\(Int(total).formatted())" : "\(needsAction.count) due",
+                         sections: [.init(title: "Overdue and due soon", rows: rows)], notes: notes)
     }
 
     private func overdueTint(_ fine: Bool) -> [Color] {

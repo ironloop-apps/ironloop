@@ -194,3 +194,17 @@ enum Keyboard {
 extension View {
     func searchKeyboardStaysDown() -> some View { modifier(SearchStaysDown()) }
 }
+
+/// Icon and text side by side, for centred buttons inside a List or Form. A `Label` there
+/// keeps a column for its icon, which pushes the text off centre.
+struct CenteredLabel: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(title)
+        }
+    }
+}

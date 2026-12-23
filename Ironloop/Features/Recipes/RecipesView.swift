@@ -247,8 +247,9 @@ struct RecipeView: View {
         List {
             Section {
                 Button { cooking = true } label: {
-                    Label("Start cooking", systemImage: "frying.pan.fill")
+                    CenteredLabel(title: "Start cooking", symbol: "frying.pan.fill")
                         .font(.headline)
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }

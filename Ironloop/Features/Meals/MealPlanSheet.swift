@@ -101,7 +101,7 @@ struct MealPlanSheet: View {
                         ProgressView().padding(.trailing, 6)
                         Text("Drafting, about 20 seconds")
                     } else {
-                        Label("Draft a plan", systemImage: "sparkles").fontWeight(.semibold)
+                        CenteredLabel(title: "Draft a plan", symbol: "sparkles").fontWeight(.semibold)
                     }
                     Spacer()
                 }

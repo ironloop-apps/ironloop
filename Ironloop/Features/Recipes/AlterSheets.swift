@@ -46,7 +46,7 @@ private struct AlterButton: View {
                     ProgressView().padding(.trailing, 6)
                     Text("Working on it")
                 } else {
-                    Label("Change it", systemImage: "wand.and.stars").fontWeight(.semibold)
+                    CenteredLabel(title: "Change it", symbol: "wand.and.stars").fontWeight(.semibold)
                 }
                 Spacer()
             }

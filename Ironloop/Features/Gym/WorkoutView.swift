@@ -810,6 +810,7 @@ private struct ValueEntrySheet: View {
 }
 
 private struct RestBanner: View {
+    private static let uiTesting = ProcessInfo.processInfo.arguments.contains("-uiTesting")
     let ends: Date
     let next: String?
     let tint: Color
@@ -830,7 +831,9 @@ private struct RestBanner: View {
                         .foregroundStyle(.secondary)
                     Text(left > 0 ? "\(left / 60):\(String(format: "%02d", left % 60))" : "Next set")
                         .font(.title2.bold().monospacedDigit())
-                        .contentTransition(.numericText(countsDown: true))
+                        // Under UI tests a per-second animation keeps the app from ever going idle,
+                        // and XCTest then waits 60 s on every query while the rest runs.
+                        .contentTransition(Self.uiTesting ? .identity : .numericText(countsDown: true))
                 }
                 Spacer()
                 if left > 0 {

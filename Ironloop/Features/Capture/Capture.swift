@@ -300,10 +300,24 @@ struct CaptureView: View {
                   keys.contains(sorted.bucket) else { return }
             item.bucketRaw = sorted.bucket
             if !sorted.title.isEmpty { item.text = sorted.title }
-            if let r = sorted.remind_at, let date = try? Date(r, strategy: .iso8601) { item.remindAt = date }
+            if let r = sorted.remind_at, let date = Self.parseRemindAt(r) { item.remindAt = date }
             try? context.save()
             withAnimation { filed = sorted.bucket }
         }
+    }
+
+    /// ISO 8601 with a timezone, or without one (then it is the phone's local time).
+    private static func parseRemindAt(_ s: String) -> Date? {
+        if let d = try? Date(s, strategy: .iso8601) { return d }
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
+            f.dateFormat = format
+            if let d = f.date(from: s) { return d }
+        }
+        return nil
     }
 }
 
@@ -399,6 +413,10 @@ private struct CaptureRow: View {
         HStack(alignment: .top, spacing: 12) {
             Button { if item.done { item.done = false } else { onDone() } } label: {
                 Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(item.done ? tint : .secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    // The row keeps its old size; only the tap area grows.
+                    .padding(.horizontal, -10).padding(.vertical, -10)
             }
             .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 3) {

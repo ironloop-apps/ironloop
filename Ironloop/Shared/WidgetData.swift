@@ -5,7 +5,9 @@ import Foundation
 /// statuses, so a widget stays right as the day moves on without the app running.
 struct WidgetSnapshot: Codable, Equatable {
     var made: Date = .now
-    /// Scheduled doses from the start of today to the end of tomorrow.
+    /// How many days ahead, counting today, the snapshot holds doses and planned meals.
+    static let horizonDays = 7
+    /// Scheduled doses from the start of today for the next `horizonDays` days.
     var doses: [Dose] = []
     var hasMeds = false
     var gym = Gym()
@@ -58,6 +60,8 @@ struct WidgetSnapshot: Codable, Equatable {
         var due: Date
         var paid: Bool
         var amount: Double?
+        /// The following cycle's due date when this one is paid; nil in older snapshots.
+        var nextDue: Date?
     }
 
     struct CountdownItem: Codable, Equatable, Identifiable {
@@ -84,7 +88,7 @@ struct WidgetSnapshot: Codable, Equatable {
     }
 
     struct Meals: Codable, Equatable {
-        /// From the start of today to the end of tomorrow, in eating order.
+        /// From the start of today for the next `horizonDays` days, in eating order.
         var items: [Item] = []
         var kcalTarget: Int?
         var proteinTarget: Int?
@@ -116,6 +120,19 @@ struct WidgetSnapshot: Codable, Equatable {
 }
 
 // MARK: - What the widgets work out from it
+
+extension WidgetSnapshot.Due {
+    /// What to show on `now`: a due that was paid for its date is open again once that day has
+    /// passed and the next cycle has started.
+    func shown(at now: Date, calendar: Calendar = .current) -> WidgetSnapshot.Due {
+        guard paid, let next = nextDue, calendar.startOfDay(for: now) > calendar.startOfDay(for: due) else { return self }
+        var d = self
+        d.due = next
+        d.paid = false
+        d.nextDue = nil
+        return d
+    }
+}
 
 extension WidgetSnapshot {
     struct MedsSummary: Equatable {
@@ -156,7 +173,8 @@ extension WidgetSnapshot {
 
     /// Unpaid bills and renewals, soonest first, with whole days until due (negative when overdue).
     func openDues(at now: Date, calendar: Calendar = .current) -> [(due: Due, days: Int)] {
-        dues.filter { !$0.paid }
+        dues.map { $0.shown(at: now, calendar: calendar) }
+            .filter { !$0.paid }
             .map { ($0, DueRule.daysUntil($0.due, from: now, calendar: calendar)) }
             .sorted { $0.1 < $1.1 }
     }

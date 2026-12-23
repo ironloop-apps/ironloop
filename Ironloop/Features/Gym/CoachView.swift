@@ -95,10 +95,20 @@ struct CoachView: View {
 
     /// Compact text summary of the last few finished sessions.
     private func summary() -> [[String: String]] {
-        GymHistory(sessions).sessions.prefix(6).map { s in
-            let lines = Dictionary(grouping: s.sets.filter(\.done), by: \.exerciseID).map { id, sets in
-                let name = ExerciseLibrary.exercise(id)?.name ?? id
-                let parts = sets.sorted { $0.index < $1.index }.map { "\(TargetFormat.weight($0.weight))×\($0.reps)" }
+        let unit = WeightUnit.current
+        return GymHistory(sessions).sessions.prefix(6).map { s in
+            let lines = Dictionary(grouping: s.sets.filter(\.done), by: \.exerciseID).map { id, sets -> String in
+                let exercise = ExerciseLibrary.exercise(id)
+                let name = exercise?.name ?? id
+                // Timed and plain-rep exercises are not weights: "45 s", "12 reps", "20 min".
+                let parts = sets.sorted { $0.index < $1.index }.map { set -> String in
+                    switch exercise?.measure {
+                    case .seconds: return "\(set.reps) s"
+                    case .minutes: return "\(set.reps) min"
+                    case .reps: return "\(set.reps) reps"
+                    default: return set.weight > 0 ? "\(unit.format(set.weight))×\(set.reps)" : "\(set.reps) reps"
+                    }
+                }
                 return "\(name): \(parts.joined(separator: ", "))"
             }
             return ["date": s.startedAt.formatted(date: .abbreviated, time: .omitted), "sets": lines.sorted().joined(separator: "; ")]

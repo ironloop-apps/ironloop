@@ -18,4 +18,12 @@ final class DueTextTests: XCTestCase {
         XCTAssertEqual(DueText.overdue(days: 1), "1 day overdue")
         XCTAssertEqual(DueText.overdue(days: 95), "3 months overdue")
     }
+
+    func testFieldKeepsDecimals() {
+        XCTAssertEqual(DueText.field(1250), "1250")
+        XCTAssertEqual(DueText.field(1250.5), "1250.5")
+        XCTAssertEqual(DueText.field(1250.75), "1250.75")
+        XCTAssertEqual(DueText.field(99.999), "100")
+        XCTAssertEqual(DueText.field(0.05), "0.05")
+    }
 }

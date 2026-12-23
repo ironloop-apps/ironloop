@@ -92,6 +92,8 @@ final class AirService: NSObject, ObservableObject, CLLocationManagerDelegate {
             return
         }
         loading = true
+        // Clear the old error so "Try again" shows the spinner while it works.
+        error = nil
         defer { loading = false }
         guard let loc = await location() else {
             error = "Location is off. Allow it in Settings → Ironloop to see your local air and weather."
@@ -127,10 +129,12 @@ final class AirService: NSObject, ObservableObject, CLLocationManagerDelegate {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         default: break
         }
+        let granted = manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways
         return await withCheckedContinuation { cont in
             pending?.resume(returning: nil)
             pending = cont
-            manager.requestLocation()
+            // Until the person answers the prompt, the delegate asks for the position.
+            if granted { manager.requestLocation() }
         }
     }
 
@@ -154,7 +158,7 @@ final class AirService: NSObject, ObservableObject, CLLocationManagerDelegate {
         Task { @MainActor in
             if status == .authorizedWhenInUse || status == .authorizedAlways, self.pending != nil {
                 manager.requestLocation()
-            } else if status == .denied {
+            } else if status == .denied || status == .restricted {
                 self.pending?.resume(returning: nil)
                 self.pending = nil
             }

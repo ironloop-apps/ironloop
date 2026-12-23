@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var restoreCode = ""
     @State private var confirmRestore = false
     @State private var testResult: String?
+    @State private var testing = false
+    @State private var confirmReplace = false
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
     @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
     @ObservedObject private var sync = CloudSync.shared
@@ -140,7 +142,13 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 SecureField("Access token", text: $token)
-                Button("Save and test") { Task { await saveAndTest() } }
+                Button { Task { await saveAndTest() } } label: {
+                    HStack {
+                        Text("Save and test")
+                        if testing { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(testing)
                 if let testResult {
                     Text(testResult).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -159,7 +167,9 @@ struct SettingsView: View {
                     }
                 }
                 Button {
-                    Task { await backup.backUp() }
+                    Task {
+                        if await backup.wouldReplace() == true { confirmReplace = true } else { await backup.backUp() }
+                    }
                 } label: {
                     HStack {
                         Text("Back up now")
@@ -167,6 +177,11 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(!ServerConfig.isConfigured || backup.running)
+                .confirmationDialog("Replace the backup on your server?", isPresented: $confirmReplace, titleVisibility: .visible) {
+                    Button("Replace it", role: .destructive) { Task { await backup.backUp() } }
+                } message: {
+                    Text("This phone has never backed up, but your server has a backup. If this is a new phone, restore that one first.")
+                }
                 if let message = backup.message {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -196,11 +211,19 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced))
-                Button("Restore from backup", role: .destructive) { confirmRestore = true }
-                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured)
+                Button(role: .destructive) { confirmRestore = true } label: {
+                    HStack {
+                        Text("Restore from backup")
+                        if backup.running { Spacer(); ProgressView() }
+                    }
+                }
+                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.running)
                     .confirmationDialog("Replace everything with the backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
                         Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
                     }
+                if let message = backup.message, !restoreCode.isEmpty {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Restore on a new phone")
             } footer: {
@@ -232,8 +255,16 @@ struct SettingsView: View {
     }
 
     private func saveAndTest() async {
-        ServerConfig.url = URL(string: url.trimmingCharacters(in: .whitespaces))
-        ServerConfig.token = token.trimmingCharacters(in: .whitespaces)
+        testing = true
+        defer { testing = false }
+        testResult = nil
+        let address = URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let address, ["http", "https"].contains(address.scheme?.lowercased()), address.host() != nil else {
+            testResult = "Start the address with http:// or https://."
+            return
+        }
+        ServerConfig.url = address
+        ServerConfig.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var req = ServerConfig.request("v1/backup/app/info") else {
             testResult = "Enter both the address and the token."
             return

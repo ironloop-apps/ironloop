@@ -47,14 +47,16 @@ struct MedsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                if active.isEmpty {
+                if meds.isEmpty {
                     emptyState
                 } else {
-                    TimelineView(.periodic(from: .now, by: 60)) { ctx in
-                        VStack(spacing: 18) {
-                            summary(now: ctx.date)
-                            if !lowStock.isEmpty { refillCard }
-                            doseList(now: ctx.date)
+                    if !active.isEmpty {
+                        TimelineView(.periodic(from: .now, by: 60)) { ctx in
+                            VStack(spacing: 18) {
+                                summary(now: ctx.date)
+                                if !lowStock.isEmpty { refillCard }
+                                doseList(now: ctx.date)
+                            }
                         }
                     }
                     medicineList
@@ -267,9 +269,11 @@ private struct DoseRow: View {
                     .font(.headline.monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                Text(Self.ampm.string(from: item.time))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                if Self.uses12Hour {
+                    Text(Self.ampm.string(from: item.time))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(width: 58)
             VStack(alignment: .leading, spacing: 3) {
@@ -315,6 +319,11 @@ private struct DoseRow: View {
         f.pmSymbol = ""
         return f
     }()
+
+    /// False under a 24-hour clock, where there is no AM/PM to show.
+    private static var uses12Hour: Bool {
+        (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
+    }
 
     private static let ampm: DateFormatter = {
         let f = DateFormatter()

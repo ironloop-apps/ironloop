@@ -49,6 +49,13 @@ enum VaultKeychain {
         try write(key, account: "normal")
     }
 
+    /// After a restore the vault on disk belongs to another key than this phone's.
+    static func replaceNormal(_ key: SymmetricKey) throws {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                       kSecAttrAccount as String: "normal"] as CFDictionary)
+        try write(key, account: "normal")
+    }
+
     private static func read(account: String, reason: String) throws -> SymmetricKey? {
         let ctx = LAContext()
         ctx.localizedReason = reason
@@ -128,7 +135,17 @@ final class VaultStore: ObservableObject {
             isUnlocked = true
             error = nil
         } catch {
-            self.error = "Couldn't unlock. Your iPhone needs a passcode set for the vault to work."
+            self.error = Self.explain(error)
+        }
+    }
+
+    private static func explain(_ error: Error) -> String? {
+        let e = error as NSError
+        guard e.domain == "vault" else { return "Couldn't open the vault. Nothing in it was changed." }
+        switch OSStatus(e.code) {
+        case errSecUserCanceled: return nil
+        case errSecAuthFailed: return "Not unlocked. Try again."
+        default: return "Couldn't unlock. Your iPhone needs a passcode set for the vault to work."
         }
     }
 
@@ -137,18 +154,25 @@ final class VaultStore: ObservableObject {
     private func normalKeyForUnlock() throws -> SymmetricKey {
         let wrappedURL = dir(.normal).appendingPathComponent("key.wrapped")
         let backupKey = BackupManager.shared.key
+        let wrapped = (try? Data(contentsOf: wrappedURL))
+            .flatMap { try? VaultCrypto.open($0, key: backupKey) }.map { SymmetricKey(data: $0) }
         if let key = try VaultKeychain.readNormal(reason: "Open your vault") {
+            if (try? loadIndex(.normal, key: key)) == nil, let wrapped, (try? loadIndex(.normal, key: wrapped)) != nil {
+                try VaultKeychain.replaceNormal(wrapped)
+                return wrapped
+            }
             if !FileManager.default.fileExists(atPath: wrappedURL.path) {
                 try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
                     .write(to: wrappedURL, options: [.atomic, .completeFileProtection])
             }
             return key
         }
-        if let sealed = try? Data(contentsOf: wrappedURL), let raw = try? VaultCrypto.open(sealed, key: backupKey) {
-            let key = SymmetricKey(data: raw)
-            try VaultKeychain.writeNormal(key)
-            return key
+        if let wrapped {
+            try VaultKeychain.writeNormal(wrapped)
+            return wrapped
         }
+        // a new key can't open what is already here; keep it for the right one
+        guard !FileManager.default.fileExists(atPath: indexURL(.normal).path) else { throw CocoaError(.fileReadNoPermission) }
         let key = VaultCrypto.newKey()
         try VaultKeychain.writeNormal(key)
         try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
@@ -201,23 +225,38 @@ final class VaultStore: ObservableObject {
 
     // MARK: Entries
 
-    func save(_ entry: VaultEntry, tier: VaultTier) {
+    func isOpen(_ tier: VaultTier) -> Bool { tier == .normal ? isUnlocked : hiddenUnlocked }
+
+    /// False when it is not on disk: the vault is locked, or writing failed.
+    func save(_ entry: VaultEntry, tier: VaultTier) -> Bool {
+        guard isOpen(tier) else { return false }
+        let before = (normal, hidden)
         switch tier {
         case .normal:
             if let i = normal.firstIndex(where: { $0.id == entry.id }) { normal[i] = entry } else { normal.insert(entry, at: 0) }
         case .hidden:
             if let i = hidden.firstIndex(where: { $0.id == entry.id }) { hidden[i] = entry } else { hidden.insert(entry, at: 0) }
         }
-        try? saveIndex(tier)
+        do { try saveIndex(tier) } catch {
+            (normal, hidden) = before
+            return false
+        }
+        return true
     }
 
     func delete(_ entry: VaultEntry, tier: VaultTier) {
-        for f in entry.files { try? FileManager.default.removeItem(at: fileURL(f, tier)) }
+        guard isOpen(tier) else { return }
+        let before = (normal, hidden)
         switch tier {
         case .normal: normal.removeAll { $0.id == entry.id }
         case .hidden: hidden.removeAll { $0.id == entry.id }
         }
-        try? saveIndex(tier)
+        // the list first: an entry must not stay behind without its scans
+        do { try saveIndex(tier) } catch {
+            (normal, hidden) = before
+            return
+        }
+        for f in entry.files { try? FileManager.default.removeItem(at: fileURL(f, tier)) }
     }
 
     func addFile(_ data: Data, tier: VaultTier) -> UUID? {
@@ -243,7 +282,9 @@ final class VaultStore: ObservableObject {
     private var wrappedKeyURL: URL { dir(.hidden).appendingPathComponent("key.json") }
 
     private func loadIndex(_ tier: VaultTier, key: SymmetricKey) throws -> [VaultEntry] {
-        guard let sealed = try? Data(contentsOf: indexURL(tier)) else { return [] }
+        // unreadable is not empty: the next save would write over everything
+        guard FileManager.default.fileExists(atPath: indexURL(tier).path) else { return [] }
+        let sealed = try Data(contentsOf: indexURL(tier))
         return try JSONDecoder().decode([VaultEntry].self, from: try VaultCrypto.open(sealed, key: key))
     }
 

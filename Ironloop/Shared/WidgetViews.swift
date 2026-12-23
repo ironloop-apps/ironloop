@@ -221,6 +221,10 @@ struct MedsWidgetView: View {
                     } else {
                         Button(intent: TakeDoseIntent(d)) {
                             Image(systemName: "circle").foregroundStyle(WidgetTint.meds)
+                                .frame(width: 44)
+                                .contentShape(Rectangle())
+                                // Wider only: taller would reach into the next dose's row.
+                                .padding(.horizontal, -10)
                         }
                         .buttonStyle(.plain)
                     }

@@ -141,6 +141,7 @@ struct BodyEntrySheet: View {
     @State private var value: Double = 0
     @State private var value2: Double = 80
     @State private var date = Date()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -168,7 +169,7 @@ struct BodyEntrySheet: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .disabled(value <= 0)
+                    .disabled(value <= 0 || (kind == .bloodPressure && value2 <= 0))
                     .accessibilityIdentifier("body.save")
                 }
             }
@@ -180,16 +181,34 @@ struct BodyEntrySheet: View {
     }
 
     private func numberRow(_ title: String, value: Binding<Double>, step: Double) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            TextField("0", value: value, format: .number.precision(.fractionLength(0...1)))
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .font(.title3.monospacedDigit().weight(.semibold))
-                .frame(width: 90)
-            Text(kind.unit).foregroundStyle(.secondary)
-            Stepper("", value: value, step: step).labelsHidden()
+        let field = TextField("0", value: value, format: .number.precision(.fractionLength(0...1)))
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing)
+            .font(.title3.monospacedDigit().weight(.semibold))
+            .frame(width: 90)
+        // Never below zero.
+        let stepper = Stepper("", value: value, in: 0...100_000, step: step).labelsHidden()
+        return Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // At the biggest text sizes the name gets its own line.
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(title)
+                    HStack {
+                        field
+                        Text(kind.unit).foregroundStyle(.secondary)
+                        Spacer()
+                        stepper
+                    }
+                }
+            } else {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    field
+                    Text(kind.unit).foregroundStyle(.secondary)
+                    stepper
+                }
+            }
         }
     }
 }

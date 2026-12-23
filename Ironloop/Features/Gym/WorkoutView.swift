@@ -275,7 +275,13 @@ struct WorkoutView: View {
             Text("A workout with no ticked sets can't stay in your history.")
         }
         .sheet(isPresented: $editingDate) {
-            WorkoutDateSheet(session: session)
+            WorkoutDateSheet(session: session) {
+                if let end = session.finishedAt, session.sets.contains(where: \.done) {
+                    HealthWorkouts.replace(id: session.id, title: Self.title(of: session, days: days.map(\.program)),
+                                           start: session.startedAt, end: end,
+                                           weightKg: HealthWorkouts.weight(near: session.startedAt, context: context))
+                }
+            }
         }
     }
 
@@ -486,6 +492,8 @@ struct WorkoutView: View {
     }
 
     private func discard() {
+        // A finished workout may have been saved to Apple Health; take it out there too.
+        if session.isFinished { HealthWorkouts.remove(id: session.id) }
         context.delete(session)
         try? context.save()
         RestNotifier.cancel()
@@ -599,6 +607,7 @@ private struct SetRow: View {
 
     private var tint: Color { Module.gym.tint }
     @State private var entering: Field?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum Field: String, Identifiable {
         case weight, reps
@@ -620,7 +629,10 @@ private struct SetRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        // At the biggest text sizes the set's controls stack, so none run off the screen.
+        let big = dynamicTypeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
             Text("\(set.index + 1)")
                 .font(.footnote.bold())
                 .frame(width: 26, height: 26)
@@ -638,7 +650,7 @@ private struct SetRow: View {
                 unit: exercise.measure.unit,
                 id: "r.\(exercise.id).\(set.index)"
             ) { entering = .reps }
-            Spacer(minLength: 0)
+            if !big { Spacer(minLength: 0) }
             Button {
                 set.done.toggle()
                 set.loggedAt = set.done ? .now : nil
@@ -916,6 +928,8 @@ private extension Array where Element == Double {
 /// When a finished workout happened and how long it took.
 private struct WorkoutDateSheet: View {
     @Bindable var session: WorkoutSession
+    /// Runs after the new date is saved.
+    var onSaved: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var start = Date()
@@ -958,6 +972,7 @@ private struct WorkoutDateSheet: View {
         session.startedAt = start
         session.finishedAt = start.addingTimeInterval(newLength)
         try? context.save()
+        onSaved()
         dismiss()
     }
 }

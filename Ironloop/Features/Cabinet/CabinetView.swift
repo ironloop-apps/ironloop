@@ -11,6 +11,7 @@ struct CabinetView: View {
     @State private var search = ""
     @State private var editing: CabinetItem?
     @State private var adding = false
+    @State private var throwing: CabinetItem?
 
     private var tint: Color { kind.module.tint }
     private var items: [CabinetItem] { allItems.filter { $0.kindRaw == kind.rawValue } }
@@ -68,6 +69,10 @@ struct CabinetView: View {
         }
         .sheet(isPresented: $adding) { CabinetEditView(kind: kind, item: nil) }
         .sheet(item: $editing) { CabinetEditView(kind: kind, item: $0) }
+        .confirmationDialog("Throw out \(throwing?.name ?? "this")?", isPresented: Binding(get: { throwing != nil }, set: { if !$0 { throwing = nil } }),
+                            titleVisibility: .visible, presenting: throwing) { item in
+            Button("Throw it out", role: .destructive) { throwOut(item) }
+        }
     }
 
     private var categories: [String] {
@@ -112,11 +117,7 @@ struct CabinetView: View {
                         Menu {
                             Button("Add to shopping", systemImage: "cart.badge.plus") { Shopping.add(item.name, context: context) }
                             Button("Edit", systemImage: "pencil") { Keyboard.close(); editing = item }
-                            Button("Throw it out", systemImage: "trash", role: .destructive) {
-                                context.delete(item)
-                                try? context.save()
-                                CabinetNotifier.reschedule(context: context)
-                            }
+                            Button("Throw it out", systemImage: "trash", role: .destructive) { throwing = item }
                         } label: {
                             Image(systemName: "ellipsis.circle")
                                 .font(.title3)
@@ -127,6 +128,12 @@ struct CabinetView: View {
                 }
             }
         }
+    }
+
+    private func throwOut(_ item: CabinetItem) {
+        context.delete(item)
+        try? context.save()
+        CabinetNotifier.reschedule(context: context)
     }
 
     private func section(_ title: String, _ list: [CabinetItem]) -> some View {
@@ -190,12 +197,13 @@ private struct ItemRow: View {
             }
             .buttonStyle(.plain)
             HStack(spacing: 0) {
-                Button { change(-1) } label: { Image(systemName: "minus").frame(width: 32, height: 34) }
+                Button { change(-1) } label: { Image(systemName: "minus").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 Text("\(item.quantity)")
                     .font(.callout.weight(.semibold).monospacedDigit())
                     .frame(minWidth: 26)
-                Button { change(1) } label: { Image(systemName: "plus").frame(width: 32, height: 34) }
+                Button { change(1) } label: { Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle()) }
             }
+            .frame(height: 34)
             .font(.footnote.weight(.bold))
             .buttonStyle(.plain)
             .background(Color(.tertiarySystemFill), in: Capsule())

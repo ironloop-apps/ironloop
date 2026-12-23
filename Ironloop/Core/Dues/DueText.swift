@@ -27,4 +27,13 @@ enum DueText {
     static func overdue(days d: Int) -> String {
         "\(span(days: d)) overdue"
     }
+
+    /// An amount for the edit field: "1250", "1250.5", "1250.75"; never rounds the paise away.
+    static func field(_ amount: Double) -> String {
+        let cents = (amount * 100).rounded() / 100
+        if cents == cents.rounded() { return String(Int(cents)) }
+        var text = String(format: "%.2f", cents)
+        if text.hasSuffix("0") { text.removeLast() }
+        return text
+    }
 }

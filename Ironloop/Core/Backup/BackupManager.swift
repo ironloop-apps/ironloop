@@ -81,15 +81,38 @@ final class BackupManager: ObservableObject {
 
     func backUpIfDue() {
         guard ServerConfig.isConfigured, !running else { return }
+        // a restore is waiting for the next launch: what is here now is what it replaces
+        guard !FileManager.default.fileExists(atPath: pendingDir.path) else { return }
         if let last = lastBackup, Date().timeIntervalSince(last) < 20 * 3600 { return }
         let task = UIApplication.shared.beginBackgroundTask(withName: "backup")
         Task {
-            await backUp()
+            // A phone that never backed up may be new, with the real data still on the server.
+            // Only the person can say which one counts.
+            if await wouldReplace() == false { await backUp() }
             UIApplication.shared.endBackgroundTask(task)
         }
     }
 
+    /// Whether a first backup from here would go over one that is already on the server.
+    /// Nil when the server can't be asked.
+    func wouldReplace() async -> Bool? {
+        guard lastBackup == nil else { return false }
+        guard var req = ServerConfig.request("v1/backup/\(Self.slot)/info") else { return nil }
+        req.timeoutInterval = 15
+        struct Info: Decodable { let versions: [String]? }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let info = try? JSONDecoder().decode(Info.self, from: data) else { return nil }
+        let found = !(info.versions ?? []).isEmpty
+        if found { message = "Your server already has a backup. Restore it below, or tap Back up now to replace it with what's here." }
+        return found
+    }
+
     func backUp() async {
+        guard !FileManager.default.fileExists(atPath: pendingDir.path) else {
+            message = "Close and reopen Ironloop first, to finish the restore."
+            return
+        }
         guard var req = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else {
             message = "Set the server address first."
             return
@@ -177,17 +200,26 @@ final class BackupManager: ObservableObject {
                 return false
             }
             let files = try BackupArchive.unpack(plain)
-            try? FileManager.default.removeItem(at: pendingDir)
+            // written beside it first: a half-written restore must never be applied
+            let staging = appSupport.appendingPathComponent("PendingRestore.partial", isDirectory: true)
+            try? FileManager.default.removeItem(at: staging)
             for f in files {
-                let url = pendingDir.appendingPathComponent(f.path)
+                let url = staging.appendingPathComponent(f.path)
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try f.data.write(to: url, options: .completeFileProtection)
             }
+            try? FileManager.default.removeItem(at: pendingDir)
+            try FileManager.default.moveItem(at: staging, to: pendingDir)
             PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key")
+            lastBackup = .now
+            UserDefaults.standard.set(lastBackup, forKey: "backup.last")
             message = "Restored. Close and reopen Ironloop to finish."
             return true
-        } catch {
+        } catch is URLError {
             message = "Restore failed: couldn't reach the server."
+            return false
+        } catch {
+            message = "Restore failed: the backup couldn't be saved on this phone. Check the free space and try again."
             return false
         }
     }

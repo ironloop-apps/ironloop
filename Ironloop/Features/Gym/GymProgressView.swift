@@ -5,6 +5,8 @@ import SwiftUI
 struct GymProgressView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private var history: GymHistory { GymHistory(sessions) }
 
     /// Every weighted exercise you've logged, most recently trained first.
@@ -80,10 +82,13 @@ struct GymProgressView: View {
             ForEach(rows, id: \.area) { row in
                 BreakdownButton(make: { GymCoach.weekBreakdown(row.area, history.done, now: .now) },
                                 tint: tint, id: "progress.area.\(row.area.rawValue)") {
-                HStack(spacing: 12) {
+                // At the biggest text sizes the name, bar and count stack in a column.
+                let big = dynamicTypeSize.isAccessibilitySize
+                let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+                layout {
                     Text(row.area.title)
                         .font(.subheadline)
-                        .frame(width: 84, alignment: .leading)
+                        .frame(width: big ? nil : 84, alignment: .leading)
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color(.tertiarySystemFill))
@@ -99,9 +104,11 @@ struct GymProgressView: View {
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 26, alignment: .trailing)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color(.tertiaryLabel))
+                    if !big {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color(.tertiaryLabel))
+                    }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(row.area.title): \(Int(row.sets.rounded())) of about \(Int(row.target)) sets")

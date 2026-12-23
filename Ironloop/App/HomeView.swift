@@ -262,7 +262,7 @@ struct HomeDashboard: View {
         case .gym:
             let history = GymHistory(sessions)
             if sessions.contains(where: { !$0.isFinished }) { return .urgent("Workout in progress") }
-            guard let next = GymPlan.nextDay(gymDays.map(\.program), afterLast: history.lastDayID) else { return "Set up your plan" }
+            guard let next = history.pickDay(gymDays.map(\.program))?.day else { return "Set up your plan" }
             return "Next: \(next.title)"
         case .meds:
             let day = Calendar.current.startOfDay(for: .now)

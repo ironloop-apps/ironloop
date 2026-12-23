@@ -25,6 +25,8 @@ struct MealPlanSheet: View {
     @State private var summary = ""
     @State private var working = false
     @State private var error: String?
+    /// Why "Another idea" didn't work, shown where the person is looking.
+    @State private var anotherError: String?
 
     private let tint = Module.meals.tint
     private let cal = Calendar.current
@@ -62,6 +64,11 @@ struct MealPlanSheet: View {
                 }
             }
             .onAppear { if let p = profiles.first { slots = Set(p.planSlots) } }
+            .alert("Couldn't find another idea", isPresented: Binding(get: { anotherError != nil }, set: { if !$0 { anotherError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(anotherError ?? "")
+            }
         }
     }
 
@@ -137,6 +144,10 @@ struct MealPlanSheet: View {
         return HStack(alignment: .top, spacing: 12) {
             Button { drafts[i].keep.toggle() } label: {
                 Image(systemName: d.keep ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(d.keep ? tint : .secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    // The row keeps its old size; only the tap area grows.
+                    .padding(.horizontal, -10).padding(.vertical, -10)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(d.keep ? "Leave out \(p.title)" : "Keep \(p.title)")
@@ -152,7 +163,12 @@ struct MealPlanSheet: View {
             if d.changing {
                 ProgressView()
             } else {
-                Button { Task { await another(d.id) } } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                Button { Task { await another(d.id) } } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .padding(.horizontal, -10).padding(.vertical, -10)
+                }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Another idea instead of \(p.title)")
             }
@@ -183,15 +199,18 @@ struct MealPlanSheet: View {
         guard let i = drafts.firstIndex(where: { $0.id == id }) else { return }
         let place = drafts[i].place
         drafts[i].changing = true
-        error = nil
         let others = drafts.map(\.planned.title).joined(separator: ", ")
         do {
             let r = try await ServerAPI.planMeals(
                 request: "\(request.prefix(900))\nOne different idea for this slot. Already in the plan, don't repeat: \(others.prefix(500))",
                 context: MealContext.build(context, places: [place]))
-            if let p = find(place, r), let i = drafts.firstIndex(where: { $0.id == id }) { drafts[i].planned = p; drafts[i].keep = true }
+            if let p = find(place, r) {
+                if let i = drafts.firstIndex(where: { $0.id == id }) { drafts[i].planned = p; drafts[i].keep = true }
+            } else {
+                anotherError = "No other idea came back for this slot. Try again."
+            }
         } catch {
-            self.error = error.localizedDescription
+            anotherError = error.localizedDescription
         }
         if let i = drafts.firstIndex(where: { $0.id == id }) { drafts[i].changing = false }
     }

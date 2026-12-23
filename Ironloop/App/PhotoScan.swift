@@ -70,8 +70,11 @@ struct PhotoScanSheet: View {
                                             .font(.title3)
                                             .symbolRenderingMode(.palette)
                                             .foregroundStyle(.white, .black.opacity(0.5))
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
                                     }
-                                    .padding(8)
+                                    // The badge stays where it was; only the tap area grows.
+                                    .padding(-3)
                                     .accessibilityLabel("Remove photo")
                                 }
                         }

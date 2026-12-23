@@ -44,6 +44,8 @@ struct RecipesView: View {
                         Text("Paste a link, or photograph a cookbook page or a handwritten recipe. Ingredients and steps are pulled out for you, and what you're missing can go straight to the shopping list.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
+                } else if shown.isEmpty {
+                    ContentUnavailableView.search(text: search)
                 } else {
                     let ready = search.isEmpty ? shown.filter { !$0.ingredients.isEmpty && RecipeLogic.coverage($0.ingredients, have: stock) >= 0.8 } : []
                     if !ready.isEmpty { list("You can make", ready) }
@@ -224,12 +226,14 @@ struct AddRecipeSheet: View {
 /// A recipe: servings scale every amount, missing items go to the shopping list in one tap.
 struct RecipeView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
     @Bindable var recipe: Recipe
     /// Amounts start scaled to this many, when opened from a meal.
     var cookingFor: Int?
     @Query private var cabinet: [CabinetItem]
     @Query private var profiles: [MealProfile]
 
+    @State private var deleted = false
     @State private var servings = 1
     @State private var opened = false
     @State private var cooking = false
@@ -353,8 +357,8 @@ struct RecipeView: View {
         .fullScreenCover(isPresented: $cooking) {
             CookModeView(recipe: recipe, servings: servings)
         }
-        .sheet(isPresented: $editing) {
-            RecipeEditView(recipe: recipe) { _ in }
+        .sheet(isPresented: $editing, onDismiss: { if deleted { dismiss() } }) {
+            RecipeEditView(recipe: recipe, onSaved: { _ in }, onDelete: { deleted = true })
         }
         .sheet(isPresented: $planning) {
             PlanRecipeSheet(recipe: recipe, servings: servings).presentationDetents([.medium])
@@ -512,6 +516,8 @@ struct RecipeEditView: View {
     @Environment(\.dismiss) private var dismiss
     let recipe: Recipe?
     let onSaved: (Recipe) -> Void
+    /// Called after the recipe is deleted, so a screen showing it can close too.
+    var onDelete: (() -> Void)? = nil
 
     @State private var title = ""
     @State private var servings = 1
@@ -541,6 +547,7 @@ struct RecipeEditView: View {
                             .confirmationDialog("Delete this recipe?", isPresented: $confirmDelete, titleVisibility: .visible) {
                                 Button("Delete", role: .destructive) {
                                     if let recipe { context.delete(recipe); try? context.save() }
+                                    onDelete?()
                                     dismiss()
                                 }
                             }

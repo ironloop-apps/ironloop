@@ -61,7 +61,8 @@ struct HealthRecordsView: View {
                     if !flagged.isEmpty {
                         section("Outside the range", rows: flagged)
                     }
-                    section("All tests", rows: latest.filter { $0.flag != .high && $0.flag != .low })
+                    let normal = latest.filter { $0.flag != .high && $0.flag != .low }
+                    if !normal.isEmpty { section("All tests", rows: normal) }
                     reportList
                 }
             }

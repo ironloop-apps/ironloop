@@ -222,6 +222,7 @@ private struct DueRow: View {
     let tint: Color
     let onOpen: () -> Void
     let onPaid: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: 14) {
@@ -242,13 +243,16 @@ private struct DueRow: View {
                     .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                        HStack(spacing: 6) {
+                        // At the biggest text sizes the status and amount stack instead of running off the row.
+                        let big = dynamicTypeSize.isAccessibilitySize
+                        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+                        layout {
                             Text(DuesView.relative(status).capitalizedFirst)
                                 .foregroundStyle(color)
-                                .lineLimit(1)
-                                .fixedSize()
+                                .lineLimit(big ? nil : 1)
+                                .fixedSize(horizontal: !big, vertical: false)
                             if let amount = item.amount, item.kind != .warranty {
-                                Text("· ₹\(Int(amount).formatted())").foregroundStyle(.secondary)
+                                Text("\(big ? "" : "· ")₹\(Int(amount).formatted())").foregroundStyle(.secondary)
                             }
                         }
                         .font(.footnote.weight(.medium))

@@ -125,7 +125,7 @@ struct DueEditView: View {
         if kind == .bill, let d = r.due_day, (1...31).contains(d) { dueDay = d }
         if let s = r.date, let d = Self.isoDay(s) { date = d }
         if kind == .renewal, let rule = Repeat(rawValue: r.repeat) { repeatRule = rule }
-        if kind != .warranty, let a = r.amount, a > 0 { amountText = String(Int(a.rounded())) }
+        if kind != .warranty, let a = r.amount, a > 0 { amountText = DueText.field(a) }
         if !r.notes.isEmpty {
             notes = MedScanLogic.merge(existing: notes, scanned: r.notes)
         }
@@ -183,7 +183,7 @@ struct DueEditView: View {
         dueDay = item.dueDay
         date = item.date
         repeatRule = item.repeatRule
-        amountText = item.amount.map { String(Int($0)) } ?? ""
+        amountText = item.amount.map(DueText.field) ?? ""
         notes = item.notes
     }
 

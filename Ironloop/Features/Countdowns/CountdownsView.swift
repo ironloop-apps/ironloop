@@ -26,6 +26,7 @@ struct CountdownsView: View {
     @Query(sort: \Countdown.date) private var items: [Countdown]
     @State private var adding = false
     @State private var editing: Countdown?
+    @State private var deleting: Countdown?
 
     private let tint = Module.countdowns.tint
     private var upcoming: [Countdown] { items.filter { !$0.since && CountdownLogic.days(to: $0.date) >= 0 } }
@@ -53,6 +54,13 @@ struct CountdownsView: View {
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
         .onAppear { CountdownLogic.rollYearly(context: context) }
+        .confirmationDialog("Delete \(deleting?.title ?? "this countdown")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { c in
+            Button("Delete", role: .destructive) {
+                context.delete(c)
+                try? context.save()
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { adding = true } label: { Image(systemName: "plus") }
@@ -124,10 +132,7 @@ struct CountdownsView: View {
                                 }
                             }
                             Button("Edit", systemImage: "pencil") { editing = c }
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                context.delete(c)
-                                try? context.save()
-                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = c }
                         }
                 }
             }
@@ -182,11 +187,16 @@ struct CountdownEditView: View {
                         Text("Days since").tag(true)
                     }
                     .pickerStyle(.segmented)
-                    DatePicker(since ? "Since" : "Date", selection: $date, displayedComponents: .date)
+                    // "Days since" is always in the past or today.
+                    DatePicker(since ? "Since" : "Date", selection: $date,
+                               in: Date.distantPast...(since ? Date.now : Date.distantFuture), displayedComponents: .date)
                     if !since {
                         Toggle("Repeats every year", isOn: Binding(get: { yearly }, set: { yearly = $0; yearlyTouched = true }))
                             .accessibilityIdentifier("countdown.yearly")
                     }
+                }
+                .onChange(of: since) { _, on in
+                    if on, date > .now { date = .now }
                 }
                 .onChange(of: title) { _, t in
                     if !yearlyTouched, item == nil { yearly = CountdownLogic.looksYearly(t) }

@@ -48,11 +48,11 @@ enum WidgetSync {
         let today = cal.startOfDay(for: now)
         var s = WidgetSnapshot(made: now)
 
-        // Meds: today's and tomorrow's doses, as on the Meds screen.
+        // Meds: the next week of doses, as on the Meds screen, so the widget stays right if the app isn't opened for days.
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         let logs = (try? ctx.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= today }))) ?? []
         s.hasMeds = !meds.isEmpty
-        for day in [today, cal.date(byAdding: .day, value: 1, to: today) ?? today] {
+        for day in (0..<WidgetSnapshot.horizonDays).compactMap({ cal.date(byAdding: .day, value: $0, to: today) }) {
             for m in meds {
                 for t in m.schedule.doses(on: day) where t >= m.createdAt.addingTimeInterval(-60) {
                     let log = logs.first { $0.medicationID == m.id && $0.scheduledFor == t }
@@ -96,8 +96,15 @@ enum WidgetSync {
         let dues = ((try? ctx.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.kind != .warranty }
         s.dues = dues.map { d in
             let due = d.rule.currentDue(now: now, paidFor: d.paidCycle)
+            let paid = DueStatus.of(kind: d.kind, due: due, paidFor: d.paidCycle, now: now) == .paid
+            // The cycle after a paid one, so the widget can move on at midnight without the app.
+            var next: Date?
+            if paid, let after = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: due)) {
+                let n = d.rule.currentDue(now: after, paidFor: d.paidCycle)
+                if n > due { next = n }
+            }
             return .init(id: d.id, name: d.name, symbol: d.kind.symbol, due: due,
-                         paid: DueStatus.of(kind: d.kind, due: due, paidFor: d.paidCycle, now: now) == .paid, amount: d.amount)
+                         paid: paid, amount: d.amount, nextDue: next)
         }
 
         let countdowns = (try? ctx.fetch(FetchDescriptor<Countdown>(sortBy: [SortDescriptor(\.date)]))) ?? []
@@ -115,7 +122,7 @@ enum WidgetSync {
                          items: items.prefix(20).map { .init(id: $0.id, text: $0.text, remindAt: $0.remindAt) })
         }
 
-        let dayAfter = cal.date(byAdding: .day, value: 2, to: today) ?? today
+        let dayAfter = cal.date(byAdding: .day, value: WidgetSnapshot.horizonDays, to: today) ?? today
         let meals = (try? ctx.fetch(FetchDescriptor<Meal>(predicate: #Predicate { $0.date >= today && $0.date < dayAfter }))) ?? []
         let eating = (try? ctx.fetch(FetchDescriptor<MealProfile>()))?.first
         s.meals = .init(items: meals.sorted { (cal.startOfDay(for: $0.date), $0.slot.order, $0.date) < (cal.startOfDay(for: $1.date), $1.slot.order, $1.date) }

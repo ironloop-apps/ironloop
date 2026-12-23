@@ -8,6 +8,7 @@ struct WorkoutHistoryView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
     @State private var open: WorkoutSession?
+    @State private var deleting: WorkoutSession?
 
     private var finished: [WorkoutSession] { sessions.filter(\.isFinished) }
 
@@ -32,16 +33,27 @@ struct WorkoutHistoryView: View {
                         Button { open = s } label: { row(s) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("history.\(s.startedAt.formatted(.iso8601.year().month().day()))")
-                    }
-                    .onDelete { offsets in
-                        for i in offsets { context.delete(month.items[i]) }
-                        try? context.save()
+                            // Not onDelete, which takes the row away before the question is answered.
+                            .swipeActions {
+                                Button("Delete", systemImage: "trash") { deleting = s }.tint(.red)
+                            }
                     }
                 }
             }
         }
         .navigationTitle("Workouts")
         .tint(Module.gym.tint)
+        .confirmationDialog("Delete this workout?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { s in
+            Button("Delete workout", role: .destructive) {
+                HealthWorkouts.remove(id: s.id)
+                context.delete(s)
+                try? context.save()
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: { _ in
+            Text("It leaves your history and progress charts.")
+        }
         .fullScreenCover(item: $open) { s in
             WorkoutView(session: s, history: GymHistory(sessions))
         }

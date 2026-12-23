@@ -141,6 +141,8 @@ enum Reminders {
     /// Handles a tap on a reminder button. Runs in the background; the app does not open.
     static func handle(_ tap: Tap) {
         let context = IntentStore.container.mainContext
+        // Widgets in step right away, not after the save debounce (the app may be suspended again by then).
+        defer { WidgetSync.refresh() }
         if let medID = tap.meds.first, let scheduled = tap.slot {
             let ids = tap.meds
             let meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter { ids.contains($0.id) }

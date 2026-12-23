@@ -7,12 +7,14 @@ import FoundationNetworking
 /// isn't set up or can't be reached.
 enum ServerAPI {
     enum Failure: LocalizedError {
-        case notConfigured, unreachable, busy, pageUnreadable
+        case notConfigured, unreachable, busy, pageUnreadable, badToken, oddAnswer
 
         var errorDescription: String? {
             switch self {
             case .notConfigured: "Connect your server in Settings to use this."
             case .unreachable: "Couldn't reach your server. Check your connection and try again."
+            case .badToken: "Your server didn't accept the access token. Check it in Settings."
+            case .oddAnswer: "Something went wrong on your server. Try again in a moment."
             case .busy: "Claude is busy. Try again in a moment."
             case .pageUnreadable: "Couldn't open that page. Try a screenshot of the recipe instead."
             }
@@ -31,7 +33,7 @@ enum ServerAPI {
     }
 
     static func sortCapture(_ text: String, lists: [ListInfo]) async throws -> Sorted {
-        let now = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.colon))
+        let now = AskStamp.time(.now)
         let body: [String: Any] = ["text": text, "now": now, "lists": lists.map { ["key": $0.key, "name": $0.name] }]
         return try await post("v1/capture/sort", body)
     }
@@ -112,7 +114,7 @@ enum ServerAPI {
     }
 
     static func scanDue(jpegs: [Data], kind: String) async throws -> DueScan {
-        let today = Date().formatted(.iso8601.year().month().day())
+        let today = AskStamp.day(.now)
         return try await post("v1/scan/due", [
             "images": jpegs.prefix(3).map { $0.base64EncodedString() },
             "kind": kind,
@@ -327,10 +329,13 @@ enum ServerAPI {
             throw Failure.unreachable
         }
         switch (resp as? HTTPURLResponse)?.statusCode {
-        case 200: return try JSONDecoder().decode(T.self, from: data)
+        case 200:
+            guard let answer = try? JSONDecoder().decode(T.self, from: data) else { throw Failure.oddAnswer }
+            return answer
+        case 401: throw Failure.badToken
         case 503: throw Failure.busy
         case 422: throw Failure.pageUnreadable
-        default: throw Failure.unreachable
+        default: throw Failure.oddAnswer
         }
     }
 }

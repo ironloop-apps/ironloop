@@ -57,14 +57,19 @@ struct VaultView: View {
             PasscodeSheet(firstTime: !store.hasHiddenSection) { code in store.unlockHidden(passcode: code) }
                 .presentationDetents([.medium])
         }
-        .sheet(item: $adding) { tier in
-            VaultEditView(store: store, tier: tier, entry: nil)
+        .sheet(item: $adding, onDismiss: closeHidden) { tier in
+            VaultEditView(store: store, tier: tier, entry: nil).vaultGate(store, tier)
         }
-        .sheet(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
+        .sheet(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } }), onDismiss: closeHidden) {
             if let o = opened {
-                VaultDetailView(store: store, entry: o.0, tier: o.1)
+                VaultDetailView(store: store, entry: o.0, tier: o.1).vaultGate(store, o.1)
             }
         }
+    }
+
+    /// Opened again only to finish what was on a sheet; the vault behind it is still locked.
+    private func closeHidden() {
+        if !store.isUnlocked { store.lockHidden() }
     }
 
     private var locked: some View {
@@ -218,7 +223,7 @@ private struct PasscodeSheet: View {
                         .multilineTextAlignment(.center)
                 }
                 if failed {
-                    Text(firstTime ? "Passcodes don't match (use at least 6 digits)." : "Wrong passcode.")
+                    Text(!firstTime ? "Wrong passcode." : code.count < 6 ? "Use at least 6 digits." : "The two passcodes are different.")
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
@@ -235,6 +240,63 @@ private struct PasscodeSheet: View {
             .padding(24)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .onAppear { focused = true }
+        }
+    }
+}
+
+private extension View {
+    func vaultGate(_ store: VaultStore, _ tier: VaultTier) -> some View { modifier(VaultGate(store: store, tier: tier)) }
+}
+
+/// Leaving the app locks the vault under an open sheet as well. The sheet stays, covered,
+/// with what was typed on it, and asks for the lock again.
+private struct VaultGate: ViewModifier {
+    @ObservedObject var store: VaultStore
+    let tier: VaultTier
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
+    @State private var captured = UIScreen.main.isCaptured
+    @State private var passcode = ""
+    @State private var wrong = false
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(!store.isOpen(tier))
+            .overlay {
+                if !store.isOpen(tier) { locked }
+                if phase != .active || captured { PrivacyCover() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+                captured = UIScreen.main.isCaptured
+            }
+    }
+
+    private var locked: some View {
+        ZStack {
+            Rectangle().fill(Color(.systemGroupedBackground)).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
+                Text("Locked while you were away").font(.headline)
+                if tier == .hidden {
+                    SecureField("Passcode", text: $passcode)
+                        .keyboardType(.numberPad)
+                        .padding(12)
+                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                    if wrong { Text("Wrong passcode.").font(.footnote).foregroundStyle(.red) }
+                } else if let error = store.error {
+                    Text(error).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+                }
+                Button("Unlock") {
+                    if tier == .normal { return store.unlock() }
+                    wrong = !store.unlockHidden(passcode: passcode)
+                    passcode = ""
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .disabled(tier == .hidden && passcode.isEmpty)
+                Button("Close without saving") { dismiss() }
+            }
+            .padding(30)
         }
     }
 }
@@ -311,7 +373,7 @@ struct VaultDetailView: View {
                     }
                 }
             }
-            .sheet(isPresented: $editing) { VaultEditView(store: store, tier: tier, entry: entry) }
+            .sheet(isPresented: $editing) { VaultEditView(store: store, tier: tier, entry: entry).vaultGate(store, tier) }
         }
     }
 
@@ -399,6 +461,7 @@ struct VaultEditView: View {
     @State private var files: [UUID] = []
     @State private var picks: [PhotosPickerItem] = []
     @State private var scanning = false
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
@@ -473,11 +536,18 @@ struct VaultEditView: View {
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            .alert("Not saved", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(problem ?? "")
+            }
             .fullScreenCover(isPresented: $scanning) {
                 DocumentScanner { pages in
                     for page in pages {
                         if let data = page.jpegData(compressionQuality: 0.85), let id = store.addFile(data, tier: tier) {
                             files.append(id)
+                        } else {
+                            problem = "A scanned page couldn't be added. Scan it again."
                         }
                     }
                 }
@@ -488,6 +558,8 @@ struct VaultEditView: View {
                     for item in items {
                         if let data = try? await item.loadTransferable(type: Data.self), let id = store.addFile(data, tier: tier) {
                             files.append(id)
+                        } else {
+                            problem = "A photo couldn't be added. Choose it again."
                         }
                     }
                     picks = []
@@ -517,7 +589,10 @@ struct VaultEditView: View {
         e.title = title.trimmingCharacters(in: .whitespaces)
         e.fields = fields.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
         e.files = files
-        store.save(e, tier: tier)
+        guard store.save(e, tier: tier) else {
+            problem = "Your phone couldn't write it. What you typed is still here; check the free space and try again."
+            return
+        }
         VaultReminders.sync(e, tier: tier)
         dismiss()
     }

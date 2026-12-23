@@ -198,7 +198,7 @@ struct GoalsView: View {
                 } else {
                     ForEach(active) { g in
                         GoalCard(goal: g, value: progress.value(g), fraction: progress.fraction(g),
-                                 breakdown: g.kind == .manual ? nil : { progress.breakdown(g) },
+                                 breakdown: g.kind == .manual || progress.breakdown(g) == nil ? nil : { progress.breakdown(g) },
                                  onAdd: g.kind == .manual ? { amount = ""; addingTo = g } : nil)
                             .contentShape(Rectangle())
                             .onTapGesture { editing = g }

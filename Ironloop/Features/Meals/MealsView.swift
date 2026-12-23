@@ -252,7 +252,11 @@ struct MealRow: View {
                     .accessibilityHidden(true)
             } else {
                 Button { withAnimation { MealActions.markEaten(meal, context: context) } } label: {
-                    Image(systemName: "circle").font(.title3).foregroundStyle(.secondary).frame(width: 24, height: 36)
+                    Image(systemName: "circle").font(.title3).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        // The row keeps its old size; only the tap area grows.
+                        .padding(.horizontal, -10).padding(.vertical, -4)
                 }
                 .buttonStyle(.plain)
                 .disabled(MealLogic.isAfterToday(meal.date))
@@ -264,6 +268,10 @@ struct MealRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(meal.title).font(.body).foregroundStyle(.primary).multilineTextAlignment(.leading)
                         if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                        if MealEstimator.shared.failed[meal.id] != nil {
+                            Label("Couldn't estimate", systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote).foregroundStyle(.orange)
+                        }
                     }
                     Spacer(minLength: 8)
                     if MealEstimator.shared.working.contains(meal.id) {

@@ -124,6 +124,32 @@ final class WidgetDataTests: XCTestCase {
         XCTAssertEqual(up.first?.days, 3)
     }
 
+    func testPaidDueOpensAgainWhenTheNextCycleStarts() {
+        var s = WidgetSnapshot()
+        s.dues = [.init(id: UUID(), name: "Card", symbol: "", due: at(20, 0), paid: true, nextDue: at(20, 0).addingTimeInterval(30 * 86400)),
+                  .init(id: UUID(), name: "Once", symbol: "", due: at(20, 0), paid: true)]
+        XCTAssertTrue(s.openDues(at: at(20, 10), calendar: cal).isEmpty, "still paid on its own day")
+        let later = s.openDues(at: at(21, 1), calendar: cal)
+        XCTAssertEqual(later.map(\.due.name), ["Card"], "a paid one-off stays paid")
+        XCTAssertFalse(later[0].due.paid)
+        XCTAssertEqual(later[0].due.due, at(20, 0).addingTimeInterval(30 * 86400))
+    }
+
+    func testOldSnapshotWithoutNewFieldsStillDecodes() throws {
+        // A snapshot written before nextDue existed has no such key (nil is not encoded).
+        var old = WidgetSnapshot(made: at(17, 8))
+        old.dues = [.init(id: UUID(), name: "A", symbol: "x", due: at(20, 0), paid: true)]
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .secondsSince1970
+        let data = try e.encode(old)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("nextDue"))
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .secondsSince1970
+        let s = try d.decode(WidgetSnapshot.self, from: data)
+        XCTAssertEqual(s.dues.count, 1)
+        XCTAssertNil(s.dues[0].nextDue)
+    }
+
     func testRefreshDates() {
         let s = snapshot()
         let now = at(17, 12)

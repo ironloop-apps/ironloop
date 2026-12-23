@@ -63,6 +63,38 @@ enum HealthWorkouts {
         Task { _ = await write(Item(id: id, title: title, start: start, end: end, weightKg: weightKg)) }
     }
 
+    /// Takes a deleted workout (and the calories saved with it) out of Health. Quietly does
+    /// nothing when turned off or when it was never saved there.
+    static func remove(id: UUID) {
+        guard isOn else { return }
+        Task { await delete(id: id) }
+    }
+
+    /// Saves a workout again after its date or time changed: the old entry goes, the new one comes.
+    static func replace(id: UUID, title: String, start: Date, end: Date, weightKg: Double?) {
+        guard isOn else { return }
+        Task {
+            await delete(id: id)
+            _ = await write(Item(id: id, title: title, start: start, end: end, weightKg: weightKg))
+        }
+    }
+
+    private static func delete(id: UUID) async {
+        let found: [HKWorkout] = await withCheckedContinuation { cont in
+            let query = HKSampleQuery(sampleType: .workoutType(),
+                                      predicate: HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [id.uuidString]),
+                                      limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, _ in
+                cont.resume(returning: (samples ?? []).compactMap { $0 as? HKWorkout })
+            }
+            store.execute(query)
+        }
+        for workout in found {
+            // The calories saved with it go first, then the workout itself.
+            _ = try? await store.deleteObjects(of: energyType, predicate: HKQuery.predicateForObjects(from: workout))
+            try? await store.delete(workout)
+        }
+    }
+
     /// The latest weight in Health, for when Body has none.
     private static func healthWeight() async -> Double? {
         await withCheckedContinuation { cont in

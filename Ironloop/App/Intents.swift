@@ -45,20 +45,9 @@ struct TookMedsIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let ctx = IntentStore.container.mainContext
-        let meds = try ctx.fetch(FetchDescriptor<Medication>()).filter(\.isActive)
-        let logs = try ctx.fetch(FetchDescriptor<DoseLog>())
-        let now = Date()
-        let today = Calendar.current.startOfDay(for: now)
-        var marked: [String] = []
-        for med in meds {
-            for t in med.schedule.doses(on: today) where t <= now.addingTimeInterval(30 * 60) {
-                if logs.contains(where: { $0.medicationID == med.id && $0.scheduledFor == t && $0.takenAt != nil }) { continue }
-                // Same path as the Meds screen: stock, shopping list, snoozes and notifications stay in step.
-                MedActions.apply(.take, med: med, scheduled: t, context: ctx)
-                marked.append(med.name)
-            }
-        }
+        // The same rule as the Took my meds widget button: nothing from before the medicine was added, no skipped doses.
+        let marked = WidgetSync.takeDue(context: IntentStore.container.mainContext)
+        WidgetSync.refresh()
         if marked.isEmpty { return .result(dialog: "Nothing was due. You're up to date.") }
         return .result(dialog: "Marked \(ListFormatter.localizedString(byJoining: Array(Set(marked)).sorted())) as taken.")
     }

@@ -266,6 +266,14 @@ struct RecipeView: View {
                 Button("Change this recipe", systemImage: "wand.and.stars") { altering = true }
                     .disabled(ingredients.isEmpty && recipe.steps.isEmpty)
                     .accessibilityIdentifier("recipe.alter")
+                RewriteRecipeButton(recipe: recipe) { new in
+                    if new.id == recipe.id {
+                        servings = new.servings
+                        added = nil
+                    } else {
+                        altered = new
+                    }
+                }
             }
             Section {
                 Stepper("Serves \(servings)", value: $servings, in: 1...40)

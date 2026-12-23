@@ -30,6 +30,12 @@ struct MealView: View {
                 if let r = recipes.first(where: { $0.id == meal.recipeID }) {
                     NavigationLink { RecipeView(recipe: r) } label: { Label("Open the recipe", systemImage: "book.closed") }
                         .accessibilityIdentifier("meal.recipe")
+                    RewriteRecipeButton(recipe: r, dish: meal.title) { new in
+                        guard meal.modelContext != nil, !meal.isDeleted else { return }
+                        meal.recipeID = new.id
+                        try? context.save()
+                        written = new
+                    }
                 } else {
                     Button { Task { await writeRecipe() } } label: {
                         HStack {

@@ -144,6 +144,11 @@ enum Alteration {
             + "\"Use what I have\" means swapping missing ingredients for ones in the kitchen stock. Change the title only if the dish is no longer the same."
     }
 
+    static func rewritePrompt(dish: String) -> String {
+        "\(dish.prefix(200)). Write this recipe again from scratch. The last version, given as previous_version in the context, wasn't right for me: "
+            + "write a clearly different way to make the same dish, not the same recipe reworded."
+    }
+
     static func pickPrompt(title: String, why: String, question: String, request: String) -> String {
         "You suggested \"\(title.prefix(120))\" (\(why.prefix(200))) when I asked: \(question.prefix(300)). I want that dish with this change: \(request.prefix(500)). "
             + "Return exactly one pick: the changed dish, titled so the change is clear, with new estimates. "

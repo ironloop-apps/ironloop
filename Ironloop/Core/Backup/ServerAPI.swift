@@ -269,6 +269,14 @@ enum ServerAPI {
         return try await post("v1/meal/recipe", meal(Alteration.recipePrompt(title: title, servings: servings, request: request), [], ctx), timeout: 95)
     }
 
+    /// A fresh recipe for a dish that already has one, different from the last.
+    static func rewriteRecipe(dish: String, ingredients: [RecipeIngredient], steps: [RecipeStep], context: [String: Any]) async throws -> RecipeScan {
+        if testing { return MealSamples.altered(title: dish, servings: 2, ingredients: ingredients, steps: steps) }
+        var ctx = context
+        ctx["previous_version"] = ["ingredients": ingredients.map(RecipeLogic.line), "steps": steps.map(\.text)]
+        return try await post("v1/meal/recipe", meal(Alteration.rewritePrompt(dish: dish), [], ctx), timeout: 95)
+    }
+
     /// One suggestion from "Help me choose", changed. Nil when no changed dish came back.
     static func alterPick(_ p: MealPick, question: String, request: String, context: [String: Any]) async throws -> MealPick? {
         if testing { return MealSamples.alteredPick }

@@ -8,6 +8,8 @@ final class TapToCloseKeyboard: NSObject, UIGestureRecognizerDelegate {
     private static let name = "ironloop.closeKeyboard"
     private var observer: NSObjectProtocol?
     fileprivate weak var found: UIResponder?
+    /// The field being typed in when the finger came down.
+    private weak var atTouch: UIView?
 
     func start() {
         guard observer == nil else { return }
@@ -38,6 +40,9 @@ final class TapToCloseKeyboard: NSObject, UIGestureRecognizerDelegate {
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         guard let window = tap.view, let field = field() else { return }
+        // A field that took the keyboard while the finger was still down keeps it: holding the
+        // vault's header opens the passcode sheet, and lifting the finger is not a tap away.
+        guard field === atTouch else { return }
         // Level with the field is part of it: Capture's send button keeps the keyboard up, so
         // several things can go in one after another.
         let frame = field.convert(field.bounds, to: window).insetBy(dx: 0, dy: -14)
@@ -59,6 +64,7 @@ final class TapToCloseKeyboard: NSObject, UIGestureRecognizerDelegate {
             if v is UITextInput || NSStringFromClass(type(of: v)).contains("Menu") { return false }
             view = v.superview
         }
+        atTouch = field()
         return true
     }
 }

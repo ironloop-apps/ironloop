@@ -134,7 +134,7 @@ struct MealAddSheet: View {
         let last = recent.first { $0.recipeID == r.id && $0.kcal != nil }
         let m = Meal(title: r.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: !planning)
         m.recipeID = r.id
-        m.servings = max(1, profiles.first?.people ?? r.servings)
+        m.servings = max(1, profiles.first?.people ?? 1)
         if let last {
             m.nutrition = last.nutrition
             m.itemsData = last.itemsData

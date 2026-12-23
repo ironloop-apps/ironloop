@@ -422,7 +422,11 @@ private struct CaptureRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.text)
                 if let at = item.remindAt, !item.done {
-                    Label(RemindChoice.label(at), systemImage: "bell.fill")
+                    // not a Label: a list gives its icon a wide column of its own
+                    HStack(spacing: 4) {
+                        Image(systemName: "bell.fill").accessibilityHidden(true)
+                        Text(RemindChoice.label(at))
+                    }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(at < .now ? Color.red : tint)
                 } else {

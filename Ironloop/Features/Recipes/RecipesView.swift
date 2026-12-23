@@ -334,7 +334,7 @@ struct RecipeView: View {
                         Text("\(n + 1)").font(.subheadline.bold()).foregroundStyle(tint).frame(width: 20)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(s.text)
-                            if let m = s.minutes { Label("\(m) min", systemImage: "timer").font(.caption).foregroundStyle(.secondary) }
+                            if let m = s.minutes { HStack(spacing: 4) { Image(systemName: "timer").accessibilityHidden(true); Text("\(m) min") }.font(.caption).foregroundStyle(.secondary) }
                         }
                     }
                 }

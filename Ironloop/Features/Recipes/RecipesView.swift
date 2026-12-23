@@ -231,6 +231,8 @@ struct RecipeView: View {
     @State private var cooking = false
     @State private var editing = false
     @State private var planning = false
+    @State private var altering = false
+    @State private var altered: Recipe?
     @State private var added: Int?
 
     private let tint = Module.recipes.tint
@@ -260,6 +262,9 @@ struct RecipeView: View {
             Section {
                 Button("Plan for a day", systemImage: "calendar.badge.plus") { planning = true }
                     .accessibilityIdentifier("recipe.plan")
+                Button("Change this recipe", systemImage: "wand.and.stars") { altering = true }
+                    .disabled(ingredients.isEmpty && recipe.steps.isEmpty)
+                    .accessibilityIdentifier("recipe.alter")
             }
             Section {
                 Stepper("Serves \(servings)", value: $servings, in: 1...40)
@@ -337,6 +342,17 @@ struct RecipeView: View {
         .sheet(isPresented: $planning) {
             PlanRecipeSheet(recipe: recipe, servings: servings).presentationDetents([.medium])
         }
+        .sheet(isPresented: $altering) {
+            AlterRecipeSheet(recipe: recipe) { r in
+                if r.id == recipe.id {
+                    servings = r.servings
+                    added = nil
+                } else {
+                    altered = r
+                }
+            }
+        }
+        .navigationDestination(item: $altered) { RecipeView(recipe: $0) }
     }
 }
 

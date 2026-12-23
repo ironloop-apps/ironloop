@@ -126,3 +126,57 @@ extension RecipeLogic {
         return n
     }
 }
+
+/// Changing a dish or recipe with Claude: "more protein", "no onion", "I don't have paneer".
+enum Alteration {
+    static let quick = ["More protein", "Lighter", "Less spicy", "Quicker", "No onion or garlic", "Use what I have"]
+
+    /// Ticked options and typed words as one request, in the order the options are shown.
+    static func request(picked: Set<String>, typed: String) -> String {
+        (quick.filter(picked.contains) + [typed.trimmingCharacters(in: .whitespacesAndNewlines)])
+            .filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+
+    /// `current_recipe` in the context holds the recipe itself.
+    static func recipePrompt(title: String, servings: Int, request: String) -> String {
+        "\(title.prefix(120)). This is a saved recipe, given in full as current_recipe in the context. Rewrite it with this change: \(request.prefix(700)). "
+            + "Keep it for \(servings) servings and keep every ingredient, amount and step the change doesn't affect exactly as it is. "
+            + "\"Use what I have\" means swapping missing ingredients for ones in the kitchen stock. Change the title only if the dish is no longer the same."
+    }
+
+    static func pickPrompt(title: String, why: String, question: String, request: String) -> String {
+        "You suggested \"\(title.prefix(120))\" (\(why.prefix(200))) when I asked: \(question.prefix(300)). I want that dish with this change: \(request.prefix(600)). "
+            + "Return exactly one pick: the changed dish, titled so the change is clear, with new estimates. "
+            + "In \"why\", say what is different and how to ask for it or make it. If the change isn't possible, say so there and give the closest version."
+    }
+
+    struct Change: Hashable {
+        enum Kind { case added, removed, amount }
+        var kind: Kind
+        var name: String
+        var detail: String
+    }
+
+    /// What's different in the ingredients: new ones, then changed amounts, then ones gone.
+    static func changes(from old: [RecipeIngredient], servings oldServings: Int, to new: [RecipeIngredient], servings newServings: Int) -> [Change] {
+        func key(_ i: RecipeIngredient) -> String { i.name.trimmingCharacters(in: .whitespaces).lowercased() }
+        func text(_ i: RecipeIngredient, _ base: Int) -> String { RecipeLogic.amount(i, base: base, servings: newServings) }
+        // The same ingredient can be listed twice (oil for frying, oil for the dressing).
+        var left = old
+        var added: [Change] = [], amount: [Change] = []
+        var unmatched: [RecipeIngredient] = []
+        for i in new {
+            if let n = left.firstIndex(where: { key($0) == key(i) && text($0, oldServings) == text(i, newServings) }) { left.remove(at: n) } else { unmatched.append(i) }
+        }
+        for i in unmatched {
+            if let n = left.firstIndex(where: { key($0) == key(i) }) {
+                let was = text(left[n], oldServings), now = text(i, newServings)
+                amount.append(.init(kind: .amount, name: i.name, detail: "\(was.isEmpty ? "to taste" : was) → \(now.isEmpty ? "to taste" : now)"))
+                left.remove(at: n)
+            } else {
+                added.append(.init(kind: .added, name: i.name, detail: text(i, newServings)))
+            }
+        }
+        return added + amount + left.map { .init(kind: .removed, name: $0.name, detail: "") }
+    }
+}

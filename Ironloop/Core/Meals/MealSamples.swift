@@ -14,6 +14,15 @@ enum MealSamples {
                 .init(title: "Masala dosa", why: "Fine too, but you already had one today.", kcal: 390, protein_g: 9, recipe_id: "", caution: "Chutneys often contain peanut. Ask first.")],
         unreadable: false)
 
+    static let alteredPick = ServerAPI.MealPick(title: "Paneer wrap, extra paneer", why: "Double paneer instead of the fries. Ask for no mayo to keep it light.",
+                                                kcal: 520, protein_g: 34, recipe_id: "", caution: "")
+
+    static func altered(title: String, servings: Int, ingredients: [RecipeIngredient], steps: [RecipeStep]) -> ServerAPI.RecipeScan {
+        .init(title: title, servings: servings, minutes: 30,
+              ingredients: ingredients.dropLast() + [.init(name: "paneer", quantity: 150, unit: "g", note: "cubed")],
+              steps: steps + [.init(text: "Stir in the paneer and warm it through.", minutes: 3)], unreadable: false)
+    }
+
     static let recipe = ServerAPI.RecipeScan(
         title: "Vegetable pasta", servings: 2, minutes: 25,
         ingredients: [.init(name: "pasta", quantity: 200, unit: "g", note: ""), .init(name: "capsicum", quantity: 1, unit: "", note: "sliced"),

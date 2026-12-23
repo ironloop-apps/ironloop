@@ -97,3 +97,27 @@ final class WeightSyncTests: XCTestCase {
         XCTAssertEqual(plan.remove, ["gone"])
     }
 }
+
+final class AlterationTests: XCTestCase {
+    func testRequestJoinsOptionsAndWords() {
+        XCTAssertEqual(Alteration.request(picked: ["Lighter", "More protein"], typed: " no mushrooms "), "More protein. Lighter. no mushrooms")
+        XCTAssertEqual(Alteration.request(picked: [], typed: "  "), "")
+    }
+
+    func testIngredientChanges() {
+        let old = [RecipeIngredient(name: "Onion", quantity: 1, unit: "", note: ""), RecipeIngredient(name: "dal", quantity: 100, unit: "g", note: ""),
+                   RecipeIngredient(name: "oil", quantity: 1, unit: "tbsp", note: ""), RecipeIngredient(name: "oil", quantity: 2, unit: "tsp", note: "")]
+        let new = [RecipeIngredient(name: "Dal", quantity: 150, unit: "g", note: ""), RecipeIngredient(name: "paneer", quantity: 80, unit: "g", note: ""),
+                   RecipeIngredient(name: "oil", quantity: 2, unit: "tsp", note: ""), RecipeIngredient(name: "oil", quantity: 1, unit: "tbsp", note: "")]
+        let c = Alteration.changes(from: old, servings: 2, to: new, servings: 2)
+        XCTAssertEqual(c.map(\.kind), [.added, .amount, .removed])
+        XCTAssertEqual(c.map(\.name), ["paneer", "Dal", "Onion"])
+        XCTAssertTrue(c[1].detail.contains("→"))
+    }
+
+    func testPromptFitsTheServerLimit() {
+        let long = String(repeating: "x", count: 5000)
+        XCTAssertLessThanOrEqual(Alteration.recipePrompt(title: long, servings: 2, request: long).count, 1500)
+        XCTAssertLessThanOrEqual(Alteration.pickPrompt(title: long, why: long, question: long, request: long).count, 1500)
+    }
+}

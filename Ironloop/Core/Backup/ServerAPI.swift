@@ -256,6 +256,30 @@ enum ServerAPI {
         return try await post("v1/meal/recipe", meal(dish, [], context), timeout: 95)
     }
 
+    /// A saved recipe rewritten with a change. Nothing is saved here.
+    static func alterRecipe(title: String, servings: Int, ingredients: [RecipeIngredient], steps: [RecipeStep], notes: String,
+                            request: String, context: [String: Any]) async throws -> RecipeScan {
+        if testing { return MealSamples.altered(title: title, servings: servings, ingredients: ingredients, steps: steps) }
+        var ctx = context
+        ctx["current_recipe"] = [
+            "title": title, "servings": servings, "notes": String(notes.prefix(1000)),
+            "ingredients": ingredients.map(RecipeLogic.line),
+            "steps": steps.map(\.text),
+        ] as [String: Any]
+        return try await post("v1/meal/recipe", meal(Alteration.recipePrompt(title: title, servings: servings, request: request), [], ctx), timeout: 95)
+    }
+
+    /// One suggestion from "Help me choose", changed. Nil when no changed dish came back.
+    static func alterPick(_ p: MealPick, question: String, request: String, context: [String: Any]) async throws -> MealPick? {
+        if testing { return MealSamples.alteredPick }
+        let prompt = Alteration.pickPrompt(title: p.title, why: p.why, question: question, request: request)
+        let r: MealChoice = try await post("v1/meal/choose", meal(prompt, [], context), timeout: 95)
+        guard !r.unreadable, var pick = r.picks.first else { return nil }
+        // No longer the saved recipe as written.
+        pick.recipe_id = ""
+        return pick
+    }
+
     private static func meal(_ text: String, _ jpegs: [Data], _ context: [String: Any]) -> [String: Any] {
         ["text": String(text.prefix(1500)), "images": jpegs.prefix(3).map { $0.base64EncodedString() }, "context": context]
     }

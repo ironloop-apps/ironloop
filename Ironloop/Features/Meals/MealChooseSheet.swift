@@ -10,6 +10,11 @@ struct MealChooseSheet: View {
     @State private var working = false
     @State private var scanning = false
     @State private var error: String?
+    /// The suggestion being changed, by position.
+    @State private var altering: Int?
+    /// Suggestions as first given, for going back.
+    @State private var originals: [Int: ServerAPI.MealPick] = [:]
+    @State private var asked = ""
     @FocusState private var focused: Bool
 
     private let tint = Module.meals.tint
@@ -61,12 +66,29 @@ struct MealChooseSheet: View {
                     let r = try await ServerAPI.chooseMeal(text: typed, jpegs: jpegs, context: MealContext.build(context))
                     guard !r.unreadable, !r.picks.isEmpty else { return false }
                     error = nil
-                    choice = r
+                    show(r)
                     return true
+                }
+            }
+            .sheet(item: Binding(get: { altering.map(PickSlot.init) }, set: { altering = $0?.id })) { slot in
+                if let picks = choice?.picks, picks.indices.contains(slot.id) {
+                    let p = picks[slot.id]
+                    AlterPickSheet(pick: p, question: asked) { new in
+                        if originals[slot.id] == nil { originals[slot.id] = p }
+                        choice?.picks[slot.id] = new
+                    }
                 }
             }
             .onAppear { focused = true }
         }
+    }
+
+    private struct PickSlot: Identifiable { let id: Int }
+
+    private func show(_ r: ServerAPI.MealChoice) {
+        originals = [:]
+        asked = typed.isEmpty ? "from a photo of a menu or fridge" : typed
+        choice = r
     }
 
     @ViewBuilder
@@ -83,11 +105,24 @@ struct MealChooseSheet: View {
                     if !p.caution.isEmpty {
                         Label(p.caution, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
                     }
-                    Button("I'll have this") { have(p) }
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .accessibilityIdentifier("choose.have.\(n)")
+                    HStack(spacing: 10) {
+                        Button("I'll have this") { have(p) }
+                            .fontWeight(.semibold)
+                            .accessibilityIdentifier("choose.have.\(n)")
+                        Button("Change it", systemImage: "wand.and.stars") { focused = false; altering = n }
+                            .accessibilityIdentifier("choose.alter.\(n)")
+                    }
+                    .font(.subheadline)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    if let first = originals[n] {
+                        Button("Back to \(first.title)", systemImage: "arrow.uturn.backward") {
+                            choice?.picks[n] = first
+                            originals[n] = nil
+                        }
+                        .font(.footnote)
+                        .buttonStyle(.borderless)
+                    }
                 }
             }
         }
@@ -100,7 +135,7 @@ struct MealChooseSheet: View {
         defer { working = false }
         do {
             let r = try await ServerAPI.chooseMeal(text: typed, context: MealContext.build(context))
-            if r.picks.isEmpty { error = r.summary.isEmpty ? "Couldn't find anything to choose between." : r.summary } else { choice = r }
+            if r.picks.isEmpty { error = r.summary.isEmpty ? "Couldn't find anything to choose between." : r.summary } else { show(r) }
         } catch {
             self.error = error.localizedDescription
         }

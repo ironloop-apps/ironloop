@@ -60,6 +60,7 @@ targets:
     sources:
       - path: IronloopWidgets
       - path: Ironloop/Shared
+      - path: Ironloop/Core/Breakdown.swift
       - path: Ironloop/Core/Habits/HabitLogic.swift
       - path: Ironloop/Core/Dues/DueLogic.swift
       - path: Ironloop/Core/Countdowns/CountdownLogic.swift

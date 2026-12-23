@@ -22,6 +22,7 @@ struct IronloopApp: App {
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
         WidgetSync.start(container: container)
         MealHealth.start(container: container)
+        WeightHealth.start(container: container)
     }
 
     var body: some Scene {

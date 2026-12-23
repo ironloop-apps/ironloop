@@ -359,6 +359,7 @@ final class ScreenshotTests: XCTestCase {
         // Stretch was missed 3 days ago: fix it from the week strip.
         tap("habitday.Stretch 10 min.-3")
         snap("50b-habit-fixed-day")
+        breakdown("habit.streak.Drink 3 L water", "50c-habit-streak-breakdown")
         tap("habits.add")
         snap("51-habit-new")
     }
@@ -380,6 +381,8 @@ final class ScreenshotTests: XCTestCase {
         // Lift goals follow the gym unit (lb by default).
         let liftGoal = NSPredicate(format: "label CONTAINS 'Goblet Squat 44 lb'")
         XCTAssertTrue(app.staticTexts.matching(liftGoal).firstMatch.exists || app.buttons.matching(liftGoal).firstMatch.exists, "lift goal not in lb")
+        breakdown("goal.breakdown.Goblet Squat 20 kg", "80a-goal-lift-breakdown")
+        breakdown("goal.breakdown.12 workouts", "80b-goal-workouts-breakdown")
         let add = app.buttons["goal.add.Save for a new phone"]
         if add.waitForExistence(timeout: 3) {
             add.tap()

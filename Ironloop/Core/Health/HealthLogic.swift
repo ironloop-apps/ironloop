@@ -157,3 +157,37 @@ enum BodyLogic {
         return out
     }
 }
+
+/// A body weight as Apple Health and Body both know it.
+struct WeightFact: Equatable {
+    var id: String
+    var date: Date
+    var kg: Double
+    /// Came from Health, so it's never sent back.
+    var fromHealth = false
+}
+
+extension BodyLogic {
+    /// Stored in a reading's note when it came from Apple Health.
+    static let healthNote = "From Apple Health"
+
+    /// Weights in Health that Body should add: not brought in before (so one you delete here
+    /// stays deleted), and not already here, say typed into both or synced from another device.
+    static func weightsToAdd(_ found: [WeightFact], existing: [WeightFact], seen: Set<String>) -> [WeightFact] {
+        var have = existing
+        var out: [WeightFact] = []
+        for w in found.sorted(by: { $0.date < $1.date }) where w.kg > 0 && !seen.contains(w.id) {
+            if have.contains(where: { abs($0.date.timeIntervalSince(w.date)) < 60 && abs($0.kg - w.kg) < 0.06 }) { continue }
+            have.append(w)
+            out.append(w)
+        }
+        return out
+    }
+
+    /// Weights from Body to write to Health, and ids to take out because they were deleted here.
+    static func weightsToSend(_ readings: [WeightFact], sent: Set<String>) -> (save: [WeightFact], remove: [String]) {
+        let own = readings.filter { !$0.fromHealth && $0.kg > 0 }
+        let ids = Set(own.map(\.id))
+        return (own.filter { !sent.contains($0.id) }, sent.subtracting(ids).sorted())
+    }
+}

@@ -30,4 +30,13 @@ final class HabitTests: XCTestCase {
         let done: Set<Date> = [d(3, 9), d(3, 10)]
         XCTAssertEqual(HabitLogic.rate(done: done, weekdays: [], created: d(3, 7), days: 30, today: d(3, 10), calendar: cal)!, 0.5, accuracy: 0.001)
     }
+
+    func testStreakBreakdownMatchesStreak() {
+        let done: Set<Date> = [d(3, 5), d(3, 7), d(3, 8), d(3, 9)]
+        let b = HabitLogic.breakdown(name: "Stretch", done: done, weekdays: [], created: d(3, 1), today: d(3, 10), calendar: cal)
+        XCTAssertEqual(b.total, "3 days")
+        XCTAssertEqual(b.sections[0].rows.count, HabitLogic.streak(done: done, weekdays: [], created: d(3, 1), today: d(3, 10), calendar: cal))
+        XCTAssertTrue(b.notes[0].hasPrefix("Today isn't ticked"))
+        XCTAssertTrue(b.notes[1].hasPrefix("Last missed") && b.notes[1].contains("6"))
+    }
 }

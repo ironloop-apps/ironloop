@@ -19,7 +19,8 @@ struct BreakdownSheet: View {
                         if section.rows.isEmpty, !section.detail.isEmpty {
                             Text(section.detail).font(.footnote).foregroundStyle(Color.secondary)
                         }
-                        ForEach(section.rows, id: \.self) { row in
+                        // By position: two rows can read the same.
+                        ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
                             BreakdownRow(row: row, largest: breakdown.largest, tint: tint)
                         }
                     } header: {

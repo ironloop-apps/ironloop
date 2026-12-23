@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage(HealthWorkouts.enabledKey) private var saveToHealth = false
     @AppStorage(MealHealth.enabledKey) private var saveMealsToHealth = false
     @AppStorage(WeightUnit.key) private var weightUnit = WeightUnit.lb.rawValue
+    @AppStorage(WeightHealth.enabledKey) private var syncWeight = false
     @State private var healthNote: String?
     @State private var addingToHealth = false
     @Environment(\.modelContext) private var context
@@ -111,13 +112,26 @@ struct SettingsView: View {
                             healthNote = n == 0 ? "Meals you eat from now on go to Health." : "Added \(n) meal\(n == 1 ? "" : "s") to Health."
                         }
                     }
+                Toggle("Sync weight with Apple Health", isOn: $syncWeight)
+                    .accessibilityIdentifier("settings.healthWeight")
+                    .onChange(of: syncWeight) { _, on in
+                        guard on else { return }
+                        healthNote = nil
+                        Task {
+                            healthNote = await WeightHealth.turnOn()
+                            if healthNote != nil { syncWeight = false; return }
+                            let n = await WeightHealth.sync()
+                            healthNote = n.added + n.sent == 0 ? "New weights sync from now on."
+                                : "Added \(n.added) from Health to Body, sent \(n.sent) from Body to Health."
+                        }
+                    }
                 if let healthNote {
                     Text(healthNote).font(.footnote).foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Apple Health")
             } footer: {
-                Text("Each finished gym workout appears in Health and Fitness as strength training, with its time and estimated calories from your weight in Body (or Health). Each meal you've eaten appears under Nutrition with its estimated calories, protein, carbs and fat; editing or deleting the meal updates Health too.")
+                Text("Each finished gym workout appears in Health and Fitness as strength training, with its time and estimated calories from your weight in Body (or Health). Each meal you've eaten appears under Nutrition with its estimated calories, protein, carbs and fat; editing or deleting the meal updates Health too. Weights you log in Body go to Health, and weights from the last year in Health, such as from a smart scale, appear in Body.")
             }
 
             Section {

@@ -226,7 +226,12 @@ struct BodyKindView: View {
             Section("History") {
                 ForEach(rows) { r in
                     HStack {
-                        Text(r.date, format: .dateTime.day().month(.abbreviated).hour().minute())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.date, format: .dateTime.day().month(.abbreviated).hour().minute())
+                            if r.note == BodyLogic.healthNote {
+                                Text(r.note).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         Text("\(BodyLogic.display(kind, value: r.value, value2: r.value2)) \(kind.unit)")
                             .font(.body.monospacedDigit().weight(.semibold))

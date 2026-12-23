@@ -117,6 +117,64 @@ extension GoalProgress {
     }
 }
 
+extension GoalProgress {
+    /// What a goal's progress is made of. Nil for hand-tracked goals: only their total is kept.
+    func breakdown(_ g: Goal) -> Breakdown? {
+        func day(_ d: Date) -> String { d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
+        let percent = "\(Int((fraction(g) * 100).rounded()))%"
+        switch g.kind {
+        case .manual:
+            return nil
+        case .lift:
+            let unit = WeightUnit.current
+            let past = GymHistory(sessions).history(of: g.ref)
+            let best = value(g)
+            // The first time you lifted it is the one that counts.
+            let bestDate = past.last { $0.sets.contains { $0.weight == best } }?.date
+            let rows = past.compactMap { h -> Breakdown.Row? in
+                guard let top = h.sets.max(by: { ($0.weight, $0.reps) < ($1.weight, $1.reps) }) else { return nil }
+                let isBest = h.date == bestDate
+                return .init(title: day(h.date), detail: "\(top.reps) reps" + (isBest ? " · your best" : ""),
+                             value: top.weight, shown: unit.format(top.weight))
+            }
+            var section = Breakdown.Section(title: "Heaviest set each workout", rows: rows)
+            if rows.isEmpty { section.detail = "Not done in a workout yet." }
+            return Breakdown(title: g.shownTitle, total: "\(unit.format(best)) of \(unit.format(g.target))", sections: [section],
+                             notes: ["\(percent) is your heaviest set ever, as a share of the target."])
+        case .workouts:
+            let counted = GymHistory(sessions).sessions.filter { $0.startedAt >= g.createdAt }
+            let rows = counted.map { s in
+                Breakdown.Row(title: s.title.isEmpty ? "Workout" : s.title, detail: day(s.startedAt), value: nil,
+                              shown: "\(s.sets.filter(\.done).count) sets")
+            }
+            var section = Breakdown.Section(title: "Workouts", rows: rows)
+            if rows.isEmpty { section.detail = "None finished yet." }
+            return Breakdown(title: g.shownTitle, total: "\(counted.count) of \(Int(g.target)) workouts", sections: [section],
+                             notes: ["Counts workouts finished since you set this goal on \(day(g.createdAt))."])
+        case .streak:
+            guard let habit = habits.first(where: { $0.id.uuidString == g.ref }) else { return nil }
+            var b = HabitLogic.breakdown(name: habit.name, done: Set(checks.filter { $0.habitID == habit.id }.map(\.day)),
+                                         weekdays: habit.weekdays, created: habit.createdAt)
+            b.total = "\(Int(value(g))) of \(Int(g.target)) days"
+            return b
+        case .weight:
+            func kg(_ v: Double) -> String { "\(BodyLogic.display(.weight, value: v, value2: nil)) kg" }
+            let readings = body.filter { $0.kind == .weight }.sorted { $0.date > $1.date }
+            let since = readings.filter { $0.date >= g.createdAt }
+            var facts: [Breakdown.Row] = []
+            if let start = g.current > 0 ? g.current : since.last?.value { facts.append(.init(title: "Start", value: nil, shown: kg(start))) }
+            if let now = latestWeight { facts.append(.init(title: "Now", value: nil, shown: kg(now))) }
+            facts.append(.init(title: "Target", value: nil, shown: kg(g.target)))
+            var log = Breakdown.Section(title: "Weights since you set it", rows: since.map {
+                .init(title: day($0.date), detail: $0.note == BodyLogic.healthNote ? $0.note : "", value: nil, shown: kg($0.value))
+            })
+            if since.isEmpty { log.detail = "None logged since then." }
+            return Breakdown(title: g.shownTitle, total: "\(percent) of the way", sections: [.init(title: "Progress", rows: facts), log],
+                             notes: ["\(percent) is how far you've moved from the start towards the target."])
+        }
+    }
+}
+
 struct GoalsView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Goal.createdAt) private var goals: [Goal]
@@ -140,6 +198,7 @@ struct GoalsView: View {
                 } else {
                     ForEach(active) { g in
                         GoalCard(goal: g, value: progress.value(g), fraction: progress.fraction(g),
+                                 breakdown: g.kind == .manual ? nil : { progress.breakdown(g) },
                                  onAdd: g.kind == .manual ? { amount = ""; addingTo = g } : nil)
                             .contentShape(Rectangle())
                             .onTapGesture { editing = g }
@@ -245,6 +304,8 @@ private struct GoalCard: View {
     let goal: Goal
     let value: Double
     let fraction: Double
+    /// Where the percentage comes from; nil when it's entered by hand.
+    var breakdown: (() -> Breakdown?)?
     /// Hand-tracked goals: add progress without opening the form.
     var onAdd: (() -> Void)?
 
@@ -265,9 +326,17 @@ private struct GoalCard: View {
                     }
                 }
                 Spacer()
-                Text("\(Int((fraction * 100).rounded()))%")
-                    .font(.title2.bold().monospacedDigit())
-                    .foregroundStyle(fraction >= 1 ? .green : .primary)
+                if let breakdown {
+                    BreakdownButton(make: breakdown, tint: tint, id: "goal.breakdown.\(goal.title)") {
+                        HStack(spacing: 5) {
+                            percent
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                } else {
+                    percent
+                }
                 if let onAdd {
                     Button(action: onAdd) {
                         Image(systemName: "plus")
@@ -293,6 +362,12 @@ private struct GoalCard: View {
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var percent: some View {
+        Text("\(Int((fraction * 100).rounded()))%")
+            .font(.title2.bold().monospacedDigit())
+            .foregroundStyle(fraction >= 1 ? .green : .primary)
     }
 
     private var detail: String {

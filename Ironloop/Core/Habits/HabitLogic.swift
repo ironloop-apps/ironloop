@@ -41,4 +41,37 @@ enum HabitLogic {
         }
         return scheduled == 0 ? nil : Double(hit) / Double(scheduled)
     }
+
+    /// The days behind a streak, newest first, and the missed day that it started after.
+    static func breakdown(name: String, done: Set<Date>, weekdays: [Int], created: Date, today: Date = .now, calendar: Calendar = .current) -> Breakdown {
+        let end = calendar.startOfDay(for: today)
+        let start = calendar.startOfDay(for: created)
+        func text(_ d: Date) -> String { d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
+        var rows: [Breakdown.Row] = []
+        var missed: Date?
+        var day = end
+        while day >= start {
+            if isScheduled(weekdays, on: day, calendar: calendar) {
+                if done.contains(day) {
+                    rows.append(.init(title: text(day), value: nil, shown: "Done"))
+                } else if day != end {
+                    missed = day
+                    break
+                }
+            }
+            day = calendar.date(byAdding: .day, value: -1, to: day)!
+        }
+        var section = Breakdown.Section(title: "Days in a row", rows: rows)
+        if rows.isEmpty { section.detail = "No days in a row yet." }
+        var notes: [String] = []
+        if isScheduled(weekdays, on: end, calendar: calendar), !done.contains(end) {
+            notes.append("Today isn't ticked yet. It only breaks the streak once the day is over.")
+        }
+        if let missed { notes.append("Last missed: \(text(missed)).") }
+        if !weekdays.isEmpty { notes.append("Days it isn't planned for don't count and don't break the streak.") }
+        if let rate = rate(done: done, weekdays: weekdays, created: created, today: today, calendar: calendar) {
+            notes.append("Done on \(Int((rate * 100).rounded()))% of planned days in the last 30 days.")
+        }
+        return Breakdown(title: name, total: rows.count == 1 ? "1 day" : "\(rows.count) days", sections: [section], notes: notes)
+    }
 }

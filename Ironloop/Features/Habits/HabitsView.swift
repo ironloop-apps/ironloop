@@ -129,24 +129,33 @@ private struct HabitCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                Button(action: onEdit) {
-                    HStack(spacing: 14) {
-                        IconBadge(symbol: habit.symbol, tint: tint, size: 44)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(habit.name).font(.headline).foregroundStyle(.primary)
-                            HStack(spacing: 4) {
-                                Image(systemName: "flame.fill").foregroundStyle(streak > 0 ? .orange : .secondary)
-                                Text(streak == 1 ? "1 day" : "\(streak) days")
-                                if !scheduledToday { Text("· rest day") }
-                            }
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
+                Button(action: onEdit) { IconBadge(symbol: habit.symbol, tint: tint, size: 44) }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Button(action: onEdit) {
+                        Text(habit.name).font(.headline).foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Edits this habit")
+                    BreakdownButton(make: {
+                        HabitLogic.breakdown(name: habit.name, done: done, weekdays: habit.weekdays, created: habit.createdAt, today: today)
+                    }, tint: tint, id: "habit.streak.\(habit.name)") {
+                        HStack(spacing: 4) {
+                            Image(systemName: "flame.fill").foregroundStyle(streak > 0 ? .orange : .secondary)
+                            Text(streak == 1 ? "1 day" : "\(streak) days")
+                            if !scheduledToday { Text("· rest day") }
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                        }
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 3)
+                        .padding(.bottom, 8)
+                        .padding(.trailing, 16)
+                    }
                 }
-                .buttonStyle(.plain)
                 Button(action: onToggle) {
                     Image(systemName: "checkmark")
                         .font(.title3.weight(.bold))

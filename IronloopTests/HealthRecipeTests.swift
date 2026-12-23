@@ -77,3 +77,23 @@ final class RecipeLogicTests: XCTestCase {
         XCTAssertFalse(RecipeLogic.isLink("dal tadka"))
     }
 }
+
+final class WeightSyncTests: XCTestCase {
+    private let t = Date(timeIntervalSince1970: 1_790_000_000)
+
+    func testAddsOnlyNewWeights() {
+        let found = [WeightFact(id: "a", date: t, kg: 71.2), WeightFact(id: "b", date: t + 86400, kg: 71),
+                     WeightFact(id: "c", date: t + 172_800, kg: 70.8), WeightFact(id: "d", date: t + 172_810, kg: 70.8)]
+        // "a" was typed in here too, "b" was brought in before and deleted, "d" is "c" from a second app.
+        let out = BodyLogic.weightsToAdd(found, existing: [WeightFact(id: "x", date: t + 20, kg: 71.2)], seen: ["b"])
+        XCTAssertEqual(out.map(\.id), ["c"])
+    }
+
+    func testSendsOwnWeightsOnceAndRemovesDeleted() {
+        let mine = [WeightFact(id: "1", date: t, kg: 70), WeightFact(id: "2", date: t, kg: 71),
+                    WeightFact(id: "3", date: t, kg: 72, fromHealth: true)]
+        let plan = BodyLogic.weightsToSend(mine, sent: ["1", "gone"])
+        XCTAssertEqual(plan.save.map(\.id), ["2"])
+        XCTAssertEqual(plan.remove, ["gone"])
+    }
+}

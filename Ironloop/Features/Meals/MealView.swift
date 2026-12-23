@@ -27,10 +27,12 @@ struct MealView: View {
                     ForEach(MealSlot.allCases) { Text($0.title).tag($0) }
                 }
                 DatePicker("When", selection: $meal.date)
+                Stepper("Cooking for \(meal.servings)", value: Binding(get: { max(1, meal.servings) }, set: cookFor), in: 1...40)
+                    .accessibilityIdentifier("meal.servings")
                 if let r = recipes.first(where: { $0.id == meal.recipeID }) {
-                    NavigationLink { RecipeView(recipe: r) } label: { Label("Open the recipe", systemImage: "book.closed") }
+                    NavigationLink { RecipeView(recipe: r, cookingFor: max(1, meal.servings)) } label: { Label("Open the recipe", systemImage: "book.closed") }
                         .accessibilityIdentifier("meal.recipe")
-                    RewriteRecipeButton(recipe: r, dish: meal.title) { new in
+                    RewriteRecipeButton(recipe: r, dish: meal.title, people: max(1, meal.servings)) { new in
                         guard meal.modelContext != nil, !meal.isDeleted else { return }
                         meal.recipeID = new.id
                         try? context.save()
@@ -150,7 +152,7 @@ struct MealView: View {
         .tint(tint)
         .navigationTitle(meal.eaten ? meal.slot.title : "Planned \(meal.slot.title.lowercased())")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $written) { RecipeView(recipe: $0) }
+        .navigationDestination(item: $written) { RecipeView(recipe: $0, cookingFor: max(1, meal.servings)) }
         .onDisappear { try? context.save() }
     }
 
@@ -160,7 +162,7 @@ struct MealView: View {
         recipeError = nil
         defer { writing = false }
         do {
-            let r = try await ServerAPI.writeRecipe(dish: meal.title, context: MealContext.build(context))
+            let r = try await ServerAPI.writeRecipe(dish: meal.title, people: max(1, meal.servings), context: MealContext.build(context))
             guard meal.modelContext != nil, !meal.isDeleted else { return }
             guard !r.unreadable, !r.ingredients.isEmpty else { recipeError = "Couldn't write a recipe for that."; return }
             let recipe = Recipe(title: r.title.isEmpty ? meal.title : r.title)
@@ -190,6 +192,13 @@ struct MealView: View {
                 .accessibilityLabel(title)
             Text(unit).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
         }
+    }
+
+    /// What it needs is listed for everyone eating, so it follows the number.
+    private func cookFor(_ n: Int) {
+        let f = Double(n) / Double(max(1, meal.servings))
+        meal.ingredients = meal.ingredients.map { MealIngredient(name: $0.name, quantity: $0.quantity.map { $0 * f }, unit: $0.unit) }
+        meal.servings = n
     }
 
     private func scale(_ f: Double) {

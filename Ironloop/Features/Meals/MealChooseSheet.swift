@@ -146,6 +146,7 @@ struct MealChooseSheet: View {
         m.kcal = p.kcal
         m.protein = p.protein_g
         m.recipeID = UUID(uuidString: p.recipe_id)
+        m.servings = max(1, (try? context.fetch(FetchDescriptor<MealProfile>()))?.first?.people ?? 1)
         context.insert(m)
         try? context.save()
         dismiss()

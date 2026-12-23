@@ -225,6 +225,8 @@ struct AddRecipeSheet: View {
 struct RecipeView: View {
     @Environment(\.modelContext) private var context
     @Bindable var recipe: Recipe
+    /// Amounts start scaled to this many, when opened from a meal.
+    var cookingFor: Int?
     @Query private var cabinet: [CabinetItem]
 
     @State private var servings = 2
@@ -266,7 +268,7 @@ struct RecipeView: View {
                 Button("Change this recipe", systemImage: "wand.and.stars") { altering = true }
                     .disabled(ingredients.isEmpty && recipe.steps.isEmpty)
                     .accessibilityIdentifier("recipe.alter")
-                RewriteRecipeButton(recipe: recipe) { new in
+                RewriteRecipeButton(recipe: recipe, people: servings) { new in
                     if new.id == recipe.id {
                         servings = new.servings
                         added = nil
@@ -339,7 +341,7 @@ struct RecipeView: View {
                 Button("Edit") { editing = true }
             }
         }
-        .onAppear { servings = recipe.servings }
+        .onAppear { servings = max(1, cookingFor ?? recipe.servings) }
         .fullScreenCover(isPresented: $cooking) {
             CookModeView(recipe: recipe, servings: servings)
         }

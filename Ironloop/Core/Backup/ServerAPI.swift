@@ -251,9 +251,12 @@ enum ServerAPI {
     }
 
     /// A recipe for a dish that isn't saved yet, for your headcount and without your allergens.
-    static func writeRecipe(dish: String, context: [String: Any]) async throws -> RecipeScan {
+    /// `people` is always sent: without it the server writes every recipe for two.
+    static func writeRecipe(dish: String, people: Int, context: [String: Any]) async throws -> RecipeScan {
         if testing { return MealSamples.recipe }
-        return try await post("v1/meal/recipe", meal(dish, [], context), timeout: 95)
+        var ctx = context
+        ctx["people"] = people
+        return try await post("v1/meal/recipe", meal(dish, [], ctx), timeout: 95)
     }
 
     /// A saved recipe rewritten with a change. Nothing is saved here.
@@ -261,6 +264,7 @@ enum ServerAPI {
                             request: String, context: [String: Any]) async throws -> RecipeScan {
         if testing { return MealSamples.altered(title: title, servings: servings, ingredients: ingredients, steps: steps) }
         var ctx = context
+        ctx["people"] = servings
         ctx["current_recipe"] = [
             "title": title, "servings": servings, "notes": String(notes.prefix(1000)),
             "ingredients": ingredients.map(RecipeLogic.line),
@@ -270,9 +274,10 @@ enum ServerAPI {
     }
 
     /// A fresh recipe for a dish that already has one, different from the last.
-    static func rewriteRecipe(dish: String, ingredients: [RecipeIngredient], steps: [RecipeStep], context: [String: Any]) async throws -> RecipeScan {
-        if testing { return MealSamples.altered(title: dish, servings: 2, ingredients: ingredients, steps: steps) }
+    static func rewriteRecipe(dish: String, people: Int, ingredients: [RecipeIngredient], steps: [RecipeStep], context: [String: Any]) async throws -> RecipeScan {
+        if testing { return MealSamples.altered(title: dish, servings: people, ingredients: ingredients, steps: steps) }
         var ctx = context
+        ctx["people"] = people
         ctx["previous_version"] = ["ingredients": ingredients.map(RecipeLogic.line), "steps": steps.map(\.text)]
         return try await post("v1/meal/recipe", meal(Alteration.rewritePrompt(dish: dish), [], ctx), timeout: 95)
     }

@@ -117,6 +117,7 @@ struct MealView: View {
             }
             Section {
                 TextField("Notes", text: $meal.notes, axis: .vertical)
+                    .accessibilityIdentifier("meal.notes")
             }
             if meal.eaten {
                 Section {

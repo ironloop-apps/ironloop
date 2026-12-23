@@ -20,6 +20,7 @@ struct IronloopApp: App {
         if testing { UserDefaults.standard.removeObject(forKey: Module.hiddenKey) }
         if !testing { BackupManager.applyPendingRestore() }
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
+        TapToCloseKeyboard.shared.start()
         WidgetSync.start(container: container)
         MealHealth.start(container: container)
         WeightHealth.start(container: container)

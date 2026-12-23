@@ -505,6 +505,13 @@ final class ScreenshotTests: XCTestCase {
         press("Cancel")
         tap("meal.item.Masala dosa and coffee")
         snap("92-meal")
+        // Tapping away from Notes closes the keyboard.
+        tap("meal.notes")
+        let notes = app.descendants(matching: .any).matching(identifier: "meal.notes").firstMatch
+        let focus = NSPredicate(format: "hasKeyboardFocus == true"), noFocus = NSPredicate(format: "hasKeyboardFocus == false")
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: focus, evaluatedWith: notes)], timeout: 5), .completed, "notes did not take the keyboard")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: noFocus, evaluatedWith: notes)], timeout: 5), .completed, "keyboard stayed after tapping away")
         // The question opens from the Delete button, not from the middle of the form.
         tap("meal.delete")
         XCTAssertTrue(app.staticTexts["Delete this meal?"].waitForExistence(timeout: 4), "no delete question")

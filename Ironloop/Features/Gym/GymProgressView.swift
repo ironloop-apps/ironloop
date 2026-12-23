@@ -109,6 +109,8 @@ struct GymProgressView: View {
             }
         }
         .padding(.vertical, 6)
+        // Keep each muscle button's own id; only the container is "progress.weekSets".
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("progress.weekSets")
     }
 

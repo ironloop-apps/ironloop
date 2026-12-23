@@ -53,6 +53,8 @@ struct BreakdownSheet: View {
         }
         .tint(tint)
         .presentationDetents([.medium, .large])
+        // Solid, so buttons on the screen behind don't show through the numbers.
+        .presentationBackground(Color(.systemGroupedBackground))
     }
 }
 

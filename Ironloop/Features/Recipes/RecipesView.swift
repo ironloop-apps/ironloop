@@ -280,9 +280,7 @@ struct RecipeView: View {
                             if !i.note.isEmpty { Text(i.note).font(.caption).foregroundStyle(.secondary) }
                         }
                         Spacer()
-                        Text(RecipeLogic.amount(i, base: recipe.servings, servings: servings))
-                            .font(.body.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        IngredientAmount(ingredient: i, base: recipe.servings, servings: servings)
                     }
                 }
                 if !missing.isEmpty {
@@ -356,6 +354,23 @@ struct RecipeView: View {
     }
 }
 
+/// "200 g" with "about 1 cup" under it, when the other unit is known.
+struct IngredientAmount: View {
+    let ingredient: RecipeIngredient
+    let base: Int
+    let servings: Int
+
+    var body: some View {
+        let other = KitchenMeasure.other(ingredient, base: base, servings: servings)
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(RecipeLogic.amount(ingredient, base: base, servings: servings)).font(.body.monospacedDigit())
+            if !other.isEmpty { Text(other).font(.caption.monospacedDigit()) }
+        }
+        .foregroundStyle(Color.secondary)
+        .multilineTextAlignment(.trailing)
+    }
+}
+
 /// One step at a time, big, with the screen kept on and a timer where the step needs one.
 struct CookModeView: View {
     @Environment(\.dismiss) private var dismiss
@@ -426,7 +441,7 @@ struct CookModeView: View {
                         HStack {
                             Text(i.name)
                             Spacer()
-                            Text(RecipeLogic.amount(i, base: recipe.servings, servings: servings)).foregroundStyle(.secondary)
+                            IngredientAmount(ingredient: i, base: recipe.servings, servings: servings)
                         }
                     }
                     .navigationTitle("Serves \(servings)")

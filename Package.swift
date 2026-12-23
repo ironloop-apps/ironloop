@@ -31,6 +31,7 @@ let logic = [
     "Ironloop/Core/Meds/MedForm.swift",
     "Ironloop/Core/Meds/MedScanLogic.swift",
     "Ironloop/Core/Meds/MedSchedule.swift",
+    "Ironloop/Core/Recipes/KitchenMeasure.swift",
     "Ironloop/Core/Recipes/RecipeLogic.swift",
     "Ironloop/Core/Reminders/ReminderPlan.swift",
     "Ironloop/Core/ShoppingLogic.swift",

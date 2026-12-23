@@ -138,7 +138,11 @@ struct AlterRecipeSheet: View {
         }
         Section("Ingredients, serves \(servings)") {
             ForEach(Array(r.ingredients.enumerated()), id: \.offset) { _, i in
-                LabeledContent(i.name.prefix(1).uppercased() + i.name.dropFirst(), value: RecipeLogic.amount(i, base: servings, servings: servings))
+                HStack(alignment: .firstTextBaseline) {
+                    Text(i.name.prefix(1).uppercased() + i.name.dropFirst())
+                    Spacer()
+                    IngredientAmount(ingredient: i, base: servings, servings: servings)
+                }
             }
         }
         Section("Method") {

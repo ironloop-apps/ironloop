@@ -121,3 +121,32 @@ final class AlterationTests: XCTestCase {
         XCTAssertLessThanOrEqual(Alteration.pickPrompt(title: long, why: long, question: long, request: long).count, 1500)
     }
 }
+
+final class KitchenMeasureTests: XCTestCase {
+    private func other(_ name: String, _ q: Double?, _ unit: String, note: String = "", base: Int = 2, servings: Int = 2) -> String {
+        KitchenMeasure.other(RecipeIngredient(name: name, quantity: q, unit: unit, note: note), base: base, servings: servings)
+    }
+
+    func testWeightsGetEverydayUnits() {
+        XCTAssertEqual(other("basmati rice", 190, "g"), "about 1 cup")
+        XCTAssertEqual(other("basmati rice", 190, "g", servings: 4), "about 2 cups")
+        XCTAssertEqual(other("Tomatoes", 240, "g"), "about 2 medium")
+        XCTAssertEqual(other("onion", 0.055, "kg"), "about ½ medium")
+        XCTAssertEqual(other("garlic", 12, "g"), "about 3 cloves")
+        XCTAssertEqual(other("besan", 12, "g"), "about 2 tbsp")
+        XCTAssertEqual(other("salt", 6, "g"), "about 1 tsp")
+        XCTAssertEqual(other("milk", 480, "ml"), "about 2 cups")
+        XCTAssertEqual(other("toor dal", 1, "cup"), "about 200 g")
+        XCTAssertEqual(other("coconut milk", 1, "cup"), "about 240 g")
+        XCTAssertEqual(other("ginger garlic paste", 15, "g"), "about 1 tbsp")
+    }
+
+    func testSaysNothingWhenUnsure() {
+        XCTAssertEqual(other("onion powder", 10, "g"), "")
+        XCTAssertEqual(other("egg noodles", 200, "g"), "")
+        XCTAssertEqual(other("chicken thighs", 500, "g"), "")
+        XCTAssertEqual(other("rice", 200, "g", note: "cooked"), "")
+        XCTAssertEqual(other("salt", nil, ""), "")
+        XCTAssertEqual(other("onion", 2, ""), "")
+    }
+}

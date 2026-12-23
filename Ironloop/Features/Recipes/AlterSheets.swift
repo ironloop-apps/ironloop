@@ -62,6 +62,8 @@ struct AlterRecipeSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     let recipe: Recipe
+    /// How many it's being cooked for; the changed recipe is written for that many.
+    let servings: Int
     let onSaved: (Recipe) -> Void
 
     @State private var picked: Set<String> = []
@@ -102,7 +104,7 @@ struct AlterRecipeSheet: View {
 
     @ViewBuilder
     private func review(_ r: ServerAPI.RecipeScan) -> some View {
-        let servings = max(1, r.servings ?? recipe.servings)
+        let servings = max(1, r.servings ?? servings)
         let changes = Alteration.changes(from: recipe.ingredients, servings: recipe.servings, to: r.ingredients, servings: servings)
         Section {
             VStack(alignment: .leading, spacing: 4) {
@@ -181,11 +183,14 @@ struct AlterRecipeSheet: View {
 
     private func alter() async {
         let asked = request
+        let scaled = recipe.ingredients.map { i in
+            RecipeIngredient(name: i.name, quantity: RecipeLogic.scaled(i.quantity, from: recipe.servings, to: servings), unit: i.unit, note: i.note)
+        }
         working = true
         error = nil
         defer { working = false }
         do {
-            let r = try await ServerAPI.alterRecipe(title: recipe.title, servings: recipe.servings, ingredients: recipe.ingredients, steps: recipe.steps,
+            let r = try await ServerAPI.alterRecipe(title: recipe.title, servings: servings, ingredients: scaled, steps: recipe.steps,
                                                     notes: recipe.notes, request: asked, context: MealContext.build(context))
             guard !r.unreadable, !r.ingredients.isEmpty, !r.steps.isEmpty else { error = "Couldn't make that change. Try saying it another way."; return }
             applied = asked
@@ -196,7 +201,7 @@ struct AlterRecipeSheet: View {
     }
 
     private func fill(_ target: Recipe, with r: ServerAPI.RecipeScan) {
-        target.servings = max(1, r.servings ?? recipe.servings)
+        target.servings = max(1, r.servings ?? servings)
         target.minutes = r.minutes ?? recipe.minutes
         target.ingredients = r.ingredients
         target.steps = r.steps

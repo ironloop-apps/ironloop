@@ -209,7 +209,7 @@ struct AddRecipeSheet: View {
 
     private func finish(_ r: ServerAPI.RecipeScan, source: String) {
         let recipe = Recipe(title: r.title)
-        recipe.servings = max(1, r.servings ?? 2)
+        recipe.servings = max(1, r.servings ?? 1)
         recipe.minutes = r.minutes
         recipe.source = source.trimmingCharacters(in: .whitespacesAndNewlines)
         recipe.ingredients = r.ingredients
@@ -228,8 +228,10 @@ struct RecipeView: View {
     /// Amounts start scaled to this many, when opened from a meal.
     var cookingFor: Int?
     @Query private var cabinet: [CabinetItem]
+    @Query private var profiles: [MealProfile]
 
-    @State private var servings = 2
+    @State private var servings = 1
+    @State private var opened = false
     @State private var cooking = false
     @State private var editing = false
     @State private var planning = false
@@ -341,7 +343,13 @@ struct RecipeView: View {
                 Button("Edit") { editing = true }
             }
         }
-        .onAppear { servings = max(1, cookingFor ?? recipe.servings) }
+        .onAppear {
+            // Once, so coming back from cooking keeps the number you picked. One portion unless
+            // you've said you cook for more; the recipe's own number only sets the scale.
+            guard !opened else { return }
+            opened = true
+            servings = max(1, cookingFor ?? profiles.first?.people ?? 1)
+        }
         .fullScreenCover(isPresented: $cooking) {
             CookModeView(recipe: recipe, servings: servings)
         }
@@ -352,7 +360,7 @@ struct RecipeView: View {
             PlanRecipeSheet(recipe: recipe, servings: servings).presentationDetents([.medium])
         }
         .sheet(isPresented: $altering) {
-            AlterRecipeSheet(recipe: recipe) { r in
+            AlterRecipeSheet(recipe: recipe, servings: servings) { r in
                 if r.id == recipe.id {
                     servings = r.servings
                     added = nil
@@ -506,7 +514,7 @@ struct RecipeEditView: View {
     let onSaved: (Recipe) -> Void
 
     @State private var title = ""
-    @State private var servings = 2
+    @State private var servings = 1
     @State private var minutes = ""
     @State private var ingredients = ""
     @State private var steps = ""

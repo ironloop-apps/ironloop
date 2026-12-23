@@ -131,6 +131,7 @@ struct CabinetView: View {
     }
 
     private func throwOut(_ item: CabinetItem) {
+        throwing = nil
         context.delete(item)
         try? context.save()
         CabinetNotifier.reschedule(context: context)

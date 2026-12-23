@@ -249,6 +249,17 @@ struct RecipeView: View {
         cabinet.filter { $0.kindRaw == CabinetKind.home.rawValue && $0.quantity > 0 }.map(\.name)
     }
 
+    /// Deleted only after this screen is gone: reading a deleted recipe crashes.
+    private func close() {
+        let context = self.context, recipe = self.recipe
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            context.delete(recipe)
+            try? context.save()
+        }
+    }
+
     var body: some View {
         let ingredients = recipe.ingredients
         let missing = RecipeLogic.missing(ingredients, have: stock)
@@ -357,7 +368,7 @@ struct RecipeView: View {
         .fullScreenCover(isPresented: $cooking) {
             CookModeView(recipe: recipe, servings: servings)
         }
-        .sheet(isPresented: $editing, onDismiss: { if deleted { dismiss() } }) {
+        .sheet(isPresented: $editing, onDismiss: { if deleted { close() } }) {
             RecipeEditView(recipe: recipe, onSaved: { _ in }, onDelete: { deleted = true })
         }
         .sheet(isPresented: $planning) {
@@ -516,8 +527,8 @@ struct RecipeEditView: View {
     @Environment(\.dismiss) private var dismiss
     let recipe: Recipe?
     let onSaved: (Recipe) -> Void
-    /// Called after the recipe is deleted, so a screen showing it can close too.
-    var onDelete: (() -> Void)? = nil
+    /// Asked to delete it. The screen showing the recipe does that, once it has closed.
+    var onDelete: () -> Void = {}
 
     @State private var title = ""
     @State private var servings = 1
@@ -546,8 +557,7 @@ struct RecipeEditView: View {
                         Button("Delete recipe", role: .destructive) { confirmDelete = true }
                             .confirmationDialog("Delete this recipe?", isPresented: $confirmDelete, titleVisibility: .visible) {
                                 Button("Delete", role: .destructive) {
-                                    if let recipe { context.delete(recipe); try? context.save() }
-                                    onDelete?()
+                                    onDelete()
                                     dismiss()
                                 }
                             }

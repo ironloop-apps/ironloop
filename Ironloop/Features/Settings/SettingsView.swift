@@ -168,7 +168,11 @@ struct SettingsView: View {
                 }
                 Button {
                     Task {
-                        if await backup.wouldReplace() == true { confirmReplace = true } else { await backup.backUp() }
+                        switch await backup.wouldReplace() {
+                        case true?: confirmReplace = true
+                        case false?: await backup.backUp()
+                        case nil: backup.message = "Couldn't ask your server whether it already has a backup, so nothing was sent. Try again."
+                        }
                     }
                 } label: {
                     HStack {
@@ -193,7 +197,7 @@ struct SettingsView: View {
 
             Section {
                 if showCode {
-                    Text(backup.recoveryCode)
+                    Text(backup.recoveryCode ?? "Not readable right now. Try again in a moment.")
                         .font(.system(.body, design: .monospaced).weight(.semibold))
                         .textSelection(.enabled)
                     Text("Write this down and keep it somewhere safe, away from your phone. Without it, a backup can't be opened on a new phone — by anyone, including you.")

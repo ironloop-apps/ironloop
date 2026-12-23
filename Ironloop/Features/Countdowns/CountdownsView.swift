@@ -57,6 +57,7 @@ struct CountdownsView: View {
         .confirmationDialog("Delete \(deleting?.title ?? "this countdown")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { c in
             Button("Delete", role: .destructive) {
+                deleting = nil
                 context.delete(c)
                 try? context.save()
             }

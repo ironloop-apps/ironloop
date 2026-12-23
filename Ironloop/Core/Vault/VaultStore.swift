@@ -153,7 +153,7 @@ final class VaultStore: ObservableObject {
     /// wrapped with the backup key, or a new one. A wrapped copy is always kept so backups can restore it.
     private func normalKeyForUnlock() throws -> SymmetricKey {
         let wrappedURL = dir(.normal).appendingPathComponent("key.wrapped")
-        let backupKey = BackupManager.shared.key
+        let backupKey = try BackupManager.shared.key()
         let wrapped = (try? Data(contentsOf: wrappedURL))
             .flatMap { try? VaultCrypto.open($0, key: backupKey) }.map { SymmetricKey(data: $0) }
         if let key = try VaultKeychain.readNormal(reason: "Open your vault") {
@@ -161,8 +161,9 @@ final class VaultStore: ObservableObject {
                 try VaultKeychain.replaceNormal(wrapped)
                 return wrapped
             }
-            if !FileManager.default.fileExists(atPath: wrappedURL.path) {
-                try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
+            // missing, or sealed with an older backup key: the next backup could not be opened from it
+            if wrapped != key, (try? loadIndex(.normal, key: key)) != nil {
+                try? VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
                     .write(to: wrappedURL, options: [.atomic, .completeFileProtection])
             }
             return key
@@ -190,7 +191,9 @@ final class VaultStore: ObservableObject {
             return true
         }
         do {
-            if let data = try? Data(contentsOf: wrappedKeyURL) {
+            // unreadable is not new: setting it up again would write over what is there
+            if FileManager.default.fileExists(atPath: wrappedKeyURL.path) || FileManager.default.fileExists(atPath: indexURL(.hidden).path) {
+                let data = try Data(contentsOf: wrappedKeyURL)
                 let wrapped = try JSONDecoder().decode(VaultCrypto.WrappedKey.self, from: data)
                 let key = try wrapped.unwrap(passcode: passcode)
                 hiddenKey = key
@@ -244,8 +247,14 @@ final class VaultStore: ObservableObject {
         return true
     }
 
-    func delete(_ entry: VaultEntry, tier: VaultTier) {
-        guard isOpen(tier) else { return }
+    /// The entry as it is now; screens hold on to older copies.
+    func current(_ entry: VaultEntry, tier: VaultTier) -> VaultEntry {
+        (tier == .normal ? normal : hidden).first { $0.id == entry.id } ?? entry
+    }
+
+    /// False when it is still there.
+    func delete(_ entry: VaultEntry, tier: VaultTier) -> Bool {
+        guard isOpen(tier) else { return false }
         let before = (normal, hidden)
         switch tier {
         case .normal: normal.removeAll { $0.id == entry.id }
@@ -254,9 +263,14 @@ final class VaultStore: ObservableObject {
         // the list first: an entry must not stay behind without its scans
         do { try saveIndex(tier) } catch {
             (normal, hidden) = before
-            return
+            return false
         }
-        for f in entry.files { try? FileManager.default.removeItem(at: fileURL(f, tier)) }
+        removeFiles(entry.files, tier: tier)
+        return true
+    }
+
+    func removeFiles(_ ids: [UUID], tier: VaultTier) {
+        for id in ids { try? FileManager.default.removeItem(at: fileURL(id, tier)) }
     }
 
     func addFile(_ data: Data, tier: VaultTier) -> UUID? {

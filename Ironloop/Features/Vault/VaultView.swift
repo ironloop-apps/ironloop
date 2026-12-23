@@ -43,7 +43,10 @@ struct VaultView: View {
             }
         }
         .onChange(of: phase) { _, new in
-            if new == .background { store.lock() }
+            if new == .background {
+                store.lock()
+                askPasscode = false
+            }
         }
         .onChange(of: store.isUnlocked) { _, unlocked in
             // Entries saved before reminders existed get their calendar entry now.
@@ -52,7 +55,7 @@ struct VaultView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             captured = UIScreen.main.isCaptured
         }
-        .onDisappear { store.lockHidden() }
+        .onDisappear { store.lock() }
         .sheet(isPresented: $askPasscode) {
             PasscodeSheet(firstTime: !store.hasHiddenSection) { code in store.unlockHidden(passcode: code) }
                 .presentationDetents([.medium])
@@ -248,6 +251,15 @@ private extension View {
     func vaultGate(_ store: VaultStore, _ tier: VaultTier) -> some View { modifier(VaultGate(store: store, tier: tier)) }
 }
 
+/// The camera sits above every other cover, with a page of a document on it.
+private struct CoveredWhileAway: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content.overlay { if phase != .active { PrivacyCover() } }
+    }
+}
+
 /// Leaving the app locks the vault under an open sheet as well. The sheet stays, covered,
 /// with what was typed on it, and asks for the lock again.
 private struct VaultGate: ViewModifier {
@@ -304,12 +316,21 @@ private struct VaultGate: ViewModifier {
 struct VaultDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: VaultStore
-    let entry: VaultEntry
+    private let opened: VaultEntry
     let tier: VaultTier
+    /// Follows edits, so a second one starts from the first.
+    private var entry: VaultEntry { store.current(opened, tier: tier) }
+    @State private var notDeleted = false
     @State private var editing = false
     @State private var copied: String?
     @State private var reveal = false
     @State private var confirmDelete = false
+
+    init(store: VaultStore, entry: VaultEntry, tier: VaultTier) {
+        self.store = store
+        opened = entry
+        self.tier = tier
+    }
 
     var body: some View {
         NavigationStack {
@@ -356,10 +377,16 @@ struct VaultDetailView: View {
                     Button("Delete", role: .destructive) { confirmDelete = true }
                         .confirmationDialog("Delete \(entry.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
                             Button("Delete", role: .destructive) {
-                                store.delete(entry, tier: tier)
-                                VaultReminders.remove(entry)
+                                let gone = entry
+                                guard store.delete(gone, tier: tier) else { notDeleted = true; return }
+                                VaultReminders.remove(gone)
                                 dismiss()
                             }
+                        }
+                        .alert("Not deleted", isPresented: $notDeleted) {
+                            Button("OK", role: .cancel) {}
+                        } message: {
+                            Text("Your phone couldn't write the change. The entry is still here; try again.")
                         }
                 }
             }
@@ -462,6 +489,7 @@ struct VaultEditView: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var scanning = false
     @State private var problem: String?
+    @State private var loaded = false
 
     var body: some View {
         NavigationStack {
@@ -529,7 +557,13 @@ struct VaultEditView: View {
             .navigationTitle(entry == nil ? "Add to \(tier == .hidden ? "hidden" : "vault")" : "Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        // scans are written as they are taken
+                        store.removeFiles(files.filter { !(entry?.files ?? []).contains($0) }, tier: tier)
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
@@ -552,7 +586,9 @@ struct VaultEditView: View {
                     }
                 }
                 .ignoresSafeArea()
+                .modifier(CoveredWhileAway())
             }
+            .interactiveDismissDisabled(isChanged)
             .onChange(of: picks) { _, items in
                 Task {
                     for item in items {
@@ -566,6 +602,9 @@ struct VaultEditView: View {
                 }
             }
             .onAppear {
+                // only once: coming back from the camera must not undo what was typed
+                guard !loaded else { return }
+                loaded = true
                 guard let entry else { return }
                 kind = entry.kind
                 title = entry.title
@@ -573,6 +612,11 @@ struct VaultEditView: View {
                 files = entry.files
             }
         }
+    }
+
+    private var isChanged: Bool {
+        title != (entry?.title ?? "") || files != (entry?.files ?? [])
+            || fields.filter { !$0.value.isEmpty } != (entry?.fields ?? [:]).filter { !$0.value.isEmpty }
     }
 
     private func binding(_ key: String) -> Binding<String> {

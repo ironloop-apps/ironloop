@@ -7,22 +7,34 @@ import UIKit
 enum PlainKeychain {
     private static let service = "ironloop.app"
 
-    static func get(_ account: String) -> Data? {
+    static func get(_ account: String) -> Data? { (try? read(account)) ?? nil }
+
+    /// Nil only when it was never saved; a Keychain that can't be read right now throws.
+    static func read(_ account: String) throws -> Data? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: account, kSecReturnData as String: true]
         var out: AnyObject?
-        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw CocoaError(.fileReadNoPermission) }
+        return out as? Data
     }
 
-    static func set(_ data: Data?, _ account: String) {
+    /// False when the Keychain refused it.
+    @discardableResult
+    static func set(_ data: Data?, _ account: String) -> Bool {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
-        SecItemDelete(base as CFDictionary)
-        guard let data else { return }
-        var add = base
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        guard let data else {
+            SecItemDelete(base as CFDictionary)
+            return true
+        }
+        // changed in place, so a failure never leaves the phone without the old one
+        let content: [String: Any] = [kSecValueData as String: data,
+                                      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let updated = SecItemUpdate(base as CFDictionary, content as CFDictionary)
+        guard updated == errSecItemNotFound else { return updated == errSecSuccess }
+        return SecItemAdd(base.merging(content) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 }
 
@@ -62,20 +74,20 @@ final class BackupManager: ObservableObject {
     private static var slot: String { Hardware.isPad ? "app-ipad" : "app" }
     /// Where a restore looks: this device's own backup first, then the iPhone's.
     private static var restoreSlots: [String] { slot == "app" ? ["app"] : [slot, "app"] }
-    /// SwiftData keeps large photos (marked external storage) in this folder beside the store.
-    nonisolated static let externalDataPath = ".default_SUPPORT/_EXTERNAL_DATA"
     private var appSupport: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
-    private var pendingDir: URL { appSupport.appendingPathComponent("PendingRestore", isDirectory: true) }
+    private var pendingDir: URL { appSupport.appendingPathComponent(RestoreSwap.pendingName, isDirectory: true) }
 
     /// The backup key, created on first use. Shown to the user once as a recovery code.
-    var key: SymmetricKey {
-        if let d = PlainKeychain.get("backup.key") { return SymmetricKey(data: d) }
+    /// Throws rather than making another one when it can't be read: a second key would make the
+    /// code that was written down useless.
+    func key() throws -> SymmetricKey {
+        if let d = try PlainKeychain.read("backup.key") { return SymmetricKey(data: d) }
         let k = SymmetricKey(size: .bits256)
-        PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key")
+        guard PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key") else { throw CocoaError(.fileWriteNoPermission) }
         return k
     }
 
-    var recoveryCode: String { BackupArchive.recoveryCode(for: key) }
+    var recoveryCode: String? { (try? key()).map(BackupArchive.recoveryCode) }
 
     // MARK: Back up
 
@@ -98,6 +110,8 @@ final class BackupManager: ObservableObject {
     func wouldReplace() async -> Bool? {
         guard lastBackup == nil else { return false }
         guard var req = ServerConfig.request("v1/backup/\(Self.slot)/info") else { return nil }
+        running = true
+        defer { running = false }
         req.timeoutInterval = 15
         struct Info: Decodable { let versions: [String]? }
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -120,7 +134,7 @@ final class BackupManager: ObservableObject {
         running = true
         defer { running = false }
         do {
-            let sealed = try VaultCrypto.seal(BackupArchive.pack(try collect()), key: key)
+            let sealed = try VaultCrypto.seal(BackupArchive.pack(try collect()), key: try key())
             req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let (_, resp) = try await URLSession.shared.upload(for: req, from: sealed)
             guard (resp as? HTTPURLResponse)?.statusCode == 201 else { throw URLError(.badServerResponse) }
@@ -135,7 +149,7 @@ final class BackupManager: ObservableObject {
     private func collect() throws -> [(path: String, data: Data)] {
         var files: [(String, Data)] = []
         if let db = try snapshotDatabase() { files.append(("db/default.store", db)) }
-        let external = appSupport.appendingPathComponent(Self.externalDataPath, isDirectory: true)
+        let external = appSupport.appendingPathComponent(RestoreSwap.externalDataPath, isDirectory: true)
         if let names = try? FileManager.default.contentsOfDirectory(atPath: external.path) {
             for name in names where !name.hasPrefix(".") {
                 files.append(("external/" + name, try Data(contentsOf: external.appendingPathComponent(name))))
@@ -206,11 +220,13 @@ final class BackupManager: ObservableObject {
             for f in files {
                 let url = staging.appendingPathComponent(f.path)
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try f.data.write(to: url, options: .completeFileProtection)
+                // the database is also opened behind the lock screen, by reminders and widgets
+                try f.data.write(to: url, options: f.path.hasPrefix("vault/") ? .completeFileProtection : .completeFileProtectionUntilFirstUserAuthentication)
             }
+            // the key first: without it the restored vault could not be opened
+            guard PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key") else { throw CocoaError(.fileWriteNoPermission) }
             try? FileManager.default.removeItem(at: pendingDir)
             try FileManager.default.moveItem(at: staging, to: pendingDir)
-            PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key")
             lastBackup = .now
             UserDefaults.standard.set(lastBackup, forKey: "backup.last")
             message = "Restored. Close and reopen Ironloop to finish."
@@ -226,30 +242,6 @@ final class BackupManager: ObservableObject {
 
     /// Called at launch before the database opens: moves a staged restore into place.
     nonisolated static func applyPendingRestore() {
-        let fm = FileManager.default
-        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let pending = support.appendingPathComponent("PendingRestore", isDirectory: true)
-        guard fm.fileExists(atPath: pending.path) else { return }
-        let db = pending.appendingPathComponent("db/default.store")
-        if fm.fileExists(atPath: db.path) {
-            for suffix in ["", "-wal", "-shm"] {
-                try? fm.removeItem(at: support.appendingPathComponent("default.store" + suffix))
-            }
-            try? fm.moveItem(at: db, to: support.appendingPathComponent("default.store"))
-        }
-        let external = pending.appendingPathComponent("external")
-        if fm.fileExists(atPath: external.path) {
-            let dest = support.appendingPathComponent(externalDataPath)
-            try? fm.removeItem(at: dest)
-            try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? fm.moveItem(at: external, to: dest)
-        }
-        let vault = pending.appendingPathComponent("vault")
-        if fm.fileExists(atPath: vault.path) {
-            let dest = support.appendingPathComponent("Vault")
-            try? fm.removeItem(at: dest)
-            try? fm.moveItem(at: vault, to: dest)
-        }
-        try? fm.removeItem(at: pending)
+        RestoreSwap.apply(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
     }
 }

@@ -450,6 +450,10 @@ final class ScreenshotTests: XCTestCase {
         back()
         tap("health.report.0")
         snap("62-health-report")
+        back()
+        app.swipeDown()
+        tap("health.doctor")
+        snap("62b-doctor-summary")
     }
 
     func testBodyTour() {

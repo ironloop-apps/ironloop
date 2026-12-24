@@ -13,11 +13,15 @@ enum CaptureSorter {
         while let running = current { await running.value }
         // Leaving the app no longer cuts the answer off (it takes a few seconds).
         var background = UIBackgroundTaskIdentifier.invalid
-        let task = Task { await pass(context) }
+        // It clears itself as its last step: anyone waiting must never find a finished one still
+        // here, or they would ask it again and again without letting the app go on.
+        let task = Task {
+            await pass(context)
+            current = nil
+        }
         background = UIApplication.shared.beginBackgroundTask(withName: "Sort note") { task.cancel() }
         current = task
         await task.value
-        current = nil
         UIApplication.shared.endBackgroundTask(background)
     }
 

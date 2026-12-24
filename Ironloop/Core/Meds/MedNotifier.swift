@@ -22,7 +22,7 @@ enum MedNotifier {
     }
 
     @MainActor
-    static func reschedule(context: ModelContext) {
+    static func reschedule(context: ModelContext, rebalanceCapture: Bool = true) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
         // Reminders come from one device; the others stay quiet.
         guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
@@ -59,13 +59,14 @@ enum MedNotifier {
                 c.body = "Open Ironloop so your reminders keep coming."
                 c.threadIdentifier = "meds"
                 return UNNotificationRequest(identifier: item.id, content: c, trigger: trigger)
-            case .habit:
+            case .habit, .capture:
                 return nil
             }
         }
 
         // Snoozes ("medsnooze-") are left alone; they're cancelled when the dose is logged.
         PendingReminders.replace(prefix: prefix, with: requests)
+        if rebalanceCapture { CaptureNotifier.reschedule(context: context) }
         let center = UNUserNotificationCenter.current()
         // A nudge for a dose that's now logged may already be on screen: clear it.
         center.getDeliveredNotifications { delivered in

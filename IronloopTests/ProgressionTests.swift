@@ -198,3 +198,124 @@ final class SetCarryTests: XCTestCase {
         XCTAssertEqual(SetCarry.followers(after: 3, old: 45, in: rows), [])
     }
 }
+
+final class UntouchedWorkoutTests: XCTestCase {
+    private func sampleState(
+        order: [String] = ["goblet-squat", "db-bench-press"],
+        weight: Double = 20,
+        reps: Int = 10,
+        done: Bool = false,
+        distanceKm: Double? = nil,
+        incline: Double? = nil
+    ) -> UntouchedWorkout.State {
+        UntouchedWorkout.State(
+            order: order,
+            sets: [
+                .init(exerciseID: "goblet-squat", index: 0, weight: weight, reps: reps, done: done, distanceKm: distanceKm, incline: incline),
+                .init(exerciseID: "db-bench-press", index: 0, weight: 15, reps: 10, done: false, distanceKm: nil, incline: nil),
+            ]
+        )
+    }
+
+    func testUntouchedSessionMatchesInitialFingerprint() {
+        let initial = sampleState()
+        let fp = UntouchedWorkout.fingerprint(initial)
+        XCTAssertTrue(UntouchedWorkout.isUntouched(current: initial, initialFingerprint: fp))
+        // Row order in the sets array does not matter.
+        let reorderedArray = UntouchedWorkout.State(order: initial.order, sets: initial.sets.reversed())
+        XCTAssertTrue(UntouchedWorkout.isUntouched(current: reorderedArray, initialFingerprint: fp))
+    }
+
+    func testTickingTypingOrEditingMarksSessionTouched() {
+        let initial = sampleState()
+        let fp = UntouchedWorkout.fingerprint(initial)
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(done: true), initialFingerprint: fp))
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(weight: 22.5), initialFingerprint: fp))
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(weight: 20.0004), initialFingerprint: fp))
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(reps: 12), initialFingerprint: fp))
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(distanceKm: 1.5), initialFingerprint: fp))
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(incline: 3), initialFingerprint: fp))
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(order: ["db-bench-press", "goblet-squat"]), initialFingerprint: fp))
+
+        // Added set or exercise also marks the session touched.
+        let addedSet = UntouchedWorkout.State(
+            order: initial.order,
+            sets: initial.sets + [.init(exerciseID: "goblet-squat", index: 1, weight: 20, reps: 10, done: false, distanceKm: nil, incline: nil)]
+        )
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: addedSet, initialFingerprint: fp))
+
+        let addedExercise = UntouchedWorkout.State(
+            order: initial.order + ["plank"],
+            sets: initial.sets + [.init(exerciseID: "plank", index: 0, weight: 0, reps: 30, done: false, distanceKm: nil, incline: nil)]
+        )
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: addedExercise, initialFingerprint: fp))
+    }
+
+    func testMissingInitialFingerprintNeverDiscards() {
+        XCTAssertFalse(UntouchedWorkout.isUntouched(current: sampleState(), initialFingerprint: nil))
+    }
+}
+
+final class RestAlertScheduleTests: XCTestCase {
+    func testSchedulesRemainingTimeOnlyWhenAuthorizedAndStillRunning() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(RestAlertSchedule.delay(until: now.addingTimeInterval(45), now: now, authorized: true) ?? 0, 45, accuracy: 0.001)
+        XCTAssertNil(RestAlertSchedule.delay(until: now, now: now, authorized: true))
+        XCTAssertNil(RestAlertSchedule.delay(until: now.addingTimeInterval(-5), now: now, authorized: true))
+        XCTAssertNil(RestAlertSchedule.delay(until: now.addingTimeInterval(45), now: now, authorized: false))
+    }
+}
+
+final class WorkoutLinkPolicyTests: XCTestCase {
+    func testDeepLinkDuringWorkoutAsksUnlessAlreadyInLiveWorkoutForGym() {
+        XCTAssertEqual(WorkoutLinkPolicy.decide(workoutOnScreen: false, isLiveWorkout: false, opensGym: false), .openNow)
+        XCTAssertEqual(WorkoutLinkPolicy.decide(workoutOnScreen: true, isLiveWorkout: true, opensGym: true), .stayInWorkout)
+        XCTAssertEqual(WorkoutLinkPolicy.decide(workoutOnScreen: true, isLiveWorkout: true, opensGym: false), .askToLeave)
+        XCTAssertEqual(WorkoutLinkPolicy.decide(workoutOnScreen: true, isLiveWorkout: false, opensGym: true), .askToLeave)
+        XCTAssertEqual(WorkoutLinkPolicy.decide(workoutOnScreen: true, isLiveWorkout: false, opensGym: false), .askToLeave)
+    }
+
+    func testLeaveDialogBothAnswersAndExpiry() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // Answer 1: "Open ..." -> dialogDismissed afterwards must NOT cancel the deferred link.
+        var leave = WorkoutLinkSwitch<String>()
+        leave.ask("meds")
+        XCTAssertEqual(leave.confirmLeave(now: t0), "meds")
+        XCTAssertFalse(leave.dialogDismissed())
+        let flushed = leave.flush(now: t0.addingTimeInterval(0.5))
+        XCTAssertEqual(flushed.target, "meds")
+        XCTAssertFalse(flushed.expired)
+        // Second flush is a no-op.
+        XCTAssertNil(leave.flush(now: t0.addingTimeInterval(1)).target)
+
+        // Answer 2: "Keep working out" or dismissing outside clears everything.
+        var stay = WorkoutLinkSwitch<String>()
+        stay.ask("meds")
+        XCTAssertTrue(stay.cancel())
+        XCTAssertFalse(stay.dialogDismissed())
+        XCTAssertNil(stay.flush(now: t0.addingTimeInterval(0.5)).target)
+
+        var outside = WorkoutLinkSwitch<String>()
+        outside.ask("capture")
+        XCTAssertTrue(outside.dialogDismissed())
+        XCTAssertNil(outside.confirming)
+        XCTAssertNil(outside.flush(now: t0.addingTimeInterval(0.5)).target)
+
+        // Waiting link must not fire hours later.
+        var late = WorkoutLinkSwitch<String>()
+        late.ask("meds")
+        _ = late.confirmLeave(now: t0)
+        let expired = late.flush(now: t0.addingTimeInterval(7200))
+        XCTAssertNil(expired.target)
+        XCTAssertTrue(expired.expired)
+
+        // Unanswered confirmation clears when workout closes so it cannot fire on a later workout.
+        var unanswered = WorkoutLinkSwitch<String>()
+        unanswered.ask("dues")
+        let cleared = unanswered.flush(now: t0)
+        XCTAssertNil(cleared.target)
+        XCTAssertTrue(cleared.expired)
+        XCTAssertNil(unanswered.confirming)
+    }
+}

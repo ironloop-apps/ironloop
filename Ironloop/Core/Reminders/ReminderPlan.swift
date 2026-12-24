@@ -19,15 +19,20 @@ enum ReminderPlan {
         let reminder: Int
     }
 
-    enum Kind: Equatable { case dose, nag, keepGoing, habit }
+    struct CaptureInput: Equatable {
+        let id: UUID
+        let remindAt: Date
+    }
+
+    enum Kind: Equatable { case dose, nag, keepGoing, habit, capture }
 
     struct Item: Equatable {
         let id: String
         let kind: Kind
         let fireAt: Date
-        /// Medicine or habit this is about (nil for keepGoing).
+        /// Medicine, habit or capture item this is about (nil for keepGoing).
         let subject: UUID?
-        /// The dose time or the habit's day.
+        /// The dose time, the habit's day or the capture reminder time.
         let slot: Date?
         /// Other medicines due at the same moment, sharing this one reminder.
         var others: [UUID] = []
@@ -36,9 +41,53 @@ enum ReminderPlan {
         var subjects: [UUID] { (subject.map { [$0] } ?? []) + others }
     }
 
+    struct OtherRequest: Equatable {
+        let id: String
+        let fireAt: Date
+    }
+
+    struct SwapPlan: Equatable {
+        let evictCaptureIDs: [String]
+        let keepCount: Int
+    }
+
+    static let iosNotificationLimit = 64
     static let nagAfter: TimeInterval = 30 * 60
     static let nagHorizon: TimeInterval = 12 * 3600
     static let medHorizonDays = 14
+
+    /// How many notification slots Capture can safely take out of iOS's 64-request cap,
+    /// leaving 1 slot for the rest/cooking timer when none is currently scheduled.
+    static func availableSlots(limit: Int = iosNotificationLimit, usedByOthers: Int, hasRestTimer: Bool) -> Int {
+        let reserve = hasRestTimer ? 0 : 1
+        return max(0, limit - usedByOthers - reserve)
+    }
+
+    /// Fits a section's requests within iOS's 64-request limit, evicting furthest-out capture
+    /// reminders first so medicines and other sections always win over capture reminders.
+    static func swapPlan(
+        limit: Int = iosNotificationLimit,
+        prefix: String,
+        capturePrefix: String,
+        restID: String,
+        others: [OtherRequest],
+        requestCount: Int
+    ) -> SwapPlan {
+        let hasRest = prefix == restID || others.contains { $0.id.hasPrefix(restID) }
+        let cap = limit - (hasRest ? 0 : 1)
+        var excess = others.count + requestCount - cap
+        var evict: [String] = []
+        if excess > 0, prefix != capturePrefix {
+            evict = others
+                .filter { $0.id.hasPrefix(capturePrefix) }
+                .sorted { ($0.fireAt, $0.id) > ($1.fireAt, $1.id) }
+                .prefix(excess)
+                .map(\.id)
+            excess -= evict.count
+        }
+        let keepCount = excess > 0 ? max(0, requestCount - excess) : requestCount
+        return SwapPlan(evictCaptureIDs: evict, keepCount: keepCount)
+    }
 
     static func doseKey(_ med: UUID, _ time: Date) -> String {
         "\(med.uuidString)@\(Int(time.timeIntervalSince1970))"
@@ -104,5 +153,30 @@ enum ReminderPlan {
             }
         }
         return Array(items.sorted { $0.fireAt < $1.fireAt }.prefix(budget))
+    }
+
+    /// Capture reminders, soonest first. When more items are waiting than `budget` allows,
+    /// the last slot asks you to open the app so the rest can be scheduled.
+    static func capture(_ items: [CaptureInput], now: Date, budget: Int) -> [Item] {
+        guard budget > 0 else { return [] }
+        let upcoming = items
+            .filter { $0.remindAt > now }
+            .sorted { ($0.remindAt, $0.id.uuidString) < ($1.remindAt, $1.id.uuidString) }
+        guard !upcoming.isEmpty else { return [] }
+        if upcoming.count <= budget {
+            return upcoming.map {
+                Item(id: "cap-\($0.id.uuidString)", kind: .capture, fireAt: $0.remindAt, subject: $0.id, slot: $0.remindAt)
+            }
+        }
+        guard budget > 1 else {
+            return [Item(id: "cap-keepgoing", kind: .keepGoing, fireAt: upcoming[0].remindAt, subject: nil, slot: nil)]
+        }
+        var kept: [Item] = upcoming.prefix(budget - 1).map {
+            Item(id: "cap-\($0.id.uuidString)", kind: .capture, fireAt: $0.remindAt, subject: $0.id, slot: $0.remindAt)
+        }
+        if let last = kept.last {
+            kept.append(Item(id: "cap-keepgoing", kind: .keepGoing, fireAt: last.fireAt.addingTimeInterval(3600), subject: nil, slot: nil))
+        }
+        return kept
     }
 }

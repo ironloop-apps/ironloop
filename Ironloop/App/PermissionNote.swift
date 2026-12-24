@@ -37,6 +37,9 @@ struct PermissionNote: View {
     let kind: Kind
     /// In a list or form, which draw their own card.
     var plain = false
+    /// Hide on devices with "Reminders on this device" off (false for device-local alerts like rest timers).
+    var onlyIfRemindersHere = true
+    var message: String? = nil
     /// Asks for it, when iOS hasn't asked yet.
     var onAllow: () async -> Void = {}
 
@@ -47,7 +50,7 @@ struct PermissionNote: View {
     }
 
     var body: some View {
-        if status != .fine, DeviceSettings.remindersHere {
+        if status != .fine, !onlyIfRemindersHere || DeviceSettings.remindersHere {
             if plain { row } else {
                 row
                     .padding(16)
@@ -72,6 +75,7 @@ struct PermissionNote: View {
     }
 
     private var text: String {
+        if let message { return message }
         switch kind {
         case .notifications: "Notifications are off for Ironloop, so no reminders will come."
         case .calendar: status == .ask ? "Ironloop needs your calendar to remind you of bills and warranties."

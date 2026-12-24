@@ -36,9 +36,11 @@ struct HomeView: View {
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
             guard let target else { return }
             DeepLink.shared.target = nil
-            switch target {
-            case .module(let m): path = [m]
-            case .capture: path = []; capturing = true
+            DeepLink.route(target) { dest in
+                switch dest {
+                case .module(let m): capturing = false; path = [m]
+                case .capture: path = []; capturing = true
+                }
             }
         }
         .onChange(of: phase) { _, new in
@@ -122,11 +124,13 @@ struct SplitHomeView: View {
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
             guard let target else { return }
             DeepLink.shared.target = nil
-            switch target {
-            case .module(let m): pane = .module(m)
-            case .capture: pane = .capture
+            DeepLink.route(target) { dest in
+                switch dest {
+                case .module(let m): pane = .module(m)
+                case .capture: pane = .capture
+                }
+                compact = .detail
             }
-            compact = .detail
         }
         .onChange(of: size) { _, now in
             if now == .regular { compact = .detail }

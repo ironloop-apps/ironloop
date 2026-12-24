@@ -33,21 +33,43 @@ final class BackgroundHold {
 @MainActor
 enum PendingReminders {
     private static var latest: [String: Int] = [:]
+    private static var queue: Task<Void, Never>?
 
     static func replace(prefix: String, with requests: [UNNotificationRequest]) {
+        replace(prefix: prefix) { _ in requests }
+    }
+
+    /// Evaluates `build` once notification permission is granted and prior swaps have settled,
+    /// passing the remaining slots out of iOS's 64-pending-notification limit.
+    static func replace(prefix: String, build: @escaping @MainActor (_ availableSlots: Int) -> [UNNotificationRequest]) {
         let turn = next(prefix)
         let hold = BackgroundHold("Reminders")
-        Task {
-            defer { hold.end() }
+        enqueue(hold: hold) {
+            guard latest[prefix] == turn else { return }
             let center = UNUserNotificationCenter.current()
-            guard (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true else {
-                Permissions.shared.refresh()
-                return
-            }
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true
+            Permissions.shared.refresh()
+            guard granted, latest[prefix] == turn else { return }
+            let pending = await center.pendingNotificationRequests()
             guard latest[prefix] == turn else { return }
-            let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
-            guard latest[prefix] == turn else { return }
-            swap(old, for: requests)
+            let others = pending.filter { !$0.identifier.hasPrefix(prefix) }
+            let hasRest = prefix == RestNotifier.id || others.contains { $0.identifier.hasPrefix(RestNotifier.id) }
+            let available = ReminderPlan.availableSlots(
+                limit: ReminderPlan.iosNotificationLimit,
+                usedByOthers: others.count,
+                hasRestTimer: hasRest
+            )
+            let requests = build(available)
+            let plan = ReminderPlan.swapPlan(
+                prefix: prefix,
+                capturePrefix: CaptureNotifier.prefix,
+                restID: RestNotifier.id,
+                others: others.map { ReminderPlan.OtherRequest(id: $0.identifier, fireAt: nextDate($0)) },
+                requestCount: requests.count
+            )
+            let kept = Array(requests.prefix(plan.keepCount))
+            let old = pending.filter { $0.identifier.hasPrefix(prefix) }.map(\.identifier) + plan.evictCaptureIDs
+            await swap(old, for: kept)
         }
     }
 
@@ -55,12 +77,32 @@ enum PendingReminders {
     static func clear(prefixes: [String]) {
         let turns = prefixes.map { ($0, next($0)) }
         let hold = BackgroundHold("Reminders")
-        Task {
-            defer { hold.end() }
+        enqueue(hold: hold) {
             let pending = await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
             let still = turns.filter { latest[$0.0] == $0.1 }.map(\.0)
-            swap(pending.filter { id in still.contains { id.hasPrefix($0) } }, for: [])
+            let old = pending.filter { id in still.contains { id.hasPrefix($0) } }
+            guard !old.isEmpty else { return }
+            await swap(old, for: [])
         }
+    }
+
+    private static func enqueue(hold: BackgroundHold, _ work: @escaping @MainActor () async -> Void) {
+        let previous = queue
+        queue = Task { @MainActor in
+            defer { hold.end() }
+            await previous?.value
+            await work()
+        }
+    }
+
+    private static func nextDate(_ request: UNNotificationRequest) -> Date {
+        if let cal = request.trigger as? UNCalendarNotificationTrigger {
+            return cal.nextTriggerDate() ?? .distantFuture
+        }
+        if let interval = request.trigger as? UNTimeIntervalNotificationTrigger {
+            return interval.nextTriggerDate() ?? .distantFuture
+        }
+        return .distantFuture
     }
 
     private static func next(_ prefix: String) -> Int {
@@ -68,10 +110,13 @@ enum PendingReminders {
         return latest[prefix, default: 0]
     }
 
-    /// In one go, so no other swap can come in between.
-    private static func swap(_ old: [String], for new: [UNNotificationRequest]) {
+    /// In one go, waiting for every add so the next replan sees the committed requests.
+    private static func swap(_ old: [String], for new: [UNNotificationRequest]) async {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: old)
-        for r in new { center.add(r, withCompletionHandler: nil) }
+        if !old.isEmpty { center.removePendingNotificationRequests(withIdentifiers: old) }
+        for r in new { try? await center.add(r) }
+        if new.isEmpty, !old.isEmpty {
+            _ = await center.pendingNotificationRequests()
+        }
     }
 }

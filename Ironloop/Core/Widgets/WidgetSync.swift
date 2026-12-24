@@ -33,9 +33,12 @@ enum WidgetSync {
 
     /// Applies any taps queued by the widgets, then rewrites the snapshot.
     static func refresh(now: Date = .now) {
+        pending?.cancel()
         let ctx = context
         let queued = WidgetStore.drain()
-        for action in queued { apply(action, context: ctx) }
+        for action in queued {
+            apply(action, context: ctx)
+        }
         if WidgetStore.write(snapshot(context: ctx, now: now)) || !queued.isEmpty {
             WidgetCenter.shared.reloadAllTimelines()
         }

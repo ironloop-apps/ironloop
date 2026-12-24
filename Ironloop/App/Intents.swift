@@ -203,10 +203,68 @@ final class DeepLink {
 
     /// Where to go next; the home screens watch it and clear it once they've gone there.
     var target: Target?
+    /// State for links arriving while a workout screen is open.
+    private var linkSwitch = WorkoutLinkSwitch<Target>()
+    /// Link that arrived while a workout is on screen; `WorkoutView` asks before leaving.
+    var confirmDuringWorkout: Target? { linkSwitch.confirming }
     /// The list Quick capture should open on (from a list widget); it clears it once shown.
     var captureList: String?
     /// Renewals a link brought, for Dues to show before adding any.
     var dueImport: [DueDraft]?
+
+    static func title(for target: Target) -> String {
+        switch target {
+        case .module(let m): m.title
+        case .capture: "Quick capture"
+        }
+    }
+
+    static func route(_ target: Target, navigate: (Target) -> Void) {
+        let opensGym = target == .module(.gym)
+        switch WorkoutLinkPolicy.decide(
+            workoutOnScreen: StaleWorkout.onScreen != nil,
+            isLiveWorkout: StaleWorkout.liveOnScreen,
+            opensGym: opensGym
+        ) {
+        case .openNow:
+            navigate(target)
+        case .stayInWorkout:
+            if target != .capture { shared.captureList = nil }
+            if target != .module(.dues) { shared.dueImport = nil }
+        case .askToLeave:
+            if target != .capture { shared.captureList = nil }
+            if target != .module(.dues) { shared.dueImport = nil }
+            shared.linkSwitch.ask(target)
+        }
+    }
+
+    func confirmLeaveDuringWorkout(now: Date = .now) {
+        _ = linkSwitch.confirmLeave(now: now)
+    }
+
+    func dialogDismissedDuringWorkout() {
+        if linkSwitch.dialogDismissed() {
+            captureList = nil
+            dueImport = nil
+        }
+    }
+
+    func flushAfterWorkout(now: Date = .now) {
+        let result = linkSwitch.flush(now: now)
+        if result.expired {
+            captureList = nil
+            dueImport = nil
+        }
+        if let next = result.target {
+            target = next
+        }
+    }
+
+    func cancelWorkoutSwitch() {
+        _ = linkSwitch.cancel()
+        captureList = nil
+        dueImport = nil
+    }
 
     static var pending: Module? {
         get { if case .module(let m) = shared.target { m } else { nil } }

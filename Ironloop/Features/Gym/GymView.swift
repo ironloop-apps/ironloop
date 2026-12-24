@@ -437,6 +437,7 @@ struct GymView: View {
         for slot in day?.slots ?? [] {
             WorkoutView.addSets(to: session, exerciseID: slot.exerciseID, prescription: slot.prescription, history: history)
         }
+        StaleWorkout.recordInitial(session)
         try? context.save()
         return session
     }

@@ -80,11 +80,11 @@ enum Reminders {
         CountdownLogic.rollYearly(context: context)
         MedLogic.closeEndedCourses(context: context)
         GoalProgress.markCompleted(context)
-        MedNotifier.reschedule(context: context)
-        HabitNotifier.reschedule(context: context)
-        CabinetNotifier.reschedule(context: context)
-        CaptureNotifier.reschedule(context: context)
         scheduleBackgroundRefresh()
+        MedNotifier.reschedule(context: context, rebalanceCapture: false)
+        HabitNotifier.reschedule(context: context, rebalanceCapture: false)
+        CabinetNotifier.reschedule(context: context, rebalanceCapture: false)
+        CaptureNotifier.reschedule(context: context)
     }
 
     /// Reminder prefixes this engine owns. Rest and cooking timers are left alone.
@@ -141,6 +141,7 @@ enum Reminders {
             switch thread {
             case "meds": return .module(.meds)
             case "habits": return .module(.habits)
+            case "capture": return .capture
             default: return info["habit"] != nil ? .module(.habits) : nil
             }
         }
@@ -188,8 +189,10 @@ enum Reminders {
                 // A reminder left on the lock screen since this morning, or yesterday: it reads like
                 // the one for tonight, so ask instead of marking a missed dose as taken.
                 if !meds.isEmpty { askAboutOld(meds, scheduled: scheduled) }
-            case "taken", "takenthen": for med in meds { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
-            case "skip": for med in meds { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
+            case "taken", "takenthen":
+                for med in meds { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
+            case "skip":
+                for med in meds { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
             case "snooze":
                 let again = MedNotifier.content(title: tap.title, body: tap.body, meds: ids, slot: scheduled)
                 UNUserNotificationCenter.current().add(UNNotificationRequest(

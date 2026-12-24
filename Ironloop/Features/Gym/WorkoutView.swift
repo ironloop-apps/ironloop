@@ -76,10 +76,21 @@ struct WorkoutView: View {
                     .animation(.snappy, value: restEnds)
                     // Close the workout and open it again: the rest that is still counting is still shown.
                     .onAppear {
-                        StaleWorkout.opened(session)
+                        StaleWorkout.opened(session, isLive: !isAfterTheFact)
                         resumeRest()
                     }
-                    .onDisappear { if StaleWorkout.onScreen == session.id { StaleWorkout.onScreen = nil } }
+                    .onDisappear {
+                        if StaleWorkout.onScreen == session.id {
+                            StaleWorkout.onScreen = nil
+                            StaleWorkout.liveOnScreen = false
+                        }
+                        DeepLink.shared.flushAfterWorkout()
+                    }
+                    .onChange(of: Permissions.shared.notifications) { _, status in
+                        if status == .fine, !isAfterTheFact, let restEnds, restEnds > .now {
+                            RestNotifier.schedule(at: restEnds)
+                        }
+                    }
                     .onChange(of: restEnds) { _, ends in
                         UserDefaults.standard.set(ends.map { [session.id.uuidString: $0] }, forKey: Self.restKey)
                     }
@@ -95,6 +106,13 @@ struct WorkoutView: View {
         ScrollView {
             VStack(spacing: 16) {
                 progressHeader
+                if !isAfterTheFact {
+                    PermissionNote(
+                        kind: .notifications,
+                        onlyIfRemindersHere: false,
+                        message: "Notifications are off for Ironloop, so rest alerts won't come."
+                    )
+                }
                 ForEach(exerciseIDs, id: \.self) { id in
                     if let ex = ExerciseLibrary.exercise(id) {
                         let slot = slot(for: id)
@@ -187,7 +205,7 @@ struct WorkoutView: View {
             }
         } else {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Close") { dismiss() }
+                Button("Close") { close() }
                     .accessibilityIdentifier("workout.close")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -287,6 +305,28 @@ struct WorkoutView: View {
             Button("Keep editing", role: .cancel) {}
         } message: {
             Text("A workout with no ticked sets can't stay in your history.")
+        }
+        .confirmationDialog(
+            "Leave this workout?",
+            isPresented: Binding(
+                get: { DeepLink.shared.confirmDuringWorkout != nil },
+                set: { if !$0 { DeepLink.shared.dialogDismissedDuringWorkout() } }
+            ),
+            titleVisibility: .visible,
+            presenting: DeepLink.shared.confirmDuringWorkout
+        ) { target in
+            Button("Open \(DeepLink.title(for: target))") {
+                leaveForLink()
+            }
+            Button("Keep working out", role: .cancel) {
+                DeepLink.shared.cancelWorkoutSwitch()
+            }
+        } message: { _ in
+            Text(isAfterTheFact
+                 ? "You can reopen it from Gym if you need to finish editing."
+                 : (StaleWorkout.isUntouched(session)
+                    ? "Nothing is logged yet, so this workout will be discarded."
+                    : "Your workout stays in progress so you can resume it later."))
         }
         .sheet(isPresented: $editingDate) {
             WorkoutDateSheet(session: session) {
@@ -475,9 +515,31 @@ struct WorkoutView: View {
             session.finishedAt = .now
         }
         try? context.save()
+        StaleWorkout.clearInitial(id: session.id)
         if let item = healthItem { HealthWorkouts.save(item) }
         RestNotifier.cancel()
         dismiss()
+    }
+
+    private func close() {
+        if StaleWorkout.isUntouched(session) {
+            discard()
+        } else {
+            try? context.save()
+            dismiss()
+        }
+    }
+
+    private func leaveForLink() {
+        DeepLink.shared.confirmLeaveDuringWorkout()
+        if !isAfterTheFact {
+            close()
+        } else if isPast, doneCount == 0 {
+            discard()
+        } else {
+            try? context.save()
+            dismiss()
+        }
     }
 
     /// Puts the workout back to how it began: the plan day's exercises with fresh targets
@@ -499,6 +561,7 @@ struct WorkoutView: View {
         session.startedAt = .now
         restEnds = nil
         RestNotifier.cancel()
+        StaleWorkout.recordInitial(session)
         try? context.save()
     }
 
@@ -520,6 +583,7 @@ struct WorkoutView: View {
     private func discard() {
         // A finished workout may have been saved to Apple Health; take it out there too.
         if session.isFinished { HealthWorkouts.remove(id: session.id) }
+        StaleWorkout.clearInitial(id: session.id)
         context.delete(session)
         try? context.save()
         RestNotifier.cancel()
@@ -905,7 +969,7 @@ private struct ValueEntrySheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         // Nothing typed: a value stays as it was, and an empty one stays empty.
-                        if typed != nil || current != nil { onDone(result) }
+                        if typed != nil { onDone(result) }
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -992,22 +1056,28 @@ private struct RestBanner: View {
 /// Local notification so the rest timer still alerts with the phone locked.
 @MainActor
 enum RestNotifier {
-    private static let id = "rest-timer"
+    static let id = "rest-timer"
 
     static func schedule(at date: Date, title: String = "Rest over", body: String = "Time for your next set.", opens: Module? = .gym) {
         // UI tests must not trigger the system permission alert.
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        if let opens { content.userInfo = ["open": opens.rawValue] }
-        let at = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        // Through the shared swap: it holds on when you tick a set and lock the phone at once,
-        // and a timer skipped while iOS was still answering doesn't go off after all.
-        PendingReminders.replace(prefix: id, with: [
-            UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: false)),
-        ])
+        // Through the shared swap: it asks once, checks after the answer if the rest is still
+        // running, and skips timers that were cancelled while iOS was asking.
+        PendingReminders.replace(prefix: id) { _ in
+            guard let delay = RestAlertSchedule.delay(until: date, now: .now, authorized: true) else { return [] }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            if let opens { content.userInfo = ["open": opens.rawValue] }
+            return [
+                UNNotificationRequest(
+                    identifier: id,
+                    content: content,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false)
+                ),
+            ]
+        }
     }
 
     static func cancel() {

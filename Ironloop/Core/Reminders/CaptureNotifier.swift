@@ -5,8 +5,6 @@ import UserNotifications
 /// Reminders for Capture items that have a time ("call the bank tomorrow at 11").
 enum CaptureNotifier {
     static let prefix = "cap-"
-    /// Share of iOS's 64 pending notifications; the soonest ones win.
-    static let budget = 8
 
     @MainActor
     static func reschedule(context: ModelContext) {
@@ -14,23 +12,38 @@ enum CaptureNotifier {
         // Reminders come from one device; the others stay quiet.
         guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let now = Date()
-        let items = ((try? context.fetch(FetchDescriptor<CaptureItem>())) ?? [])
+        let open = ((try? context.fetch(FetchDescriptor<CaptureItem>())) ?? [])
             .filter { !$0.done && ($0.remindAt ?? .distantPast) > now }
-            .sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
-            .prefix(budget)
-        let requests: [UNNotificationRequest] = items.compactMap { item in
-            guard let at = item.remindAt else { return nil }
-            let c = UNMutableNotificationContent()
-            c.title = "Reminder"
-            c.body = item.text
-            c.sound = .default
-            c.threadIdentifier = "capture"
-            c.categoryIdentifier = Reminders.captureCategory
-            c.userInfo = ["capture": item.id.uuidString]
-            let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
-            return UNNotificationRequest(identifier: prefix + item.id.uuidString, content: c,
-                                         trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
+        let texts = Dictionary(open.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+        let inputs = open.compactMap { item in
+            item.remindAt.map { ReminderPlan.CaptureInput(id: item.id, remindAt: $0) }
         }
-        PendingReminders.replace(prefix: prefix, with: requests)
+        PendingReminders.replace(prefix: prefix) { available in
+            let plan = ReminderPlan.capture(inputs, now: .now, budget: available)
+            return plan.compactMap { item in
+                let when = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: item.fireAt)
+                let trigger = UNCalendarNotificationTrigger(dateMatching: when, repeats: false)
+                switch item.kind {
+                case .capture:
+                    guard let id = item.subject, let text = texts[id] else { return nil }
+                    let c = UNMutableNotificationContent()
+                    c.title = "Reminder"
+                    c.body = text
+                    c.sound = .default
+                    c.threadIdentifier = "capture"
+                    c.categoryIdentifier = Reminders.captureCategory
+                    c.userInfo = ["capture": id.uuidString]
+                    return UNNotificationRequest(identifier: item.id, content: c, trigger: trigger)
+                case .keepGoing:
+                    let c = UNMutableNotificationContent()
+                    c.title = "Capture reminders"
+                    c.body = "Open Ironloop so your reminders keep coming."
+                    c.threadIdentifier = "capture"
+                    return UNNotificationRequest(identifier: item.id, content: c, trigger: trigger)
+                case .dose, .nag, .habit:
+                    return nil
+                }
+            }
+        }
     }
 }

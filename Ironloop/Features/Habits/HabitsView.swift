@@ -328,7 +328,7 @@ enum HabitNotifier {
     static let budget = 12
 
     @MainActor
-    static func reschedule(context: ModelContext) {
+    static func reschedule(context: ModelContext, rebalanceCapture: Bool = true) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
         // Reminders come from one device; the others stay quiet.
         guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
@@ -354,5 +354,6 @@ enum HabitNotifier {
                                          trigger: UNCalendarNotificationTrigger(dateMatching: fire, repeats: false))
         }
         PendingReminders.replace(prefix: prefix, with: requests)
+        if rebalanceCapture { CaptureNotifier.reschedule(context: context) }
     }
 }

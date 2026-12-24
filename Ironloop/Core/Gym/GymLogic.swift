@@ -47,3 +47,122 @@ enum StrengthCalories {
         return ((met - 1) * weightKg * hours).rounded()
     }
 }
+
+/// Checks whether a live workout has anything logged or edited, so closing an untouched
+/// session discards it while any ticked set, typed value or layout change stays.
+enum UntouchedWorkout {
+    struct SetState: Equatable {
+        let exerciseID: String
+        let index: Int
+        let weight: Double
+        let reps: Int
+        let done: Bool
+        let distanceKm: Double?
+        let incline: Double?
+    }
+
+    struct State: Equatable {
+        let order: [String]
+        let sets: [SetState]
+    }
+
+    static func fingerprint(_ state: State) -> String {
+        func num(_ v: Double) -> String { String(v == 0 ? 0 : v) }
+        let orderPart = state.order.map { "\($0.utf8.count):\($0)" }.joined(separator: ",")
+        let setsPart = state.sets.map { s -> String in
+            let w = num(s.weight)
+            let d = s.distanceKm.map(num) ?? "-"
+            let inc = s.incline.map(num) ?? "-"
+            return "\(s.exerciseID.utf8.count):\(s.exerciseID)#\(s.index)=\(w)x\(s.reps):\(s.done ? 1 : 0):\(d):\(inc)"
+        }.sorted().joined(separator: ";")
+        return "\(orderPart)|\(setsPart)"
+    }
+
+    static func isUntouched(current: State, initialFingerprint: String?) -> Bool {
+        guard let initialFingerprint else { return false }
+        if current.sets.contains(where: { $0.done || $0.distanceKm != nil || $0.incline != nil }) {
+            return false
+        }
+        return fingerprint(current) == initialFingerprint
+    }
+}
+
+/// Decides whether a rest alert should still be scheduled once iOS answers the notification prompt.
+enum RestAlertSchedule {
+    static func delay(until end: Date, now: Date, authorized: Bool) -> TimeInterval? {
+        guard authorized else { return nil }
+        let remaining = end.timeIntervalSince(now)
+        return remaining > 0 ? remaining : nil
+    }
+}
+
+/// What an incoming deep link should do when a workout screen may be open.
+enum WorkoutLinkAction: Equatable {
+    case openNow
+    case askToLeave
+    case stayInWorkout
+}
+
+enum WorkoutLinkPolicy {
+    static func decide(workoutOnScreen: Bool, isLiveWorkout: Bool, opensGym: Bool) -> WorkoutLinkAction {
+        guard workoutOnScreen else { return .openNow }
+        if isLiveWorkout && opensGym { return .stayInWorkout }
+        return .askToLeave
+    }
+}
+
+/// State machine for a deep link that arrives while a workout screen is open.
+/// Keeps both dialog answers working and expires waiting links so they never fire hours later.
+struct WorkoutLinkSwitch<Target: Equatable> {
+    struct Deferred: Equatable {
+        let target: Target
+        let queuedAt: Date
+    }
+
+    static var deferredLifetime: TimeInterval { 15 }
+
+    private(set) var confirming: Target?
+    private(set) var deferred: Deferred?
+
+    mutating func ask(_ target: Target) {
+        confirming = target
+    }
+
+    @discardableResult
+    mutating func confirmLeave(now: Date = .now) -> Target? {
+        guard let target = confirming else { return nil }
+        confirming = nil
+        deferred = Deferred(target: target, queuedAt: now)
+        return target
+    }
+
+    /// Cancels an unanswered confirmation or pending switch. Returns true when state was cleared.
+    @discardableResult
+    mutating func cancel() -> Bool {
+        let had = confirming != nil || deferred != nil
+        confirming = nil
+        deferred = nil
+        return had
+    }
+
+    /// Called when the confirmation dialog closes; ignores dismissal after `confirmLeave`.
+    @discardableResult
+    mutating func dialogDismissed() -> Bool {
+        guard confirming != nil else { return false }
+        return cancel()
+    }
+
+    /// Returns the deferred target if it is still fresh; clears both `deferred` and any
+    /// unanswered confirmation so nothing lingers until a later workout.
+    mutating func flush(now: Date = .now) -> (target: Target?, expired: Bool) {
+        let staleConfirm = confirming != nil
+        confirming = nil
+        guard let d = deferred else { return (nil, staleConfirm) }
+        deferred = nil
+        let elapsed = now.timeIntervalSince(d.queuedAt)
+        guard elapsed >= 0, elapsed <= Self.deferredLifetime else {
+            return (nil, true)
+        }
+        return (d.target, false)
+    }
+}

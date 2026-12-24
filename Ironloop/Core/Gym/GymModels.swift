@@ -44,6 +44,19 @@ final class WorkoutSession {
         }
         return ids
     }
+
+    var untouchedState: UntouchedWorkout.State {
+        UntouchedWorkout.State(
+            order: order,
+            sets: sets.map {
+                UntouchedWorkout.SetState(
+                    exerciseID: $0.exerciseID, index: $0.index,
+                    weight: $0.weight, reps: $0.reps, done: $0.done,
+                    distanceKm: $0.distanceKm, incline: $0.incline
+                )
+            }
+        )
+    }
 }
 
 /// One set inside a session.
@@ -280,12 +293,38 @@ extension StaleWorkout {
     /// The workout on screen. A screen can't show one that was deleted under it.
     @MainActor
     static var onScreen: UUID?
+    @MainActor
+    static var liveOnScreen = false
     private static let hereKey = "gym.openedHere"
+    private static let initialKey = "gym.initialSessions"
+
+    /// Remembers how a newly started (or reset) workout looked, so closing it untouched
+    /// discards it while any ticked set, typed value or layout change stays.
+    @MainActor
+    static func recordInitial(_ session: WorkoutSession) {
+        var map = UserDefaults.standard.dictionary(forKey: initialKey) as? [String: String] ?? [:]
+        map[session.id.uuidString] = UntouchedWorkout.fingerprint(session.untouchedState)
+        UserDefaults.standard.set(map, forKey: initialKey)
+    }
+
+    @MainActor
+    static func isUntouched(_ session: WorkoutSession) -> Bool {
+        let map = UserDefaults.standard.dictionary(forKey: initialKey) as? [String: String]
+        return UntouchedWorkout.isUntouched(current: session.untouchedState, initialFingerprint: map?[session.id.uuidString])
+    }
+
+    @MainActor
+    static func clearInitial(id: UUID) {
+        guard var map = UserDefaults.standard.dictionary(forKey: initialKey) as? [String: String],
+              map.removeValue(forKey: id.uuidString) != nil else { return }
+        UserDefaults.standard.set(map, forKey: initialKey)
+    }
 
     /// Remembers which workout this device has, so only this one saves it to Apple Health.
     @MainActor
-    static func opened(_ session: WorkoutSession) {
+    static func opened(_ session: WorkoutSession, isLive: Bool = true) {
         onScreen = session.id
+        liveOnScreen = isLive
         if !session.isFinished { UserDefaults.standard.set(session.id.uuidString, forKey: hereKey) }
     }
 
@@ -307,8 +346,11 @@ extension StaleWorkout {
                 // Nothing done yet and still open in front of you: it starts now.
                 session.startedAt = now
                 stillGoing = true
-            case .discard: context.delete(session)
+            case .discard:
+                clearInitial(id: session.id)
+                context.delete(session)
             case .finish(let at):
+                clearInitial(id: session.id)
                 for set in session.sets where !set.done { context.delete(set) }
                 session.finishedAt = at
                 finished.append(session)

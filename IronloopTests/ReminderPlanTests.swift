@@ -83,4 +83,83 @@ final class ReminderPlanTests: XCTestCase {
         let mondays = plan.filter { $0.subject == monday.id }
         XCTAssertEqual(mondays.map(\.fireAt), [at(14, 7)])
     }
+
+    func testCaptureAvailableSlotsReservesRestTimer() {
+        XCTAssertEqual(ReminderPlan.availableSlots(limit: 64, usedByOthers: 0, hasRestTimer: false), 63)
+        XCTAssertEqual(ReminderPlan.availableSlots(limit: 64, usedByOthers: 10, hasRestTimer: false), 53)
+        XCTAssertEqual(ReminderPlan.availableSlots(limit: 64, usedByOthers: 11, hasRestTimer: true), 53)
+        XCTAssertEqual(ReminderPlan.availableSlots(limit: 64, usedByOthers: 70, hasRestTimer: false), 0)
+    }
+
+    func testCaptureSchedulesAllWithinBudgetWithoutKeepGoing() {
+        let now = at(11, 8)
+        let past = ReminderPlan.CaptureInput(id: UUID(), remindAt: at(11, 7))
+        let items = (1...12).map { i in
+            ReminderPlan.CaptureInput(id: UUID(), remindAt: now.addingTimeInterval(Double(i) * 3600))
+        }
+        let plan = ReminderPlan.capture([past] + items.reversed(), now: now, budget: 20)
+        XCTAssertEqual(plan.count, 12)
+        XCTAssertTrue(plan.allSatisfy { $0.kind == .capture })
+        XCTAssertEqual(plan.map(\.fireAt), items.map(\.remindAt))
+    }
+
+    func testCaptureExceedingBudgetEndsWithKeepGoing() {
+        let now = at(11, 8)
+        let items = (1...25).map { i in
+            ReminderPlan.CaptureInput(id: UUID(), remindAt: now.addingTimeInterval(Double(i) * 1800))
+        }
+        let plan = ReminderPlan.capture(items, now: now, budget: 15)
+        XCTAssertEqual(plan.count, 15)
+        XCTAssertEqual(plan.dropLast().count, 14)
+        XCTAssertTrue(plan.dropLast().allSatisfy { $0.kind == .capture })
+        XCTAssertEqual(plan.last?.kind, .keepGoing)
+        XCTAssertEqual(plan.last?.id, "cap-keepgoing")
+        XCTAssertEqual(plan.last?.fireAt, plan[13].fireAt.addingTimeInterval(3600))
+        XCTAssertEqual(Set(plan.map(\.id)).count, 15)
+
+        let tight = ReminderPlan.capture(items, now: now, budget: 1)
+        XCTAssertEqual(tight.map(\.kind), [.keepGoing])
+        XCTAssertTrue(ReminderPlan.capture(items, now: now, budget: 0).isEmpty)
+    }
+
+    func testMedsEvictFurthestCaptureRemindersWhen64LimitIsFull() {
+        let now = at(11, 8)
+        let habits = (0..<12).map { i in
+            ReminderPlan.OtherRequest(id: "habit-\(i)", fireAt: now.addingTimeInterval(Double(i + 1) * 3600))
+        }
+        let cabinet = (0..<10).map { i in
+            ReminderPlan.OtherRequest(id: "cab-\(i)", fireAt: now.addingTimeInterval(Double(i + 1) * 86400))
+        }
+        // Remaining 41 slots filled by capture (leaving 1 for rest timer).
+        let captures = (1...41).map { i in
+            ReminderPlan.OtherRequest(id: "cap-\(i)", fireAt: now.addingTimeInterval(Double(i) * 1800))
+        }
+        let medPlan = ReminderPlan.swapPlan(
+            limit: 64,
+            prefix: "med-",
+            capturePrefix: "cap-",
+            restID: "rest-timer",
+            others: habits + cabinet + captures,
+            requestCount: 32
+        )
+        XCTAssertEqual(medPlan.keepCount, 32, "all 32 medicine reminders must fit")
+        XCTAssertEqual(medPlan.evictCaptureIDs.count, 32)
+        // Furthest-out capture reminders are evicted first; earliest 9 stay until Capture rebalances.
+        XCTAssertEqual(Set(medPlan.evictCaptureIDs), Set((10...41).map { "cap-\($0)" }))
+
+        // Capture itself never evicts medicine reminders even if called with a larger request list.
+        let meds = (0..<32).map { i in
+            ReminderPlan.OtherRequest(id: "med-\(i)", fireAt: now.addingTimeInterval(Double(i + 1) * 3600))
+        }
+        let capPlan = ReminderPlan.swapPlan(
+            limit: 64,
+            prefix: "cap-",
+            capturePrefix: "cap-",
+            restID: "rest-timer",
+            others: meds + habits + cabinet,
+            requestCount: 20
+        )
+        XCTAssertTrue(capPlan.evictCaptureIDs.isEmpty)
+        XCTAssertEqual(capPlan.keepCount, 9)
+    }
 }

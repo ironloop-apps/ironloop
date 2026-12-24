@@ -33,6 +33,8 @@ struct WorkoutView: View {
     @State private var confirmDeleteEmpty = false
     @State private var adding = false
     @State private var swapping: String?
+    /// What Health had when a finished workout was opened to edit.
+    @State private var healthBefore: HealthWorkouts.Item?
 
     private let tint = Module.gym.tint
 
@@ -71,6 +73,7 @@ struct WorkoutView: View {
                         }
                     }
                     .animation(.snappy, value: restEnds)
+                    .onAppear { if isEditing, healthBefore == nil { healthBefore = healthItem } }
             ))
         }
     }
@@ -90,6 +93,7 @@ struct WorkoutView: View {
                             exercise: ex,
                             isCurrent: id == currentID,
                             target: history.target(for: slot),
+                            lastCardio: history.lastCardio(of: id, before: session),
                             showsTarget: !isAfterTheFact,
                             sets: session.sets(for: id),
                             onGuide: { guide = ex },
@@ -251,7 +255,7 @@ struct WorkoutView: View {
             Button("Discard workout", role: .destructive) { discard() }
             Button("Keep going", role: .cancel) {}
         } message: {
-            Text(doneCount > 0 ? "\(doneCount) of \(session.sets.count) sets done." : "No sets ticked off yet, so there's nothing to save.")
+            Text(doneCount > 0 ? "\(doneCount) of \(session.sets.count) sets done." + (session.distanceKm > 0 ? " \(CardioFormat.distance(session.distanceKm)) covered." : "") : "No sets ticked off yet, so there's nothing to save.")
         }
         .confirmationDialog("Start this workout over?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Start over", role: .destructive) { reset() }
@@ -276,13 +280,17 @@ struct WorkoutView: View {
         }
         .sheet(isPresented: $editingDate) {
             WorkoutDateSheet(session: session) {
-                if let end = session.finishedAt, session.sets.contains(where: \.done) {
-                    HealthWorkouts.replace(id: session.id, title: Self.title(of: session, days: days.map(\.program)),
-                                           start: session.startedAt, end: end,
-                                           weightKg: HealthWorkouts.weight(near: session.startedAt, context: context))
+                if let item = healthItem {
+                    HealthWorkouts.replace(item)
+                    healthBefore = item
                 }
             }
         }
+    }
+
+    /// This workout as Apple Health should have it, once it is finished.
+    private var healthItem: HealthWorkouts.Item? {
+        HealthWorkouts.item(for: session, days: days.map(\.program), context: context)
     }
 
     private struct SwapTarget: Identifiable { let id: String }
@@ -439,19 +447,18 @@ struct WorkoutView: View {
             // Move it to the real date and spread the ticked sets over the visit.
             session.startedAt = past.start
             let done = session.exerciseIDs.flatMap { session.sets(for: $0) }.filter(\.done)
-            for (i, set) in done.enumerated() {
-                set.loggedAt = past.start.addingTimeInterval(past.duration * Double(i + 1) / Double(done.count + 1))
+            let cardio = done.map { set -> Double? in
+                ExerciseLibrary.exercise(set.exerciseID).flatMap(CardioMachine.of) == nil ? nil : Double(set.reps)
+            }
+            for (set, offset) in zip(done, WorkoutSplit.spread(cardioMinutes: cardio, over: past.duration)) {
+                set.loggedAt = past.start.addingTimeInterval(offset)
             }
             session.finishedAt = past.start.addingTimeInterval(past.duration)
         } else {
             session.finishedAt = .now
         }
         try? context.save()
-        if let end = session.finishedAt, session.sets.contains(where: \.done) {
-            HealthWorkouts.save(id: session.id, title: Self.title(of: session, days: days.map(\.program)),
-                                start: session.startedAt, end: end,
-                                weightKg: HealthWorkouts.weight(near: session.startedAt, context: context))
-        }
+        if let item = healthItem { HealthWorkouts.save(item) }
         RestNotifier.cancel()
         dismiss()
     }
@@ -488,6 +495,8 @@ struct WorkoutView: View {
             }
         }
         try? context.save()
+        // Added a distance, or changed what was done: Health gets the new version.
+        if let item = healthItem, item != healthBefore { HealthWorkouts.replace(item) }
         dismiss()
     }
 
@@ -505,6 +514,8 @@ private struct ExerciseCard: View {
     let exercise: Exercise
     let isCurrent: Bool
     let target: Target
+    /// The last distance and incline logged on this machine, as hints.
+    var lastCardio: SetResult?
     /// The "next time" hint; hidden when editing or logging a workout after the fact.
     var showsTarget = true
     let sets: [LoggedSet]
@@ -516,6 +527,13 @@ private struct ExerciseCard: View {
     /// Put off until the end of the workout; nil when nothing comes after it.
     var onLater: (() -> Void)?
     let onRemove: () -> Void
+
+    /// Weights and reps have a target; a cardio machine has last time to go by.
+    private var note: String {
+        guard CardioMachine.of(exercise) != nil else { return target.note }
+        guard let last = lastCardio else { return "Set a pace you can keep up." }
+        return "Last time " + CardioFormat.line(minutes: last.reps, km: last.km, incline: last.incline)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -541,7 +559,7 @@ private struct ExerciseCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(exercise.name).font(.title3.bold())
                     if showsTarget {
-                        Text(target.note).font(.footnote).foregroundStyle(.secondary)
+                        Text(note).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
@@ -566,7 +584,7 @@ private struct ExerciseCard: View {
             }
             VStack(spacing: 8) {
                 ForEach(sets) { set in
-                    SetRow(set: set, exercise: exercise, onToggle: onToggle) { old, weight in
+                    SetRow(set: set, exercise: exercise, lastCardio: lastCardio, onToggle: onToggle) { old, weight in
                         // Carry the change to the later sets that still had the old value.
                         let rows = sets.map { SetCarry.Row(index: $0.index, done: $0.done, value: weight ? $0.weight : Double($0.reps)) }
                         let follow = Set(SetCarry.followers(after: set.index, old: old, in: rows))
@@ -601,6 +619,7 @@ private struct ExerciseCard: View {
 private struct SetRow: View {
     @Bindable var set: LoggedSet
     let exercise: Exercise
+    var lastCardio: SetResult?
     let onToggle: (Bool) -> Void
     /// Called after a stepper changes this set: the old value, and whether it was the weight.
     var onEdit: (Double, Bool) -> Void = { _, _ in }
@@ -610,7 +629,7 @@ private struct SetRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum Field: String, Identifiable {
-        case weight, reps
+        case weight, reps, distance, incline
         var id: String { rawValue }
     }
 
@@ -629,10 +648,54 @@ private struct SetRow: View {
     }
 
     var body: some View {
+        let machine = CardioMachine.of(exercise)
+        VStack(alignment: .leading, spacing: 8) {
+            mainRow
+            if let machine { cardioRow(machine) }
+        }
+    }
+
+    /// What the machine's display says, for whoever wants it: optional, one tap each.
+    private func cardioRow(_ machine: CardioMachine) -> some View {
+        let big = dynamicTypeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            pill(set.distanceKm.map(CardioFormat.distance), empty: "Distance", field: .distance)
+            if machine.hasIncline { pill(set.incline.map(CardioFormat.incline), empty: "Incline", field: .incline) }
+            if let speed = CardioFormat.speedLine(km: set.distanceKm, minutes: set.reps) {
+                Text(speed)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("speed.\(exercise.id).\(set.index)")
+            }
+        }
+        .padding(.leading, big ? 0 : 34)
+        .opacity(set.done ? 0.75 : 1)
+    }
+
+    private func pill(_ value: String?, empty: String, field: Field) -> some View {
+        Button { entering = field } label: {
+            HStack(spacing: 4) {
+                if value == nil { Image(systemName: "plus").font(.caption.weight(.bold)) }
+                Text(value ?? empty).font(.footnote.weight(.semibold).monospacedDigit()).lineLimit(1)
+            }
+            .foregroundStyle(value == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Color(.tertiarySystemFill), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(value ?? "Add \(empty.lowercased())")
+        .accessibilityIdentifier("\(field.rawValue).\(exercise.id).\(set.index)")
+    }
+
+    private var mainRow: some View {
         // At the biggest text sizes the set's controls stack, so none run off the screen.
         let big = dynamicTypeSize.isAccessibilitySize
         let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        layout {
+        return layout {
             Text("\(set.index + 1)")
                 .font(.footnote.bold())
                 .frame(width: 26, height: 26)
@@ -684,6 +747,12 @@ private struct SetRow: View {
                 ValueEntrySheet(title: "Set \(set.index + 1) \(exercise.measure == .weightReps || exercise.measure == .reps ? "reps" : "time")",
                                 unit: exercise.measure.unit, current: Double(set.reps), decimals: false,
                                 nudges: [-big, -small, small, big]) { setReps($0) }
+            case .distance:
+                ValueEntrySheet(title: "Distance", unit: "km", current: set.distanceKm, last: lastCardio?.km, decimals: true,
+                                nudges: [-0.5, -0.1, 0.1, 0.5]) { set.distanceKm = CardioFormat.stored($0, max: CardioFormat.maxKm) }
+            case .incline:
+                ValueEntrySheet(title: "Incline", unit: "%", current: set.incline, last: lastCardio?.incline, decimals: true,
+                                nudges: [-1, -0.5, 0.5, 1]) { set.incline = CardioFormat.stored($0, max: CardioFormat.maxIncline) }
             }
         }
     }
@@ -759,7 +828,10 @@ private struct SetRow: View {
 private struct ValueEntrySheet: View {
     let title: String
     let unit: String
-    let current: Double
+    /// Nil when nothing is entered yet.
+    let current: Double?
+    /// Last time's value, one tap to use again.
+    var last: Double?
     let decimals: Bool
     let nudges: [Double]
     let onDone: (Double) -> Void
@@ -769,13 +841,13 @@ private struct ValueEntrySheet: View {
     @FocusState private var focused: Bool
 
     private var typed: Double? { Double(text.replacingOccurrences(of: ",", with: ".")) }
-    private var result: Double { max(0, typed ?? current) }
+    private var result: Double { max(0, typed ?? current ?? last ?? 0) }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 22) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    TextField(WeightFormat.short(current), text: $text)
+                    TextField(WeightFormat.short(current ?? last ?? 0), text: $text)
                         .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
                         .multilineTextAlignment(.center)
                         .keyboardType(decimals ? .decimalPad : .numberPad)
@@ -797,6 +869,13 @@ private struct ValueEntrySheet: View {
                         .buttonStyle(.plain)
                     }
                 }
+                if current == nil, typed == nil, let last {
+                    Button("Same as last time, \(WeightFormat.short(last)) \(unit)") { text = WeightFormat.short(last) }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("entry.last")
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -807,7 +886,8 @@ private struct ValueEntrySheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        onDone(result)
+                        // Nothing typed: a value stays as it was, and an empty one stays empty.
+                        if typed != nil || current != nil { onDone(result) }
                         dismiss()
                     }
                     .fontWeight(.semibold)

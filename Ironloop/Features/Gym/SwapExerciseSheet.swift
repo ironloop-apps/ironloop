@@ -88,7 +88,7 @@ struct SwapExerciseSheet: View {
         case .weightReps: return "Last time \(n) × \(top.reps) · \(TargetFormat.weight(top.weight))"
         case .reps: return "Last time \(n) × \(top.reps) reps"
         case .seconds: return "Last time \(n) × \(top.reps) sec"
-        case .minutes: return "Last time \(top.reps) min"
+        case .minutes: return "Last time " + CardioFormat.line(minutes: top.reps, km: top.km, incline: top.incline)
         }
     }
 }

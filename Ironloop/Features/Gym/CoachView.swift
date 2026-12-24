@@ -104,7 +104,7 @@ struct CoachView: View {
                 let parts = sets.sorted { $0.index < $1.index }.map { set -> String in
                     switch exercise?.measure {
                     case .seconds: return "\(set.reps) s"
-                    case .minutes: return "\(set.reps) min"
+                    case .minutes: return CardioFormat.line(minutes: set.reps, km: set.distanceKm, incline: set.incline)
                     case .reps: return "\(set.reps) reps"
                     default: return set.weight > 0 ? "\(unit.format(set.weight))×\(set.reps)" : "\(set.reps) reps"
                     }

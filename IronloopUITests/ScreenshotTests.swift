@@ -212,6 +212,43 @@ final class ScreenshotTests: XCTestCase {
         back()
     }
 
+    /// A treadmill set takes the distance and incline from its display; both show in history.
+    func testTreadmillDistance() {
+        tap("home.gym")
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "gym did not open")
+        tap("gym.start")
+        XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5), "workout did not open")
+        tap("workout.addExercise")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "no exercise search")
+        search.tap()
+        search.typeText("Treadmill")
+        press("pick.db.Walking_Treadmill")
+        XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5), "picker did not close")
+        tap("distance.db.Walking_Treadmill.0")
+        let entry = app.textFields["entry.field"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 3), "distance entry missing")
+        XCTAssertTrue(app.buttons["entry.last"].exists, "last time's distance is not offered")
+        snap("07t-treadmill-distance-entry")
+        entry.typeText("2.4")
+        tap("entry.done")
+        XCTAssertTrue(app.buttons["2.4 km"].waitForExistence(timeout: 3), "distance not shown")
+        tap("incline.db.Walking_Treadmill.0")
+        tap("entry.last")
+        tap("entry.done")
+        XCTAssertTrue(app.buttons["4% incline"].waitForExistence(timeout: 3), "incline not shown")
+        tap("done.db.Walking_Treadmill.0")
+        snap("07u-treadmill-logged")
+        tap("workout.finish")
+        press("Finish and save")
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "workout did not finish")
+        tap("gym.progress")
+        tap("progress.history")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '2.4 km'")).firstMatch.waitForExistence(timeout: 5)
+            || app.buttons.matching(NSPredicate(format: "label CONTAINS '2.4 km'")).firstMatch.exists, "history has no distance")
+        snap("07v-treadmill-history")
+    }
+
     func testGymPickDayAndLogPast() {
         tap("home.gym")
         XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "gym did not open")

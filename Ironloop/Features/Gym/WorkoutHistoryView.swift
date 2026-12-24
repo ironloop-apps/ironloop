@@ -62,6 +62,7 @@ struct WorkoutHistoryView: View {
     private func row(_ s: WorkoutSession) -> some View {
         let done = s.sets.filter(\.done)
         let minutes = Int(((s.finishedAt ?? s.startedAt).timeIntervalSince(s.startedAt) / 60).rounded())
+        let km = s.distanceKm
         let names = s.exerciseIDs.filter { id in done.contains { $0.exerciseID == id } }
             .compactMap { ExerciseLibrary.exercise($0)?.name }
         return VStack(alignment: .leading, spacing: 3) {
@@ -72,7 +73,7 @@ struct WorkoutHistoryView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            Text("\(done.count) set\(done.count == 1 ? "" : "s") · \(minutes) min")
+            Text("\(done.count) set\(done.count == 1 ? "" : "s") · \(minutes) min" + (km > 0 ? " · \(CardioFormat.distance(km))" : ""))
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(.secondary)
             if !names.isEmpty {

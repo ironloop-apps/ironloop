@@ -15,6 +15,7 @@ let logic = [
     "Ironloop/Core/Dues/DueLogic.swift",
     "Ironloop/Core/Sync/SyncLogic.swift",
     "Ironloop/Core/Dues/DueText.swift",
+    "Ironloop/Core/Gym/CardioLogic.swift",
     "Ironloop/Core/Gym/Exercise.swift",
     "Ironloop/Core/Gym/FocusWorkout.swift",
     "Ironloop/Core/Gym/GymCoach.swift",
@@ -42,6 +43,7 @@ let logic = [
 
 let tests = [
     "CabinetTests.swift",
+    "CardioTests.swift",
     "CountdownTests.swift",
     "DueTextTests.swift",
     "DuesTests.swift",

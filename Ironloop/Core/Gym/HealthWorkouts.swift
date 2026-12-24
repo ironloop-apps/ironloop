@@ -2,8 +2,8 @@ import Foundation
 import HealthKit
 import SwiftData
 
-/// Saves finished gym workouts to Apple Health as strength training, when turned on in
-/// Settings. Only the device that finishes a workout saves it, so synced devices don't
+/// Saves finished gym workouts to Apple Health, when turned on in Settings: the lifting as
+/// strength training, and each go on a cardio machine as its own walk, run, ride or row. Only the device that finishes a workout saves it, so synced devices don't
 /// add it twice.
 @MainActor
 enum HealthWorkouts {
@@ -23,8 +23,7 @@ enum HealthWorkouts {
     static func turnOn() async -> String? {
         guard isAvailable else { return "Apple Health isn't available on this device." }
         do {
-            try await store.requestAuthorization(toShare: [HKObjectType.workoutType(), energyType],
-                                                 read: [HKObjectType.workoutType(), weightType])
+            try await store.requestAuthorization(toShare: shareTypes, read: readTypes)
         } catch {
             // Most likely this install was signed without the Health capability.
             return "Apple Health isn't set up for this install yet."
@@ -38,13 +37,63 @@ enum HealthWorkouts {
     private static let energyType = HKQuantityType(.activeEnergyBurned)
     private static let weightType = HKQuantityType(.bodyMass)
 
-    struct Item {
+    private static var shareTypes: Set<HKSampleType> {
+        let distances: [HKSampleType] = WorkoutSplit.Kind.allCases.compactMap { distanceType($0) }
+        return Set(distances + [HKObjectType.workoutType(), energyType])
+    }
+    private static let readTypes: Set<HKObjectType> = [HKObjectType.workoutType(), weightType]
+
+    /// Where a machine's distance counts in Health. Health has none for the elliptical, and none
+    /// for rowing before iOS 18; those workouts go in without it.
+    private static func distanceType(_ kind: WorkoutSplit.Kind) -> HKQuantityType? {
+        switch kind {
+        case .walking, .running: return HKQuantityType(.distanceWalkingRunning)
+        case .cycling: return HKQuantityType(.distanceCycling)
+        case .rowing:
+            if #available(iOS 18.0, *) { return HKQuantityType(.distanceRowing) }
+            return nil
+        case .elliptical, .strength: return nil
+        }
+    }
+
+    private static func activity(_ kind: WorkoutSplit.Kind) -> HKWorkoutActivityType {
+        switch kind {
+        case .strength: .traditionalStrengthTraining
+        case .walking: .walking
+        case .running: .running
+        case .cycling: .cycling
+        case .rowing: .rowing
+        case .elliptical: .elliptical
+        }
+    }
+
+    /// One gym visit as Health should have it.
+    struct Item: Equatable {
         let id: UUID
         let title: String
-        let start: Date
-        let end: Date
+        let parts: [WorkoutSplit.Part]
         /// Body weight near the workout, from Body; Health's own weight is used when missing.
         var weightKg: Double?
+
+        /// Health keeps one copy per sync id, so the same workout saved from the iPhone and the
+        /// iPad, or twice, stays one workout.
+        func syncID(_ part: WorkoutSplit.Part) -> String { part.key.isEmpty ? id.uuidString : "\(id.uuidString)/\(part.key)" }
+    }
+
+    /// What a finished workout looks like in Health; nil when nothing in it is ticked off.
+    static func item(for session: WorkoutSession, days: [ProgramDay], context: ModelContext) -> Item? {
+        guard let end = session.finishedAt else { return nil }
+        let sets = session.sets.filter(\.done).map { set -> WorkoutSplit.SetInfo in
+            let exercise = ExerciseLibrary.exercise(set.exerciseID)
+            let machine = exercise.flatMap(CardioMachine.of)
+            return .init(id: set.id.uuidString, name: exercise?.name ?? "Cardio", machine: machine,
+                         minutes: machine == nil ? 0 : Double(set.reps), km: set.distanceKm, incline: set.incline, at: set.loggedAt,
+                         namedRun: exercise.map { $0.name.localizedCaseInsensitiveContains("run") || $0.name.localizedCaseInsensitiveContains("jog") } ?? false)
+        }
+        let parts = WorkoutSplit.parts(start: session.startedAt, end: end, sets: sets)
+        guard !parts.isEmpty else { return nil }
+        return Item(id: session.id, title: WorkoutView.title(of: session, days: days), parts: parts,
+                    weightKg: weight(near: session.startedAt, context: context))
     }
 
     /// Your weight from Body: the last reading on or before the day, else the first after it.
@@ -56,42 +105,70 @@ enum HealthWorkouts {
         return (all.last { $0.date < cutoff } ?? all.first)?.value
     }
 
-    /// Saves one finished workout. Quietly does nothing when turned off; failures are dropped,
-    /// since the workout itself is already safe in Ironloop.
-    static func save(id: UUID, title: String, start: Date, end: Date, weightKg: Double?) {
-        guard isOn else { return }
-        Task { _ = await write(Item(id: id, title: title, start: start, end: end, weightKg: weightKg)) }
-    }
-
-    /// Takes a deleted workout (and the calories saved with it) out of Health. Quietly does
-    /// nothing when turned off or when it was never saved there.
-    static func remove(id: UUID) {
-        guard isOn else { return }
-        Task { await delete(id: id) }
-    }
-
-    /// Saves a workout again after its date or time changed: the old entry goes, the new one comes.
-    static func replace(id: UUID, title: String, start: Date, end: Date, weightKg: Double?) {
-        guard isOn else { return }
-        Task {
-            await delete(id: id)
-            _ = await write(Item(id: id, title: title, start: start, end: end, weightKg: weightKg))
+    /// Changes to Health happen one after the other, so a quick second edit can't cross the first.
+    private static var last: Task<Void, Never>?
+    private static func inTurn(_ work: @escaping @MainActor () async -> Void) {
+        let before = last
+        last = Task {
+            await before?.value
+            await work()
         }
     }
 
+    /// Saves one finished workout. Quietly does nothing when turned off; failures are dropped,
+    /// since the workout itself is already safe in Ironloop.
+    static func save(_ item: Item) {
+        guard isOn else { return }
+        inTurn {
+            await askForDistance(item)
+            _ = await write(item)
+        }
+    }
+
+    /// Takes a deleted workout (and what was saved with it) out of Health. Quietly does
+    /// nothing when turned off or when it was never saved there.
+    static func remove(id: UUID) {
+        guard isOn else { return }
+        inTurn { await delete(id: id) }
+    }
+
+    /// Saves a workout again after it changed: the old entries go, the new ones come.
+    static func replace(_ item: Item) {
+        guard isOn else { return }
+        inTurn {
+            await askForDistance(item)
+            await delete(id: item.id)
+            _ = await write(item)
+        }
+    }
+
+    /// Saving to Health may have been allowed before Ironloop knew distances. Health asks about
+    /// those the first time there is one to save; if the answer is no, the workout goes in without.
+    private static func askForDistance(_ item: Item) async {
+        let types = item.parts.filter { $0.km != nil }.compactMap { distanceType($0.kind) }
+        guard types.contains(where: { store.authorizationStatus(for: $0) == .notDetermined }) else { return }
+        try? await store.requestAuthorization(toShare: shareTypes, read: readTypes)
+    }
+
     private static func delete(id: UUID) async {
-        let found: [HKWorkout] = await withCheckedContinuation { cont in
-            let query = HKSampleQuery(sampleType: .workoutType(),
-                                      predicate: HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeySyncIdentifier, allowedValues: [id.uuidString]),
+        for workout in await saved(HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: [id.uuidString])) {
+            // What was saved with it goes first, then the workout itself.
+            let mine = HKQuery.predicateForObjects(from: workout)
+            let types = Set(WorkoutSplit.Kind.allCases.compactMap { distanceType($0) } + [energyType])
+            for type in types where store.authorizationStatus(for: type) == .sharingAuthorized {
+                _ = try? await store.deleteObjects(of: type, predicate: mine)
+            }
+            try? await store.delete(workout)
+        }
+    }
+
+    private static func saved(_ predicate: NSPredicate) async -> [HKWorkout] {
+        await withCheckedContinuation { cont in
+            let query = HKSampleQuery(sampleType: .workoutType(), predicate: predicate,
                                       limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, _ in
                 cont.resume(returning: (samples ?? []).compactMap { $0 as? HKWorkout })
             }
             store.execute(query)
-        }
-        for workout in found {
-            // The calories saved with it go first, then the workout itself.
-            _ = try? await store.deleteObjects(of: energyType, predicate: HKQuery.predicateForObjects(from: workout))
-            try? await store.delete(workout)
         }
     }
 
@@ -106,55 +183,67 @@ enum HealthWorkouts {
         }
     }
 
-    /// Adds earlier workouts that aren't in Health yet. Returns how many were added.
+    /// Adds earlier workouts that aren't in Health yet, and splits the ones that went in as one
+    /// strength workout with their cardio inside. Returns how many workouts were added or split.
     static func addEarlier(_ items: [Item]) async -> Int {
         guard isOn else { return 0 }
-        let already = await savedIDs()
-        var added = 0
-        for item in items where !already.contains(item.id.uuidString) {
-            if await write(item) { added += 1 }
+        // Ironloop workouts already in Health: the sync ids saved for each visit.
+        var already: [String: Set<String>] = [:]
+        for workout in await saved(HKQuery.predicateForObjects(from: .default())) {
+            guard let visit = workout.metadata?[HKMetadataKeyExternalUUID] as? String else { continue }
+            already[visit, default: []].insert(workout.metadata?[HKMetadataKeySyncIdentifier] as? String ?? visit)
         }
-        return added
-    }
-
-    /// Ironloop workouts already in Health, by the id stored with each.
-    private static func savedIDs() async -> Set<String> {
-        await withCheckedContinuation { cont in
-            let query = HKSampleQuery(sampleType: .workoutType(), predicate: HKQuery.predicateForObjects(from: .default()),
-                                      limit: HKObjectQueryNoLimit, sortDescriptors: nil) { _, samples, _ in
-                let ids = (samples ?? []).compactMap { $0.metadata?[HKMetadataKeyExternalUUID] as? String }
-                cont.resume(returning: Set(ids))
+        var changed = 0
+        for item in items {
+            if let there = already[item.id.uuidString] {
+                guard there != Set(item.parts.map(item.syncID)) else { continue }
+                await delete(id: item.id)
             }
-            store.execute(query)
+            if await write(item) { changed += 1 }
         }
+        return changed
     }
 
+    /// Saves every part; true when all went in.
     private static func write(_ item: Item) async -> Bool {
-        guard item.end > item.start else { return false }
-        let config = HKWorkoutConfiguration()
-        config.activityType = .traditionalStrengthTraining
-        config.locationType = .indoor
-        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
         var weight = item.weightKg
         if weight == nil { weight = await healthWeight() }
-        let kcal = StrengthCalories.active(minutes: item.end.timeIntervalSince(item.start) / 60, weightKg: weight)
+        var ok = !item.parts.isEmpty
+        for part in item.parts where !(await write(part, of: item, weightKg: weight)) { ok = false }
+        return ok
+    }
+
+    private static func write(_ part: WorkoutSplit.Part, of item: Item, weightKg: Double?) async -> Bool {
+        guard part.end > part.start else { return false }
+        let config = HKWorkoutConfiguration()
+        config.activityType = activity(part.kind)
+        config.locationType = .indoor
+        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        let kcal = part.kind == .strength ? StrengthCalories.active(minutes: part.minutes, weightKg: weightKg)
+            : CardioCalories.active(part, weightKg: weightKg)
+        var samples: [HKQuantitySample] = []
+        if let kcal, kcal > 0, store.authorizationStatus(for: energyType) == .sharingAuthorized {
+            // Estimated, so it fills the Move ring without claiming to be measured.
+            samples.append(HKQuantitySample(type: energyType, quantity: HKQuantity(unit: .kilocalorie(), doubleValue: kcal),
+                                            start: part.start, end: part.end))
+        }
+        if let km = part.km, let type = distanceType(part.kind), store.authorizationStatus(for: type) == .sharingAuthorized {
+            samples.append(HKQuantitySample(type: type, quantity: HKQuantity(unit: .meterUnit(with: .kilo), doubleValue: km),
+                                            start: part.start, end: part.end))
+        }
         do {
-            try await builder.beginCollection(at: item.start)
-            if let kcal, store.authorizationStatus(for: energyType) == .sharingAuthorized {
-                // Estimated, so it fills the Move ring without claiming to be measured.
-                try await builder.addSamples([HKQuantitySample(type: energyType, quantity: HKQuantity(unit: .kilocalorie(), doubleValue: kcal),
-                                                               start: item.start, end: item.end)])
-            }
+            try await builder.beginCollection(at: part.start)
+            if !samples.isEmpty { try await builder.addSamples(samples) }
             try await builder.addMetadata([
+                // The visit, shared by all its parts.
                 HKMetadataKeyExternalUUID: item.id.uuidString,
-                // Health keeps one copy per sync id, so the same workout saved from the
-                // iPhone and the iPad, or twice, stays one workout.
-                HKMetadataKeySyncIdentifier: item.id.uuidString,
-                HKMetadataKeySyncVersion: 1,
-                HKMetadataKeyWorkoutBrandName: item.title,
+                HKMetadataKeySyncIdentifier: item.syncID(part),
+                // 1 was the whole visit as one strength workout.
+                HKMetadataKeySyncVersion: 2,
+                HKMetadataKeyWorkoutBrandName: part.name ?? item.title,
                 HKMetadataKeyIndoorWorkout: true,
             ])
-            try await builder.endCollection(at: item.end)
+            try await builder.endCollection(at: part.end)
             _ = try await builder.finishWorkout()
             return true
         } catch {

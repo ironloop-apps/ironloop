@@ -254,13 +254,9 @@ struct SettingsView: View {
         defer { addingToHealth = false }
         let sessions = (try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? []
         let days = ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)
-        let items = sessions.compactMap { s -> HealthWorkouts.Item? in
-            guard let end = s.finishedAt, s.sets.contains(where: \.done) else { return nil }
-            return .init(id: s.id, title: WorkoutView.title(of: s, days: days), start: s.startedAt, end: end,
-                         weightKg: HealthWorkouts.weight(near: s.startedAt, context: context))
-        }
+        let items = sessions.compactMap { HealthWorkouts.item(for: $0, days: days, context: context) }
         let added = await HealthWorkouts.addEarlier(items)
-        healthNote = added == 0 ? "All your workouts are in Health." : "Added \(added) earlier workout\(added == 1 ? "" : "s") to Health."
+        healthNote = added == 0 ? "All your workouts are in Health." : "Saved \(added) earlier workout\(added == 1 ? "" : "s") to Health."
     }
 
     private func saveAndTest() async {

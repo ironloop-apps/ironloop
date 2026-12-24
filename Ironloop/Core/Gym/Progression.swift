@@ -13,6 +13,9 @@ struct Prescription: Codable, Hashable {
 struct SetResult: Hashable {
     let weight: Double
     let reps: Int
+    /// Cardio machines only, when logged.
+    var km: Double?
+    var incline: Double?
 }
 
 /// The suggestion for the next time an exercise is done.

@@ -35,6 +35,7 @@ enum AskSource {
                 let name = e?.name ?? id
                 let parts = sets.sorted { $0.index < $1.index }.map { set -> String in
                     if e?.measure == .seconds { return "\(set.reps) s" }
+                    if e?.measure == .minutes { return CardioFormat.line(minutes: set.reps, km: set.distanceKm, incline: set.incline) }
                     return set.weight > 0 ? "\(unit.format(set.weight))×\(set.reps)" : "\(set.reps) reps"
                 }
                 return "\(name): \(parts.joined(separator: ", "))"

@@ -37,6 +37,16 @@ enum SampleData {
                 }
             }
             session.finishedAt = start.addingTimeInterval(55 * 60)
+            if n == 5 {
+                // Ends with a walk on the treadmill.
+                let walk = LoggedSet(exerciseID: "db.Walking_Treadmill", index: 0, weight: 0, reps: 20)
+                walk.distanceKm = 1.9
+                walk.incline = 4
+                walk.done = true
+                walk.loggedAt = start.addingTimeInterval(54 * 60)
+                session.order.append(walk.exerciseID)
+                session.sets.append(walk)
+            }
         }
         seedMeds(context, today: today)
         seedCabinet(context, today: today)

@@ -28,6 +28,9 @@ final class WorkoutSession {
 
     var isFinished: Bool { finishedAt != nil }
 
+    /// Distance covered on the cardio machines, in ticked sets.
+    var distanceKm: Double { sets.filter(\.done).compactMap(\.distanceKm).reduce(0, +) }
+
     func sets(for exerciseID: String) -> [LoggedSet] {
         sets.filter { $0.exerciseID == exerciseID }.sorted { $0.index < $1.index }
     }
@@ -52,7 +55,11 @@ final class LoggedSet {
     /// Reps, or seconds for timed exercises.
     var reps: Int = 0
     var done: Bool = false
+    /// When it was ticked off.
     var loggedAt: Date?
+    /// Cardio machines: the distance and treadmill incline the display showed, if you noted them.
+    var distanceKm: Double?
+    var incline: Double?
     var session: WorkoutSession?
 
     init(exerciseID: String, index: Int, weight: Double, reps: Int) {
@@ -62,7 +69,7 @@ final class LoggedSet {
         self.reps = reps
     }
 
-    var result: SetResult { SetResult(weight: weight, reps: reps) }
+    var result: SetResult { SetResult(weight: weight, reps: reps, km: distanceKm, incline: incline) }
 }
 
 /// Queries over finished sessions used by planning and progress screens.
@@ -83,6 +90,16 @@ struct GymHistory {
             let done = s.sets(for: exerciseID).filter(\.done).map(\.result)
             return done.isEmpty ? nil : (s.startedAt, done)
         }
+    }
+
+    /// The last set of a cardio machine before this workout, as a hint: the one with a distance
+    /// or incline if that day had one.
+    func lastCardio(of exerciseID: String, before session: WorkoutSession) -> SetResult? {
+        for s in sessions where s.id != session.id && s.startedAt < session.startedAt {
+            let done = s.sets(for: exerciseID).filter(\.done)
+            if let set = done.last(where: { $0.distanceKm != nil || $0.incline != nil }) ?? done.last { return set.result }
+        }
+        return nil
     }
 
     func target(for slot: ProgramDay.Slot, now: Date = .now) -> Target {

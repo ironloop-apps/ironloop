@@ -65,6 +65,23 @@ final class IPadTests: XCTestCase {
         }
     }
 
+    /// A finished workout with a treadmill walk in it, opened from history.
+    func testTreadmillInHistory() {
+        XCTAssertNotNil(element("home.gym", timeout: 8), "Home tiles missing")
+        element("home.gym")?.tap()
+        element("gym.progress", timeout: 5)?.tap()
+        element("progress.history", timeout: 5)?.tap()
+        let past = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.'")).firstMatch
+        XCTAssertTrue(past.waitForExistence(timeout: 5), "workout history is empty")
+        snap("ipad-22-history-distance")
+        past.tap()
+        XCTAssertTrue(app.buttons["workout.doneEditing"].waitForExistence(timeout: 5), "past workout did not open")
+        let distance = app.buttons["distance.db.Walking_Treadmill.0"]
+        for _ in 0..<6 where !(distance.exists && distance.isHittable) { app.swipeUp() }
+        XCTAssertTrue(distance.exists, "treadmill distance missing")
+        snap("ipad-23-treadmill-set")
+    }
+
     /// Taps a sidebar row, scrolling the sidebar to reach it.
     private func sidebar(_ id: String, scrollUp: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let list = app.collectionViews.firstMatch

@@ -137,10 +137,12 @@ enum ServerAPI {
         var lab: String
         var date: String?
         var tests: [Test]
+        /// Written findings and comments; missing from older servers.
+        var remarks: String?
         var unreadable: Bool
     }
 
-    /// Lab reports run to several pages; up to six are read together.
+    /// One part of a report; a long one is sent as several, see `LabLogic.parts`.
     static func scanLab(jpegs: [Data]) async throws -> LabScan {
         try await post("v1/scan/lab", ["images": jpegs.prefix(6).map { $0.base64EncodedString() }] as [String: Any], timeout: 180)
     }

@@ -102,6 +102,10 @@ struct DoctorSummaryView: View {
             .init(key: $0.key, name: $0.name, date: $0.date, value: $0.value, text: $0.text, unit: $0.unit, low: $0.low, high: $0.high, flag: $0.flag)
         })
         if !labs.isEmpty { out.sections.append(.init(title: "Lab results, latest of each", rows: labs)) }
+        let written = all(FetchDescriptor<LabReport>(sortBy: [SortDescriptor(\.date, order: .reverse)]))
+            .filter { !$0.remarks.isEmpty }.prefix(5)
+            .map { DoctorSummary.Row(name: [$0.lab, DoctorSummaryLogic.day($0.date)].filter { !$0.isEmpty }.joined(separator: ", "), detail: $0.remarks) }
+        if !written.isEmpty { out.sections.append(.init(title: "Written in the latest reports", rows: Array(written))) }
         return out
     }
 }

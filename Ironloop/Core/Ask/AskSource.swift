@@ -85,9 +85,13 @@ enum AskSource {
         }
 
         for (i, r) in all(FetchDescriptor<LabResult>(sortBy: [SortDescriptor(\.date, order: .reverse)])).enumerated() {
-            let v = r.value.map { "\(LabLogic.format($0)) \(r.unit)" } ?? r.text
+            let v = r.value.map { "\(LabLogic.format($0)) \(r.unit)" + (r.text.isEmpty ? "" : ", \(r.text)") } ?? r.text
             let range = LabLogic.range(low: r.low, high: r.high)
             add("lab\(i)", "health", r.date, "Lab \(r.name): \(v)" + (range.isEmpty ? "" : " (printed range \(range))"))
+        }
+
+        for (i, r) in all(FetchDescriptor<LabReport>(sortBy: [SortDescriptor(\.date, order: .reverse)])).enumerated() where !r.remarks.isEmpty {
+            add("report\(i)", "health", r.date, "Written in the \(r.lab.isEmpty ? "" : r.lab + " ")report: \(r.remarks.prefix(1500))")
         }
 
         for (i, c) in all(FetchDescriptor<CabinetItem>()).enumerated() {

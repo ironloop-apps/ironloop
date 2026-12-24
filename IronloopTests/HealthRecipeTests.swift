@@ -26,6 +26,28 @@ final class LabLogicTests: XCTestCase {
         XCTAssertTrue(LabLogic.sameKey("HbA1c", "hba1c"))
     }
 
+    func testLongReportIsReadWholeAndJoined() {
+        XCTAssertEqual(LabLogic.parts(Array(1...10)), [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10]])
+        func test(_ key: String, _ v: Double?, text: String = "", high: Double? = nil) -> ServerAPI.LabScan.Test {
+            .init(name: key, key: key, value: v, text: text, unit: "", low: nil, high: high, flag: "", section: "")
+        }
+        func part(_ tests: [ServerAPI.LabScan.Test], lab: String = "", date: String? = nil, remarks: String? = nil, unreadable: Bool = false) -> ServerAPI.LabScan {
+            .init(lab: lab, date: date, tests: tests, remarks: remarks, unreadable: unreadable)
+        }
+        let r = LabLogic.joined([
+            part([], unreadable: true),
+            part([test("LDL", 130), test("Blank", nil)], lab: "Lab", date: "2026-05-01"),
+            part([test("ldl", 130, high: 100), test("LDL", 90), test("Protein", nil, text: "Nil")], remarks: " Mild rise. "),
+        ])
+        XCTAssertEqual(r?.tests.map(\.key), ["ldl", "LDL", "Protein"], "the repeat is dropped, a different value is kept")
+        XCTAssertEqual(r?.tests.first?.high, 100)
+        XCTAssertEqual(r?.lab, "Lab")
+        XCTAssertEqual(r?.date, "2026-05-01")
+        XCTAssertEqual(r?.remarks, "Mild rise.")
+        XCTAssertNotNil(LabLogic.joined([part([], remarks: "No fracture seen.")]), "an X-ray has words only")
+        XCTAssertNil(LabLogic.joined([part([]), part([], unreadable: true)]))
+    }
+
     func testBodyReadingsFromAScan() {
         let r = BodyLogic.readings(weight: nil, systolic: 132, diastolic: 86, pulse: 71, glucose: nil, spo2: nil, temperature: nil)
         XCTAssertEqual(r.map(\.0), [.bloodPressure, .pulse])

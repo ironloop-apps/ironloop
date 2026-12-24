@@ -38,6 +38,8 @@ struct PhotoScanSheet: View {
     var maxSide: CGFloat = MedScanLogic.maxPhotoSide
     /// Photos to start with (e.g. pages rendered from a PDF), so the camera doesn't open.
     var initial: [UIImage] = []
+    /// How far a long read has got, shown on the button.
+    var progress: String?
     let read: ([Data]) async throws -> Bool
 
     @State private var photos: [UIImage] = []
@@ -93,7 +95,7 @@ struct PhotoScanSheet: View {
                     Button(action: send) {
                         HStack(spacing: 10) {
                             if reading { ProgressView().tint(.white) }
-                            Text(reading ? "Reading…" : "Read it")
+                            Text(reading ? progress ?? "Reading…" : "Read it")
                         }
                         .font(.headline)
                         .frame(maxWidth: .infinity)
@@ -119,7 +121,7 @@ struct PhotoScanSheet: View {
             }
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker { image in
-                    if let image, photos.count < maxPhotos { photos.append(image) }
+                    if let image, photos.count < maxPhotos { photos.append(image.compact(maxSide: maxSide)) }
                 }
                 .ignoresSafeArea()
             }
@@ -129,7 +131,7 @@ struct PhotoScanSheet: View {
                         if photos.count < maxPhotos,
                            let data = try? await item.loadTransferable(type: Data.self),
                            let img = UIImage(data: data) {
-                            photos.append(img)
+                            photos.append(img.compact(maxSide: maxSide))
                         }
                     }
                     picks = []
@@ -170,9 +172,14 @@ struct PhotoScanSheet: View {
     private func send() {
         error = nil
         reading = true
-        let jpegs = photos.compactMap { $0.shrunk(maxSide: maxSide).jpegData(compressionQuality: 0.75) }
+        // Locking the phone would cut a long read short.
+        UIApplication.shared.isIdleTimerDisabled = true
+        let jpegs = photos.compactMap { p in autoreleasepool { p.shrunk(maxSide: maxSide).jpegData(compressionQuality: 0.75) } }
         task = Task {
-            defer { reading = false }
+            defer {
+                reading = false
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
             do {
                 if try await read(jpegs) {
                     dismiss()
@@ -260,6 +267,11 @@ struct CameraPicker: UIViewControllerRepresentable {
 }
 
 extension UIImage {
+    /// The same picture at the size it's sent, held compressed so thirty pages fit in memory.
+    func compact(maxSide: CGFloat) -> UIImage {
+        autoreleasepool { shrunk(maxSide: maxSide).jpegData(compressionQuality: 0.9).flatMap(UIImage.init(data:)) ?? self }
+    }
+
     /// Scales down (never up) so the longest side is at most `maxSide` points, drawn at scale 1.
     func shrunk(maxSide: CGFloat) -> UIImage {
         let longest = max(size.width, size.height)

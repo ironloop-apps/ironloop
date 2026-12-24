@@ -121,6 +121,7 @@ enum SampleData {
         func report(_ monthsAgo: Int, _ lab: String, _ tests: [(String, Double, String, Double?, Double?, String)]) {
             let d = cal.date(byAdding: .month, value: -monthsAgo, to: today)!
             let r = LabReport(date: d, lab: lab)
+            r.remarks = "Vitamin D is on the low side. Suggest repeating the test in three months."
             context.insert(r)
             for (key, v, unit, lo, hi, section) in tests {
                 let res = LabResult(reportID: r.id, date: d, key: key, name: key)

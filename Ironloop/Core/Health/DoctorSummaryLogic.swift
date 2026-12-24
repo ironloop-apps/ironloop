@@ -69,7 +69,7 @@ enum DoctorSummaryLogic {
     }
 
     /// Latest result of every test, out-of-range ones first, with the one before for comparison.
-    static func labs(_ labs: [Lab], limit: Int = 40) -> [DoctorSummary.Row] {
+    static func labs(_ labs: [Lab], limit: Int = 300) -> [DoctorSummary.Row] {
         let groups = Dictionary(grouping: labs) { $0.key.lowercased() }
         let rows = groups.values.compactMap { g -> (Lab, DoctorSummary.Row)? in
             let s = g.sorted { $0.date < $1.date }
@@ -88,7 +88,7 @@ enum DoctorSummaryLogic {
 
     private static func shown(_ l: Lab) -> String {
         guard let v = l.value else { return l.text }
-        return l.unit.isEmpty ? LabLogic.format(v) : "\(LabLogic.format(v)) \(l.unit)"
+        return (l.unit.isEmpty ? LabLogic.format(v) : "\(LabLogic.format(v)) \(l.unit)") + (l.text.isEmpty ? "" : ", \(l.text)")
     }
 
     static func day(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated).year()) }

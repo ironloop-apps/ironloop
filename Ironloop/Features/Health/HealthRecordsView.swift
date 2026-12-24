@@ -15,6 +15,9 @@ struct HealthRecordsView: View {
     @State private var pdfPages: [UIImage] = []
     @State private var opened: LabReport?
     @State private var problem: String?
+    @State private var progress: String?
+    /// Parts already read, so trying again after a hiccup only reads the rest.
+    @State private var partsRead: [[Data]: ServerAPI.LabScan] = [:]
 
     private let tint = Module.health.tint
 
@@ -74,28 +77,28 @@ struct HealthRecordsView: View {
         .navigationTitle("Health records")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
-        .sheet(isPresented: $scanning, onDismiss: { pdfPages = [] }) {
+        .sheet(isPresented: $scanning, onDismiss: { pdfPages = []; partsRead = [:]; progress = nil }) {
             PhotoScanSheet(
                 title: "Scan a report",
-                hint: "Photograph each page that has results, up to six. Flat, well lit and the whole page in frame works best.",
+                hint: "Photograph each page that has results. Flat, well lit and the whole page in frame works best. A long report takes a few minutes, so keep Ironloop open.",
                 tint: tint,
-                maxPhotos: 6,
+                maxPhotos: LabLogic.maxPages,
                 maxSide: 2200,
-                initial: pdfPages
+                initial: pdfPages,
+                progress: progress
             ) { jpegs in
-                let r = try await ServerAPI.scanLab(jpegs: jpegs)
-                guard !r.unreadable, !r.tests.isEmpty else { return false }
+                guard let r = try await readAll(jpegs) else { return false }
                 opened = save(r, pages: jpegs)
                 return true
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
             guard case let .success(url) = result else { return }
-            let pages = Self.render(pdf: url, maxPages: 6)
+            let (pages, total) = Self.render(pdf: url, maxPages: LabLogic.maxPages)
             if pages.isEmpty {
                 problem = "Couldn't open that PDF."
             } else {
-                problem = nil
+                problem = total > pages.count ? "That PDF has \(total) pages. Only the first \(pages.count) are read." : nil
                 pdfPages = pages
                 scanning = true
             }
@@ -157,7 +160,7 @@ struct HealthRecordsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(rep.date, format: .dateTime.day().month(.abbreviated).year()).font(.body.weight(.medium))
                                     let n = results.filter { $0.reportID == rep.id }.count
-                                    Text([rep.lab, "\(n) tests"].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    Text([rep.lab, n == 0 ? "" : "\(n) test\(n == 1 ? "" : "s")"].filter { !$0.isEmpty }.joined(separator: " · "))
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -179,10 +182,27 @@ struct HealthRecordsView: View {
         results.filter { LabLogic.sameKey($0.key, key) }.compactMap { r in r.value.map { LabLogic.Point(date: r.date, value: $0) } }
     }
 
+    private func readAll(_ jpegs: [Data]) async throws -> ServerAPI.LabScan? {
+        let parts = LabLogic.parts(jpegs)
+        var scans: [ServerAPI.LabScan] = []
+        for (i, part) in parts.enumerated() {
+            if parts.count > 1 {
+                let first = i * LabLogic.pagesPerPart + 1
+                progress = "Reading pages \(first)–\(first + part.count - 1) of \(jpegs.count)…"
+            }
+            if let done = partsRead[part] { scans.append(done); continue }
+            let scan = try await ServerAPI.scanLab(jpegs: part)
+            partsRead[part] = scan
+            scans.append(scan)
+        }
+        return LabLogic.joined(scans)
+    }
+
     private func save(_ r: ServerAPI.LabScan, pages: [Data]) -> LabReport {
         let date = LabLogic.date(r.date) ?? .now
         let report = LabReport(date: date, lab: r.lab.trimmingCharacters(in: .whitespaces))
         report.pages = pages
+        report.remarks = r.remarks ?? ""
         context.insert(report)
         for t in r.tests where !(t.value == nil && t.text.isEmpty) {
             let res = LabResult(reportID: report.id, date: date, key: LabLogic.normalisedKey(t.key, name: t.name), name: t.name)
@@ -200,16 +220,17 @@ struct HealthRecordsView: View {
     }
 
     /// Renders up to `maxPages` PDF pages as images for reading.
-    static func render(pdf url: URL, maxPages: Int) -> [UIImage] {
+    static func render(pdf url: URL, maxPages: Int) -> (pages: [UIImage], total: Int) {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let doc = PDFDocument(url: url) else { return [] }
-        return (0..<min(doc.pageCount, maxPages)).compactMap { i in
+        guard let doc = PDFDocument(url: url) else { return ([], 0) }
+        let pages = (0..<min(doc.pageCount, maxPages)).compactMap { i -> UIImage? in
             guard let page = doc.page(at: i) else { return nil }
             let box = page.bounds(for: .mediaBox)
             let scale = 2200 / max(box.width, box.height)
-            return page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox)
+            return page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox).compact(maxSide: 2200)
         }
+        return (pages, doc.pageCount)
     }
 }
 
@@ -252,6 +273,7 @@ private struct LabRow: View {
     /// The range is what matters at a glance; dates are on the test's own page.
     private var subtitle: String {
         let range = LabLogic.range(low: result.low, high: result.high)
+        if range.isEmpty, result.value != nil, !result.text.isEmpty { return result.text }
         if range.isEmpty { return result.date.formatted(.dateTime.month(.abbreviated).year()) }
         return "Range " + range + (result.unit.isEmpty ? "" : " " + result.unit)
     }
@@ -298,6 +320,7 @@ struct LabTestView: View {
                             Spacer()
                             Text(LabColors.word(latest.flag)).font(.subheadline.weight(.semibold)).foregroundStyle(LabColors.color(latest.flag))
                         }
+                        if latest.value != nil, !latest.text.isEmpty { Text(latest.text).font(.subheadline) }
                         if let change = LabLogic.change(points, unit: latest.unit) {
                             Text(change).font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -331,6 +354,7 @@ struct LabTestView: View {
                             Text(r.date, format: .dateTime.day().month(.abbreviated).year())
                             let lab = reports.first { $0.id == r.reportID }?.lab ?? ""
                             if !lab.isEmpty { Text(lab).font(.footnote).foregroundStyle(.secondary) }
+                            if r.value != nil, !r.text.isEmpty { Text(r.text).font(.footnote).foregroundStyle(.secondary) }
                         }
                         Spacer()
                         Text((r.value.map(LabLogic.format) ?? r.text) + (r.unit.isEmpty ? "" : " " + r.unit))
@@ -376,6 +400,8 @@ struct LabReportView: View {
                                 Text(r.name)
                                 let range = LabLogic.range(low: r.low, high: r.high)
                                 if !range.isEmpty { Text("range \(range)").font(.caption).foregroundStyle(.secondary) }
+                                // "10.5 cm" and "4 mm calculus in lower pole": the words matter as much as the number.
+                                if r.value != nil, !r.text.isEmpty { Text(r.text).font(.footnote).foregroundStyle(.secondary) }
                             }
                             Spacer()
                             Text((r.value.map(LabLogic.format) ?? r.text) + (r.unit.isEmpty ? "" : " " + r.unit))
@@ -383,6 +409,11 @@ struct LabReportView: View {
                                 .foregroundStyle(LabColors.color(r.flag))
                         }
                     }
+                }
+            }
+            if !report.remarks.isEmpty {
+                Section("Written in the report") {
+                    Text(report.remarks).textSelection(.enabled).accessibilityIdentifier("health.remarks")
                 }
             }
             let pages = report.pages

@@ -54,6 +54,38 @@ enum LabLogic {
         }
     }
 
+    /// Pages in one report, and how many are read at a time: a dense part takes the server up to a minute.
+    static let maxPages = 30
+    static let pagesPerPart = 4
+
+    static func parts<T>(_ pages: [T]) -> [[T]] {
+        stride(from: 0, to: pages.count, by: pagesPerPart).map { Array(pages[$0..<min($0 + pagesPerPart, pages.count)]) }
+    }
+
+    /// One report from its parts. Nil when no part had anything in it.
+    static func joined(_ scans: [ServerAPI.LabScan]) -> ServerAPI.LabScan? {
+        let good = scans.filter { !$0.unreadable }
+        var tests: [ServerAPI.LabScan.Test] = []
+        for t in good.flatMap(\.tests) where t.value != nil || !t.text.isEmpty {
+            // Summary pages repeat results: keep one, with the range if either has it.
+            let key = normalisedKey(t.key, name: t.name)
+            if let i = tests.firstIndex(where: {
+                sameKey(normalisedKey($0.key, name: $0.name), key) && $0.value == t.value && sameKey($0.text, t.text) && sameKey($0.unit, t.unit)
+            }) {
+                if tests[i].low == nil, tests[i].high == nil, t.low != nil || t.high != nil { tests[i] = t }
+            } else {
+                tests.append(t)
+            }
+        }
+        var remarks: [String] = []
+        for r in good.compactMap({ $0.remarks?.trimmingCharacters(in: .whitespacesAndNewlines) }) where !r.isEmpty && !remarks.contains(r) {
+            remarks.append(r)
+        }
+        guard !tests.isEmpty || !remarks.isEmpty else { return nil }
+        return .init(lab: good.map(\.lab).first { !$0.isEmpty } ?? "", date: good.compactMap(\.date).first,
+                     tests: tests, remarks: remarks.joined(separator: "\n\n"), unreadable: false)
+    }
+
     /// The shaded "in range" band for a chart. One-sided ranges run to the edge of the data.
     static func band(low: Double?, high: Double?, values: [Double]) -> ClosedRange<Double>? {
         let lo = values.min() ?? 0, hi = values.max() ?? 0

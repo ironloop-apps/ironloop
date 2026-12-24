@@ -8,6 +8,8 @@ final class LabReport {
     var date: Date = Date()
     var lab: String = ""
     var createdAt: Date = Date()
+    /// What is written about the results: findings, impression, comments.
+    var remarks: String = ""
     /// JPEG pages, binary-plist encoded so they live in the database (and so in the backup).
     // Page photos are large: stored beside the database and sent to iCloud as a file.
     @Attribute(.externalStorage) var pagesData: Data = Data()

@@ -37,6 +37,8 @@ struct IronloopApp: App {
             if now != .inactive { WidgetSync.refresh() }
             guard now == .active else { return }
             Reminders.refreshAll(context: container.mainContext)
+            // Notes that never got their list: written offline, through Siri, or just before leaving.
+            Task { await CaptureSorter.run(context: container.mainContext) }
             // A paid bill's next cycle needs its calendar alarm even if Dues is never opened.
             Task { await DueCalendar.sync(context: container.mainContext, ask: false) }
         }

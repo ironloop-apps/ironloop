@@ -10,6 +10,21 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertEqual(CaptureRules.guess("random thought"), .inbox)
     }
 
+    func testThingsToBuyGoToShopping() {
+        for note in ["milk", "Milk and eggs", "2 packs of bread", "tomatoes", "AA batteries", "toothpaste"] {
+            XCTAssertEqual(CaptureRules.guess(note), .shopping, note)
+        }
+        XCTAssertEqual(CaptureRules.guess("call the milk guy"), .todo)
+        XCTAssertEqual(CaptureRules.guess("I read somewhere that coffee before a workout helps"), .inbox)
+        XCTAssertEqual(CaptureRules.guess("look into standing desks"), .inbox)
+    }
+
+    func testReminderTimesFromTheServer() {
+        XCTAssertNotNil(CaptureRules.parseRemindAt("2026-12-25T11:00:00"))
+        XCTAssertNotNil(CaptureRules.parseRemindAt("2026-12-25T11:00:00+05:30"))
+        XCTAssertNil(CaptureRules.parseRemindAt("tomorrow"))
+    }
+
     func testCardNumbersAreRefused() {
         XCTAssertTrue(CaptureRules.looksLikeCardNumber("4111 1111 1111 1111"))
         XCTAssertTrue(CaptureRules.looksLikeCardNumber("card 4111-1111-1111-1111 exp 12/29"))

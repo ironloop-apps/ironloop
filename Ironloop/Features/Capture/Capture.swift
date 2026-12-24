@@ -94,6 +94,8 @@ final class CaptureItem {
     var remindAt: Date?
     var done: Bool = false
     var createdAt: Date = Date()
+    /// The note as written, until the server has said which list it belongs in.
+    var unsorted: String?
 
     init(text: String, list: String = CaptureBucket.inbox.rawValue) {
         self.text = text
@@ -171,7 +173,10 @@ struct CaptureView: View {
                                 }
                             }
                             ForEach(lists.filter { $0.key != listKey(of: item) }) { l in
-                                Button("Move to \(l.name)", systemImage: l.symbol) { item.bucketRaw = l.key }
+                                Button("Move to \(l.name)", systemImage: l.symbol) {
+                                    item.unsorted = nil // your choice stands
+                                    item.bucketRaw = l.key
+                                }
                             }
                         }
                 }
@@ -286,38 +291,18 @@ struct CaptureView: View {
         warning = nil
         let keys = lists.map(\.key)
         let item = CaptureItem(text: text, list: CaptureRules.guessKey(text, available: keys))
+        item.unsorted = text
         item.remindAt = CaptureRules.remindDate(text)
         if item.remindAt != nil { item.text = CaptureRules.withoutDate(text) }
         context.insert(item)
         try? context.save()
         draft = ""
         withAnimation { filed = item.bucketRaw }
-        guard ServerConfig.isConfigured else { return }
-        let sendLists = lists.map { ServerAPI.ListInfo(key: $0.key, name: $0.sortingName) }
         Task {
-            // Better sorting from Claude when available; the local guess stays if this fails.
-            guard let sorted = try? await ServerAPI.sortCapture(text, lists: sendLists),
-                  keys.contains(sorted.bucket) else { return }
-            item.bucketRaw = sorted.bucket
-            if !sorted.title.isEmpty { item.text = sorted.title }
-            if let r = sorted.remind_at, let date = Self.parseRemindAt(r) { item.remindAt = date }
-            try? context.save()
-            withAnimation { filed = sorted.bucket }
+            // Better sorting from the server when it answers; the local guess stays until then.
+            await CaptureSorter.run(context: context)
+            if item.modelContext != nil { withAnimation { filed = item.bucketRaw } }
         }
-    }
-
-    /// ISO 8601 with a timezone, or without one (then it is the phone's local time).
-    private static func parseRemindAt(_ s: String) -> Date? {
-        if let d = try? Date(s, strategy: .iso8601) { return d }
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
-            f.dateFormat = format
-            if let d = f.date(from: s) { return d }
-        }
-        return nil
     }
 }
 

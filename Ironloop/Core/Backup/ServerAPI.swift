@@ -32,8 +32,9 @@ enum ServerAPI {
         let name: String
     }
 
-    static func sortCapture(_ text: String, lists: [ListInfo]) async throws -> Sorted {
-        let now = AskStamp.time(.now)
+    static func sortCapture(_ text: String, written: Date, lists: [ListInfo]) async throws -> Sorted {
+        // "Tomorrow" means the day after it was written, however late it is sorted.
+        let now = AskStamp.time(written)
         let body: [String: Any] = ["text": text, "now": now, "lists": lists.map { ["key": $0.key, "name": $0.name] }]
         return try await post("v1/capture/sort", body)
     }

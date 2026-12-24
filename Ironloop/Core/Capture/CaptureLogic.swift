@@ -1,6 +1,6 @@
 import Foundation
 
-/// Simple on-device sorting until the Claude endpoint exists. Never guesses on sensitive text.
+/// Simple on-device sorting until the server has answered. Never guesses on sensitive text.
 enum CaptureRules {
     /// Card-like digit runs (13–19 digits, spaces or dashes allowed) — refuse to file these.
     static func looksLikeCardNumber(_ s: String) -> Bool {
@@ -14,7 +14,7 @@ enum CaptureRules {
         if starts(["remind", "remember"]) || t.contains(" tomorrow") || t.contains(" tonight") { return .reminder }
         if starts(["idea", "maybe", "what if"]) || t.hasPrefix("idea:") { return .idea }
         if starts(["call", "pay", "book", "email", "fix", "send", "renew", "clean", "finish"]) { return .todo }
-        return .inbox
+        return looksLikeShopping(t) ? .shopping : .inbox
     }
 
     /// A time mentioned in the text ("tomorrow at 6pm", "on Friday"), found on the phone so reminders
@@ -56,6 +56,41 @@ enum CaptureRules {
         let joined = [before, after].filter { !$0.isEmpty }.joined(separator: " ")
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,;:-–—").union(.whitespaces))
         return joined.isEmpty ? text : joined
+    }
+
+    /// ISO 8601 with a timezone, or without one (then it is the phone's local time).
+    static func parseRemindAt(_ s: String) -> Date? {
+        if let d = try? Date(s, strategy: .iso8601) { return d }
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
+            f.dateFormat = format
+            if let d = f.date(from: s) { return d }
+        }
+        return nil
+    }
+
+    /// Everyday things to buy, so "milk" goes to Shopping even with no server.
+    static let groceries: Set<String> = [
+        "milk", "egg", "bread", "butter", "cheese", "paneer", "curd", "yogurt", "yoghurt", "ghee", "oil", "rice", "atta", "flour",
+        "dal", "sugar", "salt", "tea", "coffee", "oats", "honey", "jam", "pasta", "noodle", "maggi", "biscuit", "chip", "chocolate",
+        "onion", "potato", "tomato", "garlic", "ginger", "chilli", "coriander", "spinach", "carrot", "cucumber", "lemon", "capsicum",
+        "banana", "apple", "mango", "orange", "grape", "fruit", "vegetable", "chicken", "mutton", "fish", "prawn", "tofu", "whey",
+        "soap", "shampoo", "conditioner", "toothpaste", "toothbrush", "detergent", "tissue", "handwash", "deodorant", "sunscreen",
+        "razor", "battery", "bulb", "sponge", "foil", "groceries",
+    ]
+
+    /// A short note that names something from the shop and isn't about doing something else.
+    static func looksLikeShopping(_ text: String) -> Bool {
+        let words = text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
+        guard (1...6).contains(words.count) else { return false }
+        return words.contains { w in
+            groceries.contains(w) || (w.hasSuffix("s") && groceries.contains(String(w.dropLast())))
+                || (w.hasSuffix("es") && groceries.contains(String(w.dropLast(2))))
+                || (w.hasSuffix("ies") && groceries.contains(w.dropLast(3) + "y"))
+        }
     }
 
     /// The guess as a list key, falling back to Inbox when that list was deleted.

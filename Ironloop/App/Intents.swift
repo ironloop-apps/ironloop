@@ -27,6 +27,7 @@ struct CaptureIntent: AppIntent {
         let key = CaptureRules.guessKey(t, available: lists.map(\.key))
         let listName = lists.first { $0.key == key }?.name ?? "Inbox"
         let item = CaptureItem(text: t, list: key)
+        item.unsorted = t // the app sorts it when it next opens
         item.remindAt = CaptureRules.remindDate(t)
         if item.remindAt != nil { item.text = CaptureRules.withoutDate(t) }
         ctx.insert(item)

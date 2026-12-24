@@ -511,7 +511,7 @@ struct CookModeView: View {
             Button {
                 let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
                 timerEnds = end
-                RestNotifier.schedule(at: end, title: "Timer done", body: recipe.title)
+                RestNotifier.schedule(at: end, title: "Timer done", body: recipe.title, opens: nil)
             } label: {
                 Label("Start \(minutes) min timer", systemImage: "timer")
                     .font(.headline)

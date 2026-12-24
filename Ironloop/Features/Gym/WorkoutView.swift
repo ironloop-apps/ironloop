@@ -25,6 +25,7 @@ struct WorkoutView: View {
 
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
     @State private var restEnds: Date?
+    private static let restKey = "gym.rest"
     @State private var guide: Exercise?
     @State private var confirmFinish = false
     @State private var confirmReset = false
@@ -73,6 +74,15 @@ struct WorkoutView: View {
                         }
                     }
                     .animation(.snappy, value: restEnds)
+                    // Close the workout and open it again: the rest that is still counting is still shown.
+                    .onAppear {
+                        StaleWorkout.opened(session)
+                        resumeRest()
+                    }
+                    .onDisappear { if StaleWorkout.onScreen == session.id { StaleWorkout.onScreen = nil } }
+                    .onChange(of: restEnds) { _, ends in
+                        UserDefaults.standard.set(ends.map { [session.id.uuidString: $0] }, forKey: Self.restKey)
+                    }
                     .onAppear { if isEditing, healthBefore == nil { healthBefore = healthItem } }
             ))
         }
@@ -409,6 +419,13 @@ struct WorkoutView: View {
         guard let restEnds else { return }
         let end = max(Date().addingTimeInterval(5), restEnds.addingTimeInterval(TimeInterval(seconds)))
         scheduleRest(until: end)
+    }
+
+    private func resumeRest() {
+        guard restEnds == nil, !session.isFinished,
+              let ends = (UserDefaults.standard.dictionary(forKey: Self.restKey) as? [String: Date])?[session.id.uuidString],
+              ends > .now else { return }
+        restEnds = ends
     }
 
     private func scheduleRest(until end: Date) {
@@ -977,13 +994,14 @@ private struct RestBanner: View {
 enum RestNotifier {
     private static let id = "rest-timer"
 
-    static func schedule(at date: Date, title: String = "Rest over", body: String = "Time for your next set.") {
+    static func schedule(at date: Date, title: String = "Rest over", body: String = "Time for your next set.", opens: Module? = .gym) {
         // UI tests must not trigger the system permission alert.
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        if let opens { content.userInfo = ["open": opens.rawValue] }
         let at = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         // Through the shared swap: it holds on when you tick a set and lock the phone at once,
         // and a timer skipped while iOS was still answering doesn't go off after all.

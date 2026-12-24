@@ -26,6 +26,7 @@ enum CabinetNotifier {
                 content.body = "\(label.prefix(1).uppercased())\(label.dropFirst()) · \(item.kind.module.title)"
                 content.sound = .default
                 content.threadIdentifier = "cabinet"
+                content.userInfo = ["open": item.kind.module.rawValue]
                 requests.append(UNNotificationRequest(
                     identifier: "\(prefix)\(item.id.uuidString)\(offset)",
                     content: content,

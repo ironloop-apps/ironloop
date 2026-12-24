@@ -78,7 +78,7 @@ enum MedLogic {
     }
 
     /// How long after the scheduled time a dose still counts as "due" rather than "missed".
-    static let grace: TimeInterval = 2 * 3600
+    static let grace = DoseWindow.grace
 
     static func state(scheduled: Date, takenAt: Date?, skipped: Bool, now: Date = .now) -> DoseState {
         if let takenAt { return .taken(takenAt) }
@@ -101,13 +101,40 @@ enum MedLogic {
         return Double(past.filter(\.taken).count) / Double(past.count)
     }
 
-    /// What "Took my meds" covers: doses earlier today or due within half an hour, and last
-    /// night's that are still inside their grace time just after midnight.
+    /// What "Took my meds" covers: doses due now (see `DoseWindow`), whichever side of midnight
+    /// they are on. Never one missed earlier: this morning's forgotten pill stays missed until
+    /// you say otherwise on the Meds screen.
     static func dueNow(_ schedule: MedSchedule, addedAt: Date, now: Date, calendar: Calendar = .current) -> [Date] {
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: now).map { schedule.doses(on: $0, calendar: calendar) } ?? []
-        return (yesterday.filter { $0.addingTimeInterval(grace) > now }
-            + schedule.doses(on: now, calendar: calendar).filter { $0 <= now.addingTimeInterval(30 * 60) })
-            .filter { $0 >= addedAt.addingTimeInterval(-60) }
+        (-1...1).compactMap { calendar.date(byAdding: .day, value: $0, to: now) }
+            .flatMap { schedule.doses(on: $0, calendar: calendar) }
+            .filter { DoseWindow.isDue($0, at: now) && $0 >= addedAt.addingTimeInterval(-60) }
+    }
+
+    struct Marked: Equatable {
+        var name: String
+        var time: Date
+    }
+
+    /// Siri's answer to "took my meds": how many, which and what time, and what it left alone.
+    static func spoken(taken: [Marked], missed: [Marked], label: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> String {
+        func list(_ m: [Marked]) -> String {
+            let all = m.sorted { ($0.time, $0.name) < ($1.time, $1.name) }.map { "\($0.name) (\(label($0.time)))" }
+            return all.count < 2 ? all.joined() : all.dropLast().joined(separator: ", ") + " and " + all[all.count - 1]
+        }
+        let first = switch taken.count {
+        case 0: "Nothing is due right now."
+        case 1: "Marked \(list(taken)) as taken."
+        default: "Marked \(taken.count) doses as taken: \(list(taken))."
+        }
+        if missed.isEmpty { return first }
+        return "\(first) Not marked, from earlier today: \(list(missed)). If you took \(missed.count == 1 ? "it" : "them"), tick \(missed.count == 1 ? "it" : "them") off in Meds."
+    }
+
+    /// What the refill card says is left.
+    static func stockLeft(stock: Int, days: Int) -> String {
+        if stock <= 0 { return "Out of stock" }
+        if days <= 0 { return "Less than a day left" }
+        return "About \(days) day\(days == 1 ? "" : "s") left"
     }
 
     /// Where a logged dose belongs after the medicine's times change (minutes after midnight), so

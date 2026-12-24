@@ -274,12 +274,14 @@ struct HomeDashboard: View {
             }
             let taken = doses.filter { id, t in doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
             if doses.isEmpty { return "Nothing due today" }
-            // A dose more than half an hour late, neither taken nor skipped.
-            let late = doses.filter { id, t in
+            // The same words and times as on the Meds screen: due now for two hours, then missed.
+            let open = doses.filter { id, t in
                 t < Date.now.addingTimeInterval(-30 * 60)
                     && !doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
-            }.count
-            if late > 0 { return .urgent("\(late) dose\(late == 1 ? "" : "s") late") }
+            }
+            let missed = open.filter { DoseWindow.isMissed($0.1, at: .now) }.count, due = open.count - missed
+            if due > 0 { return .urgent(missed > 0 ? "\(due) due now · \(missed) missed" : "\(due) dose\(due == 1 ? "" : "s") due now") }
+            if missed > 0 { return .urgent("\(missed) dose\(missed == 1 ? "" : "s") missed") }
             return "\(taken) of \(doses.count) taken today"
         case .medCabinet, .homeCabinet:
             let kind: CabinetKind = module == .medCabinet ? .medical : .home

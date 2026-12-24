@@ -123,6 +123,17 @@ struct WidgetSnapshot: Codable, Equatable {
 
 // MARK: - What the widgets work out from it
 
+/// When a dose can be answered with a plain "took my meds": from half an hour before its time
+/// until two hours after. Past that it is missed, and only you can say what happened to it, dose
+/// by dose. The app, the widgets, Siri and the lock screen all go by this.
+enum DoseWindow {
+    static let early: TimeInterval = 30 * 60
+    static let grace: TimeInterval = 2 * 3600
+
+    static func isMissed(_ time: Date, at now: Date) -> Bool { time.addingTimeInterval(grace) <= now }
+    static func isDue(_ time: Date, at now: Date) -> Bool { time <= now.addingTimeInterval(early) && !isMissed(time, at: now) }
+}
+
 extension WidgetSnapshot.Due {
     /// What to show on `now`: a due that was paid for its date is open again once that day has
     /// passed and the next cycle has started.
@@ -146,12 +157,15 @@ extension WidgetSnapshot {
     struct MedsSummary: Equatable {
         var total = 0
         var taken = 0
-        /// Due more than half an hour ago, neither taken nor skipped.
-        var late = 0
-        /// The earliest dose today still to take (late ones first), or tomorrow's first.
+        /// Today's doses past their time for good, neither taken nor skipped.
+        var missed = 0
+        /// The first dose that can still be taken: due now, later today, or tomorrow's first.
         var next: Dose?
         var nextIsTomorrow = false
+        /// What "Took it" marks. Just after midnight that includes last night's late dose.
         var pendingNow: [Dose] = []
+        /// Due now, and more than half an hour past its time.
+        var overdue = false
     }
 
     func meds(at now: Date, calendar: Calendar = .current) -> MedsSummary {
@@ -160,9 +174,10 @@ extension WidgetSnapshot {
         s.total = today.count
         s.taken = today.filter(\.taken).count
         let open = today.filter { !$0.taken && !$0.skipped }.sorted { $0.time < $1.time }
-        s.late = open.filter { $0.time < now.addingTimeInterval(-30 * 60) }.count
-        s.pendingNow = open.filter { $0.time <= now.addingTimeInterval(30 * 60) }
-        if let first = open.first {
+        s.missed = open.filter { DoseWindow.isMissed($0.time, at: now) }.count
+        s.pendingNow = doses.filter { !$0.taken && !$0.skipped && DoseWindow.isDue($0.time, at: now) }.sorted { $0.time < $1.time }
+        s.overdue = s.pendingNow.contains { $0.time < now.addingTimeInterval(-30 * 60) }
+        if let first = s.pendingNow.first ?? open.first(where: { !DoseWindow.isMissed($0.time, at: now) }) {
             s.next = first
         } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) {
             s.next = doses.filter { calendar.isDate($0.time, inSameDayAs: tomorrow) && !$0.taken && !$0.skipped }
@@ -229,13 +244,13 @@ extension WidgetSnapshot {
         return lists.first { $0.key == "todo" } ?? lists.first
     }
 
-    /// When the widgets should redraw on their own: dose times and half an hour after
-    /// (late), and each midnight, over the next day.
+    /// When the widgets should redraw on their own: when a dose can be ticked, is due, is half an
+    /// hour late and is missed, and each midnight, over the next day.
     func refreshDates(from now: Date, calendar: Calendar = .current) -> [Date] {
         let horizon = now.addingTimeInterval(24 * 3600)
         var dates: Set<Date> = [now]
         for d in doses where !d.taken && !d.skipped {
-            for t in [d.time, d.time.addingTimeInterval(30 * 60 + 1)] where t > now && t <= horizon { dates.insert(t) }
+            for t in [d.time.addingTimeInterval(-DoseWindow.early), d.time, d.time.addingTimeInterval(30 * 60 + 1), d.time.addingTimeInterval(DoseWindow.grace)] where t > now && t <= horizon { dates.insert(t) }
         }
         for m in meals?.items ?? [] where !m.eaten {
             // When "Had it" appears, and when an unticked plan stops being next.
@@ -254,7 +269,7 @@ extension WidgetSnapshot {
 /// snapshot right away so the widget shows it without waiting for the app.
 enum WidgetAction: Codable, Equatable {
     case takeDose(medID: UUID, time: Date, at: Date)
-    /// Every dose due now or earlier today.
+    /// Every dose due now (see `DoseWindow`), never one missed earlier.
     case takeDue(at: Date)
     case habit(id: UUID, day: Date, done: Bool)
     case itemDone(id: UUID)
@@ -268,8 +283,7 @@ extension WidgetSnapshot {
         case let .takeDose(medID, time, _):
             for i in doses.indices where doses[i].medID == medID && doses[i].time == time { doses[i].taken = true }
         case let .takeDue(at):
-            for i in doses.indices where calendar.isDate(doses[i].time, inSameDayAs: at)
-                && doses[i].time <= at.addingTimeInterval(30 * 60) && !doses[i].skipped {
+            for i in doses.indices where DoseWindow.isDue(doses[i].time, at: at) && !doses[i].skipped {
                 doses[i].taken = true
             }
         case let .habit(id, day, done):

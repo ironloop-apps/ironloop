@@ -19,6 +19,8 @@ struct MedEditView: View {
     @State private var endDate = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
     @State private var trackStock = false
     @State private var stock = 30
+    /// The stock when the sheet opened.
+    @State private var loadedStock: Int?
     @State private var unitsPerDose = 1
     @State private var isActive = true
     @State private var confirmDelete = false
@@ -157,6 +159,7 @@ struct MedEditView: View {
         endDate = med.endDate ?? endDate
         trackStock = med.stock != nil
         stock = med.stock ?? 30
+        loadedStock = med.stock
         unitsPerDose = med.unitsPerDose
         isActive = med.isActive
     }
@@ -188,7 +191,8 @@ struct MedEditView: View {
         target.times = newTimes
         target.weekdays = everyDay ? [] : weekdays.sorted()
         target.endDate = hasEnd ? endDate : nil
-        target.stock = trackStock ? stock : nil
+        // Untouched, it stays what it is now: a dose may have been taken from the lock screen meanwhile.
+        if !trackStock { target.stock = nil } else if target.stock == nil || stock != loadedStock { target.stock = stock }
         target.unitsPerDose = unitsPerDose
         target.isActive = isActive
         try? context.save()
@@ -196,15 +200,21 @@ struct MedEditView: View {
         dismiss()
     }
 
-    /// A dose already ticked today follows its time.
+    /// A dose already ticked today follows its time; so does last night's late one, while
+    /// "took my meds" could still ask for it again.
     private func moveTodaysLogs(of target: Medication, to newTimes: [Int]) {
         let moved = MedLogic.movedTimes(from: target.times, to: newTimes)
         guard !moved.isEmpty else { return }
-        let id = target.id, cal = Calendar.current, today = cal.startOfDay(for: .now)
-        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= today }))) ?? []
-        for log in logs where cal.isDate(log.scheduledFor, inSameDayAs: today) {
-            guard let to = moved[Self.minutes(of: log.scheduledFor)], let at = cal.date(byAdding: .minute, value: to, to: today) else { continue }
-            log.scheduledFor = at
+        let id = target.id, cal = Calendar.current, now = Date(), today = cal.startOfDay(for: now)
+        let yesterday = cal.date(byAdding: .day, value: -1, to: today) ?? today
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= yesterday }))) ?? []
+        for log in logs {
+            let day = cal.startOfDay(for: log.scheduledFor)
+            // Counted from midnight as the schedule does, so it holds on days the clocks change.
+            func at(_ minutes: Int) -> Date? { cal.date(byAdding: .minute, value: minutes, to: day) }
+            guard day == today || day == yesterday,
+                  let new = moved.first(where: { at($0.key) == log.scheduledFor }).flatMap({ at($0.value) }) else { continue }
+            if day == today || !DoseWindow.isMissed(new, at: now) { log.scheduledFor = new }
         }
     }
 

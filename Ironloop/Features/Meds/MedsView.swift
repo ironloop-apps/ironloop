@@ -175,7 +175,7 @@ struct MedsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(med.name).font(.body.weight(.medium))
-                            Text(left <= 0 ? "Out of stock" : "About \(left) day\(left == 1 ? "" : "s") left")
+                            Text(MedLogic.stockLeft(stock: med.stock ?? 0, days: left))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }

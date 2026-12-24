@@ -44,15 +44,14 @@ struct CaptureIntent: AppIntent {
 
 struct TookMedsIntent: AppIntent {
     static let title: LocalizedStringResource = "Took my meds"
-    static let description = IntentDescription("Marks every dose due now or earlier today as taken.")
+    static let description = IntentDescription("Marks the doses due now as taken. One you missed earlier is left alone.")
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        // The same rule as the Took my meds widget button: nothing from before the medicine was added, no skipped doses.
-        let marked = WidgetSync.takeDue(context: IntentStore.container.mainContext)
+        // The same rule as the Took my meds widget button: only what is due now, no skipped doses.
+        let result = WidgetSync.takeDue(context: IntentStore.container.mainContext)
         WidgetSync.refresh()
-        if marked.isEmpty { return .result(dialog: "Nothing was due. You're up to date.") }
-        return .result(dialog: "Marked \(ListFormatter.localizedString(byJoining: Array(Set(marked)).sorted())) as taken.")
+        return .result(dialog: "\(MedLogic.spoken(taken: result.taken, missed: result.missed))")
     }
 }
 

@@ -140,7 +140,7 @@ struct MedsWidgetView: View {
                 if let next = s.next {
                     Text("\(next.name) \(next.time, style: .time)").lineLimit(1)
                 } else {
-                    Text(s.total == 0 ? "Nothing due today" : "All taken today")
+                    Text(s.total == 0 ? "Nothing due today" : "All done today")
                 }
                 if s.total > 0 { Text("\(s.taken) of \(s.total) taken").foregroundStyle(.secondary) }
             }
@@ -152,7 +152,7 @@ struct MedsWidgetView: View {
                 if let next = s.next {
                     Label("\(next.name) at \(next.time.formatted(date: .omitted, time: .shortened))", systemImage: "pills.fill")
                 } else {
-                    Label("Meds all taken", systemImage: "pills.fill")
+                    Label("Meds done", systemImage: "pills.fill")
                 }
             }
             .widgetURL(WidgetLink.open("meds"))
@@ -183,20 +183,20 @@ struct MedsWidgetView: View {
             } else if let next = s.next {
                 Text(next.time, style: .time)
                     .font(.title2.bold())
-                    .foregroundStyle(s.late > 0 ? .red : .primary)
-                Text(s.nextIsTomorrow ? "Tomorrow · \(next.name)" : next.name)
+                    .foregroundStyle(s.overdue ? .red : .primary)
+                Text(s.nextIsTomorrow ? "Tomorrow · \(next.name)" : s.pendingNow.count > 1 ? s.pendingNow.map(\.name).joined(separator: ", ") : next.name)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                Text(s.late > 0 ? "\(s.late) late · \(s.taken) of \(s.total) taken" : "\(s.taken) of \(s.total) taken today")
+                Text(s.missed > 0 ? "\(s.missed) missed · \(s.taken) of \(s.total) taken" : "\(s.taken) of \(s.total) taken today")
                     .font(.caption)
-                    .foregroundStyle(s.late > 0 ? .red : .secondary)
+                    .foregroundStyle(s.missed > 0 ? .red : .secondary)
             } else {
                 Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(WidgetTint.meds)
-                Text(s.total == 0 ? "Nothing due today" : "All taken today").font(.subheadline.weight(.medium))
+                Text(s.total == 0 ? "Nothing due today" : s.missed > 0 ? "\(s.missed) missed today" : "All done today").font(.subheadline.weight(.medium))
             }
             if !s.pendingNow.isEmpty {
                 Button(intent: TakeDueMedsIntent()) {
-                    Label("Took it", systemImage: "checkmark")
+                    Label(s.pendingNow.count > 1 ? "Took all \(s.pendingNow.count)" : "Took it", systemImage: "checkmark")
                         .font(.caption.weight(.bold))
                         .frame(maxWidth: .infinity)
                 }
@@ -700,8 +700,9 @@ struct TodayWidgetView: View {
         var out: [Row] = []
         let m = snapshot.meds(at: date)
         if snapshot.hasMeds {
-            let detail = m.late > 0 ? "\(m.late) late" : (m.next.map { "Next \($0.time.formatted(date: .omitted, time: .shortened)) · \(m.taken) of \(m.total) taken" } ?? "All taken")
-            out.append(Row(id: "meds", symbol: "pills.fill", tint: WidgetTint.meds, title: "Meds", detail: detail, urgent: m.late > 0))
+            let now: [String] = [m.pendingNow.isEmpty ? nil : "\(m.pendingNow.count) due now", m.missed > 0 ? "\(m.missed) missed" : nil].compactMap { $0 }
+            let detail = !now.isEmpty ? now.joined(separator: " · ") : (m.next.map { "Next \($0.time.formatted(date: .omitted, time: .shortened)) · \(m.taken) of \(m.total) taken" } ?? "All done")
+            out.append(Row(id: "meds", symbol: "pills.fill", tint: WidgetTint.meds, title: "Meds", detail: detail, urgent: m.missed > 0 || m.overdue))
         }
         let g = snapshot.gym
         if let title = g.title {
@@ -763,9 +764,10 @@ struct TodayWidgetView: View {
                 }
             }
             Spacer(minLength: 0)
-            if family == .systemLarge, !snapshot.meds(at: date).pendingNow.isEmpty {
+            let due = snapshot.meds(at: date).pendingNow
+            if family == .systemLarge, !due.isEmpty {
                 Button(intent: TakeDueMedsIntent()) {
-                    Label("Took my meds", systemImage: "pills.fill").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                    Label(due.count == 1 ? "Took \(due[0].name)" : "Took \(due.count) medicines", systemImage: "pills.fill").lineLimit(1).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)

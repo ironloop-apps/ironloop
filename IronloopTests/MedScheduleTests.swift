@@ -18,6 +18,9 @@ final class MedScheduleTests: XCTestCase {
         XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 0, 30), calendar: cal), [day(2026, 3, 4, 23)])
         XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 1, 30), calendar: cal), [], "missed by then")
         XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 8, 40), calendar: cal), [day(2026, 3, 5, 9)])
+        XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 10, 59), calendar: cal), [day(2026, 3, 5, 9)])
+        XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 11), calendar: cal), [], "missed: only the Meds screen marks it")
+        XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 23), calendar: cal), [day(2026, 3, 5, 23)], "not the morning one too")
         XCTAssertEqual(MedLogic.dueNow(s, addedAt: day(2026, 3, 5, 12), now: day(2026, 3, 5, 13), calendar: cal), [])
     }
 
@@ -73,6 +76,22 @@ final class MedScheduleTests: XCTestCase {
         ]
         XCTAssertEqual(MedLogic.adherence(doses, now: now)!, 0.5, accuracy: 0.001)
         XCTAssertNil(MedLogic.adherence([], now: now))
+    }
+
+    func testSiriSaysWhichAndHowMany() {
+        func m(_ n: String, _ h: Int) -> MedLogic.Marked { .init(name: n, time: day(2026, 3, 5, h)) }
+        let label: (Date) -> String = { "\(self.cal.component(.hour, from: $0)):00" }
+        XCTAssertEqual(MedLogic.spoken(taken: [m("Metformin", 21)], missed: [], label: label), "Marked Metformin (21:00) as taken.")
+        XCTAssertEqual(MedLogic.spoken(taken: [m("B", 21), m("A", 21)], missed: [], label: label), "Marked 2 doses as taken: A (21:00) and B (21:00).")
+        XCTAssertEqual(MedLogic.spoken(taken: [], missed: [], label: label), "Nothing is due right now.")
+        XCTAssertTrue(MedLogic.spoken(taken: [m("A", 21)], missed: [m("A", 9)], label: label).hasSuffix("Not marked, from earlier today: A (9:00). If you took it, tick it off in Meds."))
+    }
+
+    func testStockLeft() {
+        XCTAssertEqual(MedLogic.stockLeft(stock: 0, days: 0), "Out of stock")
+        XCTAssertEqual(MedLogic.stockLeft(stock: 1, days: 0), "Less than a day left")
+        XCTAssertEqual(MedLogic.stockLeft(stock: 2, days: 1), "About 1 day left")
+        XCTAssertEqual(MedLogic.stockLeft(stock: 6, days: 3), "About 3 days left")
     }
 }
 

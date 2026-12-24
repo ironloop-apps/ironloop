@@ -48,10 +48,10 @@ struct TakeDoseIntent: LiveActivityIntent {
     }
 }
 
-/// "Took my meds" from a widget or control: every dose due now or earlier today.
+/// "Took my meds" from a widget or control: every dose due now, never one missed earlier.
 struct TakeDueMedsIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Took my meds"
-    static let description = IntentDescription("Marks every dose due now or earlier today as taken.")
+    static let description = IntentDescription("Marks the doses due now as taken.")
     static let isDiscoverable = false
 
     init() {}

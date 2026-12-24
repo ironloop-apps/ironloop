@@ -49,6 +49,8 @@ enum MedActions {
 @MainActor
 enum Reminders {
     static let medCategory = "MED_DOSE"
+    /// Asks which day an old reminder's "Taken" was about.
+    static let medLateCategory = "MED_LATE"
     static let habitCategory = "HABIT"
     static let captureCategory = "CAPTURE"
     static let refreshTask = "app.ironloop.refresh"
@@ -59,10 +61,12 @@ enum Reminders {
         let taken = UNNotificationAction(identifier: "taken", title: "Taken", options: [])
         let snooze = UNNotificationAction(identifier: "snooze", title: "Remind me in 10 min", options: [])
         let skip = UNNotificationAction(identifier: "skip", title: "Skip this dose", options: [.destructive])
+        let takenThen = UNNotificationAction(identifier: "takenthen", title: "Yes, I took that one", options: [])
         let done = UNNotificationAction(identifier: "done", title: "Done", options: [])
         let later = UNNotificationAction(identifier: "later", title: "In an hour", options: [])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: medCategory, actions: [taken, snooze, skip], intentIdentifiers: []),
+            UNNotificationCategory(identifier: medLateCategory, actions: [takenThen], intentIdentifiers: []),
             UNNotificationCategory(identifier: habitCategory, actions: [done], intentIdentifiers: []),
             UNNotificationCategory(identifier: captureCategory, actions: [done, later], intentIdentifiers: []),
         ])
@@ -116,6 +120,8 @@ enum Reminders {
         let capture: UUID?
         let title: String
         let body: String
+        /// The section it opens when tapped anywhere but on a button.
+        let opens: DeepLink.Target?
 
         init(action: String, content: UNNotificationContent) {
             self.action = action
@@ -126,6 +132,17 @@ enum Reminders {
             capture = (info["capture"] as? String).flatMap(UUID.init(uuidString:))
             title = content.title
             body = content.body
+            opens = Self.target(thread: content.threadIdentifier, info: info)
+        }
+
+        private static func target(thread: String, info: [AnyHashable: Any]) -> DeepLink.Target? {
+            if info["capture"] != nil { return .capture }
+            if let m = (info["open"] as? String).flatMap(Module.init(rawValue:)) { return .module(m) }
+            switch thread {
+            case "meds": return .module(.meds)
+            case "habits": return .module(.habits)
+            default: return info["habit"] != nil ? .module(.habits) : nil
+            }
         }
 
         static func medIDs(_ info: [AnyHashable: Any]) -> [UUID] {
@@ -134,22 +151,44 @@ enum Reminders {
         }
     }
 
+    private static func askAboutOld(_ meds: [Medication], scheduled: Date) {
+        let names = ListFormatter.localizedString(byJoining: meds.map(\.name))
+        let time = scheduled.formatted(date: .omitted, time: .shortened)
+        let day = Calendar.current.isDateInToday(scheduled) ? "today" : Calendar.current.isDateInYesterday(scheduled) ? "yesterday"
+            : scheduled.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        let c = MedNotifier.content(title: "Not marked yet", body: "That reminder was for \(day) at \(time): \(names). Did you take that one?",
+                                    meds: meds.map(\.id), slot: scheduled)
+        c.categoryIdentifier = medLateCategory
+        let hold = BackgroundHold("Reminder")
+        Task {
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(
+                identifier: "medlate-\(ReminderPlan.doseKey(meds[0].id, scheduled))", content: c, trigger: nil))
+            hold.end()
+        }
+    }
+
     /// Handles a tap on a reminder button. Runs in the background; the app does not open.
     static func handle(_ tap: Tap) {
+        if tap.action == UNNotificationDefaultActionIdentifier {
+            if let to = tap.opens { DeepLink.shared.target = to }
+            return
+        }
         let context = IntentStore.container.mainContext
         // Widgets in step right away, not after the save debounce (the app may be suspended again by then).
         defer { WidgetSync.refresh() }
         if let medID = tap.meds.first, let scheduled = tap.slot {
             let ids = tap.meds
             var meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter { ids.contains($0.id) }
-            if ids.count > 1 {
-                // One you already logged in the app keeps what you logged: "Skip" is for the rest.
-                let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor == scheduled }))) ?? []
-                let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map(\.medicationID))
-                meds.removeAll { logged.contains($0.id) }
-            }
+            // One you already logged, here or on another device, keeps what you logged.
+            let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor == scheduled }))) ?? []
+            let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map(\.medicationID))
+            meds.removeAll { logged.contains($0.id) }
             switch tap.action {
-            case "taken": for med in meds { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
+            case "taken" where DoseWindow.isMissed(scheduled, at: .now):
+                // A reminder left on the lock screen since this morning, or yesterday: it reads like
+                // the one for tonight, so ask instead of marking a missed dose as taken.
+                if !meds.isEmpty { askAboutOld(meds, scheduled: scheduled) }
+            case "taken", "takenthen": for med in meds { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
             case "skip": for med in meds { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
             case "snooze":
                 let again = MedNotifier.content(title: tap.title, body: tap.body, meds: ids, slot: scheduled)

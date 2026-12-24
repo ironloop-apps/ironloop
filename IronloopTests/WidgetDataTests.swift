@@ -50,13 +50,20 @@ final class WidgetDataTests: XCTestCase {
         let noon = s.meds(at: at(17, 12, 50), calendar: cal)
         XCTAssertEqual(noon.total, 3)
         XCTAssertEqual(noon.taken, 1)
-        XCTAssertEqual(noon.late, 0)
+        XCTAssertEqual(noon.missed, 0)
+        XCTAssertFalse(noon.overdue)
         XCTAssertEqual(noon.next?.name, "B")
         XCTAssertEqual(noon.pendingNow.map(\.name), ["B"], "due within half an hour counts as now")
 
         let later = s.meds(at: at(17, 14), calendar: cal)
-        XCTAssertEqual(later.late, 1, "over half an hour past and not taken")
+        XCTAssertTrue(later.overdue, "over half an hour past and not taken")
         XCTAssertEqual(later.next?.name, "B", "a late dose comes before later ones")
+
+        let evening = s.meds(at: at(17, 15), calendar: cal)
+        XCTAssertEqual(evening.missed, 1, "two hours on, only you can say")
+        XCTAssertTrue(evening.pendingNow.isEmpty)
+        XCTAssertEqual(evening.next?.time, at(17, 21))
+        XCTAssertEqual(s.meds(at: at(18, 0, 30), calendar: cal).pendingNow, [], "21:00 is long past")
     }
 
     func testAllTakenShowsTomorrowsFirst() {
@@ -74,6 +81,20 @@ final class WidgetDataTests: XCTestCase {
         XCTAssertTrue(s.doses[1].taken, "13:00 is within half an hour")
         XCTAssertFalse(s.doses[2].taken, "21:00 is not due yet")
         XCTAssertFalse(s.doses[3].taken, "tomorrow's dose stays")
+    }
+
+    func testTakeDueLeavesAMissedDoseAlone() {
+        var s = snapshot()
+        s.apply(.takeDue(at: at(17, 21)), calendar: cal)
+        XCTAssertFalse(s.doses[1].taken, "13:00 was missed and stays missed")
+        XCTAssertTrue(s.doses[2].taken)
+        // A late-evening dose is still the one meant just after midnight.
+        s.doses.append(.init(medID: UUID(), name: "C", amount: "", time: at(17, 23, 30)))
+        XCTAssertEqual(s.meds(at: at(18, 0, 45), calendar: cal).pendingNow.map(\.name), ["C"])
+        s.apply(.takeDue(at: at(18, 0, 45)), calendar: cal)
+        XCTAssertTrue(s.doses[4].taken)
+        XCTAssertFalse(s.doses[1].taken)
+        XCTAssertFalse(s.doses[3].taken)
     }
 
     func testTakeOneDose() {

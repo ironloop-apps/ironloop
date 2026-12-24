@@ -50,11 +50,14 @@ enum WidgetSync {
 
         // Meds: the next week of doses, as on the Meds screen, so the widget stays right if the app isn't opened for days.
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
-        let logs = (try? ctx.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= today }))) ?? []
+        // Last night's late dose can still be taken just after midnight.
+        let lastNight = now.addingTimeInterval(-DoseWindow.grace)
+        let from = min(today, lastNight)
+        let logs = (try? ctx.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from }))) ?? []
         s.hasMeds = !meds.isEmpty
-        for day in (0..<WidgetSnapshot.horizonDays).compactMap({ cal.date(byAdding: .day, value: $0, to: today) }) {
+        for day in (-1..<WidgetSnapshot.horizonDays).compactMap({ cal.date(byAdding: .day, value: $0, to: today) }) {
             for m in meds {
-                for t in m.schedule.doses(on: day) where t >= m.createdAt.addingTimeInterval(-60) {
+                for t in m.schedule.doses(on: day) where t >= m.createdAt.addingTimeInterval(-60) && (t >= today || t > lastNight) {
                     let log = logs.first { $0.medicationID == m.id && $0.scheduledFor == t }
                     s.doses.append(.init(medID: m.id, name: m.name, amount: m.dose, time: t,
                                          taken: log?.takenAt != nil, skipped: log?.skipped ?? false))
@@ -169,21 +172,28 @@ enum WidgetSync {
         }
     }
 
-    /// Marks every dose due now (see `MedLogic.dueNow`) as taken. Returns the medicine names.
+    /// Marks every dose due now (see `MedLogic.dueNow`) as taken. Returns what it marked,
+    /// and today's missed doses it left alone.
     @discardableResult
-    static func takeDue(at now: Date = .now, context ctx: ModelContext) -> [String] {
+    static func takeDue(at now: Date = .now, context ctx: ModelContext) -> (taken: [MedLogic.Marked], missed: [MedLogic.Marked]) {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         let logs = (try? ctx.fetch(FetchDescriptor<DoseLog>())) ?? []
-        var marked: [String] = []
+        var marked: [MedLogic.Marked] = [], missed: [MedLogic.Marked] = []
+        func logged(_ med: Medication, _ t: Date) -> Bool {
+            logs.contains { $0.medicationID == med.id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
+        }
         for med in meds {
+            missed += med.schedule.doses(on: now)
+                .filter { DoseWindow.isMissed($0, at: now) && $0 >= med.createdAt.addingTimeInterval(-60) && !logged(med, $0) }
+                .map { .init(name: med.name, time: $0) }
             for t in MedLogic.dueNow(med.schedule, addedAt: med.createdAt, now: now) {
-                if logs.contains(where: { $0.medicationID == med.id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }) { continue }
+                if logged(med, t) { continue }
                 // Same path as the Meds screen: stock, shopping list, snoozes and notifications stay in step.
                 MedActions.apply(.take, med: med, scheduled: t, context: ctx)
-                marked.append(med.name)
+                marked.append(.init(name: med.name, time: t))
             }
         }
-        return marked
+        return (marked, missed)
     }
 }
 

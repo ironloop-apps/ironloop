@@ -34,12 +34,14 @@ enum CaptureSorter {
         guard !waiting.isEmpty else { return }
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>(sortBy: [SortDescriptor(\.order)]))) ?? []
         let keys = Set(lists.map(\.key)), info = lists.map { ServerAPI.ListInfo(key: $0.key, name: $0.sortingName) }
+        var busy = 0
         for item in waiting.prefix(20) {
-            guard !Task.isCancelled, let text = item.unsorted else { continue }
+            // Deleted while an earlier one was being sorted: it must not even be read.
+            guard !Task.isCancelled, item.modelContext != nil, !item.isDeleted, let text = item.unsorted else { continue }
             do {
                 let sorted = try await ServerAPI.sortCapture(text, written: item.createdAt, lists: info)
                 // Moved, finished or deleted by hand while the answer was on its way: that stands.
-                guard item.modelContext != nil, item.unsorted == text else { continue }
+                guard item.modelContext != nil, !item.isDeleted, item.unsorted == text, !item.done else { continue }
                 item.unsorted = nil
                 if keys.contains(sorted.bucket) {
                     item.bucketRaw = sorted.bucket
@@ -49,13 +51,23 @@ enum CaptureSorter {
             } catch ServerAPI.Failure.oddAnswer {
                 // The assistant couldn't answer just now. Worth asking again, but not for ever:
                 // after a few days the phone's own guess stays.
-                if item.createdAt < .now.addingTimeInterval(-3 * 86400) { item.unsorted = nil }
+                giveUpIfOld(item)
+            } catch ServerAPI.Failure.busy {
+                // One slow note must not hold up the older ones; a busy server stops the round.
+                giveUpIfOld(item)
+                busy += 1
+                if busy == 2 { break }
             } catch {
                 break // no server just now: next time
             }
             try? context.save()
         }
         CaptureNotifier.reschedule(context: context)
+    }
+
+    private static func giveUpIfOld(_ item: CaptureItem) {
+        guard item.modelContext != nil, !item.isDeleted, item.createdAt < .now.addingTimeInterval(-3 * 86400) else { return }
+        item.unsorted = nil
     }
 
     /// Notes from the last days that were left in Inbox before notes could wait for their list.

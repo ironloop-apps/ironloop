@@ -82,15 +82,27 @@ enum CaptureRules {
         "razor", "battery", "bulb", "sponge", "foil", "groceries",
     ]
 
-    /// A short note that names something from the shop and isn't about doing something else.
+    /// Words that may stand beside a thing to buy: how much of it, and which kind.
+    static let groceryDetails: Set<String> = [
+        "and", "or", "of", "a", "an", "the", "some", "more", "extra", "new", "fresh", "small", "big", "large", "pack", "packet", "box",
+        "bottle", "tin", "can", "bag", "bunch", "dozen", "kg", "g", "gm", "gram", "kilo", "l", "litre", "liter", "ml", "aa", "aaa",
+        "brown", "white", "whole", "wheat", "multigrain", "full", "cream", "toned", "low", "fat", "greek", "basmati", "toor", "moong",
+        "chana", "masoor", "urad", "olive", "coconut", "mustard", "sunflower", "green", "black", "red", "dark", "instant", "filter",
+        "hand", "dish", "light", "led", "aluminium", "peanut", "almond", "breast",
+    ]
+
+    /// A note that is nothing but things from the shop. "Coffee" is; "coffee with Sam" is not:
+    /// as a shopping entry it would be ticked off when the coffee is restocked.
     static func looksLikeShopping(_ text: String) -> Bool {
         let words = text.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
-        guard (1...6).contains(words.count) else { return false }
-        return words.contains { w in
-            groceries.contains(w) || (w.hasSuffix("s") && groceries.contains(String(w.dropLast())))
-                || (w.hasSuffix("es") && groceries.contains(String(w.dropLast(2))))
-                || (w.hasSuffix("ies") && groceries.contains(w.dropLast(3) + "y"))
+        guard (1...8).contains(words.count) else { return false }
+        func known(_ w: String, in set: Set<String>) -> Bool {
+            set.contains(w) || (w.hasSuffix("s") && set.contains(String(w.dropLast())))
+                || (w.hasSuffix("es") && set.contains(String(w.dropLast(2))))
+                || (w.hasSuffix("ies") && set.contains(w.dropLast(3) + "y"))
         }
+        return words.contains { known($0, in: groceries) }
+            && words.allSatisfy { known($0, in: groceries) || known($0, in: groceryDetails) }
     }
 
     /// The guess as a list key, falling back to Inbox when that list was deleted.

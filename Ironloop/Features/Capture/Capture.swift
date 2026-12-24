@@ -166,10 +166,16 @@ struct CaptureView: View {
                         .contextMenu {
                             Menu("Remind me", systemImage: "bell") {
                                 ForEach(RemindChoice.options(now: .now), id: \.title) { choice in
-                                    Button(choice.title) { item.remindAt = choice.date }
+                                    Button(choice.title) {
+                                        item.unsorted = nil // your choice stands
+                                        item.remindAt = choice.date
+                                    }
                                 }
                                 if item.remindAt != nil {
-                                    Button("No reminder", systemImage: "bell.slash") { item.remindAt = nil }
+                                    Button("No reminder", systemImage: "bell.slash") {
+                                        item.unsorted = nil
+                                        item.remindAt = nil
+                                    }
                                 }
                             }
                             ForEach(lists.filter { $0.key != listKey(of: item) }) { l in

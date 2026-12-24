@@ -11,12 +11,15 @@ final class CaptureRulesTests: XCTestCase {
     }
 
     func testThingsToBuyGoToShopping() {
-        for note in ["milk", "Milk and eggs", "2 packs of bread", "tomatoes", "AA batteries", "toothpaste"] {
+        for note in ["milk", "Milk and eggs", "2 packs of bread", "tomatoes", "AA batteries", "toothpaste", "1 kg toor dal", "brown bread, eggs", "olive oil 500ml"] {
             XCTAssertEqual(CaptureRules.guess(note), .shopping, note)
         }
         XCTAssertEqual(CaptureRules.guess("call the milk guy"), .todo)
         XCTAssertEqual(CaptureRules.guess("I read somewhere that coffee before a workout helps"), .inbox)
         XCTAssertEqual(CaptureRules.guess("look into standing desks"), .inbox)
+        for note in ["Coffee with Sam on Friday", "tea with Priya at 5", "apple watch strap broken"] {
+            XCTAssertEqual(CaptureRules.guess(note), .inbox, note)
+        }
     }
 
     func testReminderTimesFromTheServer() {

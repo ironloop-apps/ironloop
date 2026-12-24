@@ -33,6 +33,7 @@ struct MealChooseSheet: View {
                             HStack {
                                 Button("Menu or fridge", systemImage: "camera") { focused = false; scanning = true }
                                     .font(.subheadline)
+                                    .disabled(working)
                                     .accessibilityIdentifier("choose.photo")
                                 Spacer()
                                 Button { Task { await ask() } } label: {
@@ -63,10 +64,11 @@ struct MealChooseSheet: View {
             .sheet(isPresented: $scanning) {
                 PhotoScanSheet(title: "Menu or fridge", hint: "Photograph the menu, or what's in the fridge. Up to three photos, sharp enough to read.",
                                tint: tint, maxSide: 2000) { jpegs in
-                    let r = try await ServerAPI.chooseMeal(text: typed, jpegs: jpegs, context: MealContext.build(context))
+                    let q = typed
+                    let r = try await ServerAPI.chooseMeal(text: q, jpegs: jpegs, context: MealContext.build(context))
                     guard !r.unreadable, !r.picks.isEmpty else { return false }
                     error = nil
-                    show(r)
+                    show(r, asked: q)
                     return true
                 }
             }
@@ -74,6 +76,8 @@ struct MealChooseSheet: View {
                 if let picks = choice?.picks, picks.indices.contains(slot.id) {
                     let p = picks[slot.id]
                     AlterPickSheet(pick: p, question: asked) { new in
+                        // only onto the suggestion it was asked about
+                        guard let now = choice?.picks, now.indices.contains(slot.id), now[slot.id] == p else { return }
                         if originals[slot.id] == nil { originals[slot.id] = p }
                         choice?.picks[slot.id] = new
                     }
@@ -85,9 +89,9 @@ struct MealChooseSheet: View {
 
     private struct PickSlot: Identifiable { let id: Int }
 
-    private func show(_ r: ServerAPI.MealChoice) {
+    private func show(_ r: ServerAPI.MealChoice, asked q: String) {
         originals = [:]
-        asked = typed.isEmpty ? "from a photo of a menu or fridge" : typed
+        asked = q.isEmpty ? "from a photo of a menu or fridge" : q
         choice = r
     }
 
@@ -129,13 +133,14 @@ struct MealChooseSheet: View {
     }
 
     private func ask() async {
+        let q = typed
         focused = false
         working = true
         error = nil
         defer { working = false }
         do {
-            let r = try await ServerAPI.chooseMeal(text: typed, context: MealContext.build(context))
-            if r.picks.isEmpty { error = r.summary.isEmpty ? "Couldn't find anything to choose between." : r.summary } else { show(r) }
+            let r = try await ServerAPI.chooseMeal(text: q, context: MealContext.build(context))
+            if r.picks.isEmpty { error = r.summary.isEmpty ? "Couldn't find anything to choose between." : r.summary } else { show(r, asked: q) }
         } catch {
             self.error = error.localizedDescription
         }

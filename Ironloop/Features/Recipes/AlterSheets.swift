@@ -244,6 +244,7 @@ struct AlterPickSheet: View {
     @State private var typed = ""
     @State private var working = false
     @State private var error: String?
+    @State private var task: Task<Void, Never>?
 
     private let tint = Module.meals.tint
     private var request: String { Alteration.request(picked: picked, typed: typed) }
@@ -254,7 +255,7 @@ struct AlterPickSheet: View {
                 Section { Text(pick.title).font(.headline) }
                 AlterationFields(picked: $picked, typed: $typed, tint: tint)
                 Section {
-                    AlterButton(working: working, disabled: request.isEmpty) { Task { await alter() } }
+                    AlterButton(working: working, disabled: request.isEmpty) { task = Task { await alter() } }
                 } footer: {
                     if let error { Text(error).foregroundStyle(.orange) }
                 }
@@ -263,7 +264,7 @@ struct AlterPickSheet: View {
             .navigationTitle("Change it")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(working)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } } }
         }
     }
 

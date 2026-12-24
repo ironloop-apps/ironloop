@@ -158,19 +158,21 @@ struct MealView: View {
 
     /// Saved to Recipes and linked here, so shopping and cook mode work for this meal.
     private func writeRecipe() async {
+        let dish = meal.title, linked = meal.recipeID
         writing = true
         recipeError = nil
         defer { writing = false }
         do {
-            let r = try await ServerAPI.writeRecipe(dish: meal.title, people: max(1, meal.servings), context: MealContext.build(context))
-            guard meal.modelContext != nil, !meal.isDeleted else { return }
+            let r = try await ServerAPI.writeRecipe(dish: dish, people: max(1, meal.servings), context: MealContext.build(context))
+            // deleted, renamed, or given a recipe meanwhile
+            guard meal.modelContext != nil, !meal.isDeleted, meal.title == dish, meal.recipeID == linked else { return }
             guard !r.unreadable, !r.ingredients.isEmpty else { recipeError = "Couldn't write a recipe for that."; return }
-            let recipe = Recipe(title: r.title.isEmpty ? meal.title : r.title)
+            let recipe = Recipe(title: r.title.isEmpty ? dish : r.title)
             recipe.servings = max(1, r.servings ?? meal.servings)
             recipe.minutes = r.minutes
             recipe.ingredients = r.ingredients
             recipe.steps = r.steps
-            recipe.notes = "Written by Claude for \"\(meal.title)\". Check it reads right before you cook."
+            recipe.notes = "Written by Claude for \"\(dish)\". Check it reads right before you cook."
             context.insert(recipe)
             meal.recipeID = recipe.id
             try? context.save()

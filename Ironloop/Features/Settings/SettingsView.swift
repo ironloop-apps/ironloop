@@ -184,7 +184,7 @@ struct SettingsView: View {
                 .confirmationDialog("Replace the backup on your server?", isPresented: $confirmReplace, titleVisibility: .visible) {
                     Button("Replace it", role: .destructive) { Task { await backup.backUp() } }
                 } message: {
-                    Text("This phone has never backed up, but your server has a backup. If this is a new phone, restore that one first.")
+                    Text("The backup on your server wasn't made by this phone as it is now. If this is a new phone, restore that one first.")
                 }
                 if let message = backup.message {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
@@ -197,7 +197,7 @@ struct SettingsView: View {
 
             Section {
                 if showCode {
-                    Text(backup.recoveryCode ?? "Not readable right now. Try again in a moment.")
+                    Text(backup.recoveryCode ?? "None yet. It is made with this phone's first backup.")
                         .font(.system(.body, design: .monospaced).weight(.semibold))
                         .textSelection(.enabled)
                     Text("Write this down and keep it somewhere safe, away from your phone. Without it, a backup can't be opened on a new phone — by anyone, including you.")

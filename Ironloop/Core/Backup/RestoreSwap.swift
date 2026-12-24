@@ -10,21 +10,24 @@ enum RestoreSwap {
     static let asideName = "BeforeRestore"
 
     /// In the download, and where it belongs. The logs belong to the old database.
-    private static let places: [(from: String, to: String, alongside: [String])] = [
-        ("db/default.store", "default.store", ["default.store-wal", "default.store-shm"]),
-        ("external", externalDataPath, []),
-        ("vault", "Vault", []),
+    private static let places: [(from: String, to: String, alongside: [String], inStore: Bool)] = [
+        ("db/default.store", "default.store", ["default.store-wal", "default.store-shm"], true),
+        ("external", externalDataPath, [], true),
+        ("vault", "Vault", [], false),
     ]
 
+    /// `store`: the folder with the database, when it isn't `support` itself (an App Group has its own).
     @discardableResult
-    static func apply(in support: URL) -> Bool {
+    static func apply(in support: URL, store: URL? = nil,
+                      moveItem: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }) -> Bool {
         let fm = FileManager.default
+        func home(_ inStore: Bool) -> URL { inStore ? store ?? support : support }
         let pending = support.appendingPathComponent(pendingName, isDirectory: true)
         let aside = support.appendingPathComponent(asideName, isDirectory: true)
         func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
         func move(_ from: URL, _ to: URL) throws {
             try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fm.moveItem(at: from, to: to)
+            try moveItem(from, to)
         }
         guard exists(pending) else {
             // finished last time, but not tidied up
@@ -37,19 +40,19 @@ enum RestoreSwap {
                 // not in the backup, or already moved before an interruption
                 guard exists(new) else { continue }
                 for path in place.alongside + [place.to] {
-                    let live = support.appendingPathComponent(path), kept = aside.appendingPathComponent(path)
+                    let live = home(place.inStore).appendingPathComponent(path), kept = aside.appendingPathComponent(path)
                     if exists(live), !exists(kept) { try move(live, kept) }
                 }
-                try move(new, support.appendingPathComponent(place.to))
+                try move(new, home(place.inStore).appendingPathComponent(place.to))
             }
         } catch {
             for place in places {
-                let live = support.appendingPathComponent(place.to), new = pending.appendingPathComponent(place.from)
-                guard exists(aside.appendingPathComponent(place.to)) else { continue }
-                if exists(live), !exists(new) { try? move(live, new) }
+                let live = home(place.inStore).appendingPathComponent(place.to), new = pending.appendingPathComponent(place.from)
+                if exists(aside.appendingPathComponent(place.to)), exists(live), !exists(new) { try? move(live, new) }
+                // the logs may be aside even when the database itself couldn't be
                 for path in [place.to] + place.alongside {
                     let kept = aside.appendingPathComponent(path)
-                    if exists(kept) { try? move(kept, support.appendingPathComponent(path)) }
+                    if exists(kept) { try? move(kept, home(place.inStore).appendingPathComponent(path)) }
                 }
             }
             return false

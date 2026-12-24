@@ -325,9 +325,15 @@ enum ServerAPI {
         let data: Data, resp: URLResponse
         do {
             (data, resp) = try await URLSession.shared.data(for: req)
+        } catch let e as URLError where e.code == .timedOut {
+            // it was reached; Claude was slow
+            throw Failure.busy
         } catch {
+            try Task.checkCancellation()
             throw Failure.unreachable
         }
+        // closed while the answer was coming in: don't hand it over
+        try Task.checkCancellation()
         switch (resp as? HTTPURLResponse)?.statusCode {
         case 200:
             guard let answer = try? JSONDecoder().decode(T.self, from: data) else { throw Failure.oddAnswer }

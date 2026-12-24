@@ -19,14 +19,15 @@ final class MealEstimator {
 
     func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) async {
         let id = meal.id, text = meal.title
+        let numbers = meal.nutrition, slot = meal.slot
         guard !working.contains(id), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         working.insert(id)
         failed[id] = nil
         defer { working.remove(id) }
         do {
             let r = try await ServerAPI.readMeal(text: text)
-            // Deleted or renamed while waiting: leave it alone.
-            guard meal.modelContext != nil, !meal.isDeleted, meal.title == text else { return }
+            // Deleted, renamed or given numbers by hand while waiting: leave it alone.
+            guard meal.modelContext != nil, !meal.isDeleted, meal.title == text, meal.nutrition == numbers else { return }
             guard !r.unreadable, !r.items.isEmpty else {
                 failed[id] = "Couldn't work out the food from that."
                 return
@@ -36,11 +37,12 @@ final class MealEstimator {
             meal.nutrition = read.nutrition
             meal.assumed = read.assumed
             if !r.title.isEmpty { meal.title = r.title }
-            if adoptSlot, let s = MealSlot(rawValue: r.slot), s != meal.slot {
+            if adoptSlot, meal.slot == slot, let s = MealSlot(rawValue: r.slot), s != meal.slot {
                 meal.date = MealLogic.time(slot: s, day: meal.date)
                 meal.slot = s
             }
             try? context.save()
+        } catch is CancellationError {
         } catch {
             failed[id] = error.localizedDescription
         }

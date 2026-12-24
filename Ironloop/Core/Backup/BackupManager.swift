@@ -68,13 +68,17 @@ final class BackupManager: ObservableObject {
 
     @Published private(set) var lastBackup: Date? = UserDefaults.standard.object(forKey: "backup.last") as? Date
     @Published private(set) var running = false
-    @Published var message: String?
+    @Published var message: String? = UserDefaults.standard.bool(forKey: "restore.failed")
+        ? "The restore couldn't be put in place. This phone still has its old data, and backups are paused. Restore again to retry." : nil
 
     /// The iPhone keeps the original slot; an iPad backs up beside it instead of over it.
     private static var slot: String { Hardware.isPad ? "app-ipad" : "app" }
     /// Where a restore looks: this device's own backup first, then the iPhone's.
     private static var restoreSlots: [String] { slot == "app" ? ["app"] : [slot, "app"] }
     private var appSupport: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    /// Where SwiftData really keeps the records: the App Group's folder once the app has one,
+    /// with an old copy left behind in Application Support.
+    private var storeFolder: URL { AppStore.storeURL.deletingLastPathComponent() }
     private var pendingDir: URL { appSupport.appendingPathComponent(RestoreSwap.pendingName, isDirectory: true) }
 
     /// The backup key, created on first use. Shown to the user once as a recovery code.
@@ -87,7 +91,22 @@ final class BackupManager: ObservableObject {
         return k
     }
 
-    var recoveryCode: String? { (try? key()).map(BackupArchive.recoveryCode) }
+    /// Nil until there is a key: showing one made on the spot would replace a code that still opens
+    /// the backup on the server.
+    var recoveryCode: String? {
+        PlainKeychain.get("backup.key").map { BackupArchive.recoveryCode(for: SymmetricKey(data: $0)) }
+    }
+
+    /// Names a key without revealing it.
+    private static func keyID(_ k: SymmetricKey) -> String {
+        SHA256.hash(data: k.withUnsafeBytes { Data($0) }).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func remember(_ k: SymmetricKey) {
+        lastBackup = .now
+        UserDefaults.standard.set(lastBackup, forKey: "backup.last")
+        UserDefaults.standard.set(Self.keyID(k), forKey: "backup.keyID")
+    }
 
     // MARK: Back up
 
@@ -95,7 +114,8 @@ final class BackupManager: ObservableObject {
         guard ServerConfig.isConfigured, !running else { return }
         // a restore is waiting for the next launch: what is here now is what it replaces
         guard !FileManager.default.fileExists(atPath: pendingDir.path) else { return }
-        if let last = lastBackup, Date().timeIntervalSince(last) < 20 * 3600 { return }
+        // Backups from before the key was remembered also missed the records: make a new one right away.
+        if UserDefaults.standard.string(forKey: "backup.keyID") != nil, let last = lastBackup, Date().timeIntervalSince(last) < 20 * 3600 { return }
         let task = UIApplication.shared.beginBackgroundTask(withName: "backup")
         Task {
             // A phone that never backed up may be new, with the real data still on the server.
@@ -105,10 +125,19 @@ final class BackupManager: ObservableObject {
         }
     }
 
-    /// Whether a first backup from here would go over one that is already on the server.
+    /// Whether a backup from here would go over one on the server that this phone didn't make,
+    /// or that a new recovery code couldn't open.
     /// Nil when the server can't be asked.
     func wouldReplace() async -> Bool? {
-        guard lastBackup == nil else { return false }
+        if lastBackup != nil {
+            // Settings come back when a phone is set up from an iPhone backup; the backup key does not.
+            let stored: Data?
+            do { stored = try PlainKeychain.read("backup.key") } catch { return nil }
+            guard let stored else { return replacesOtherKey() }
+            guard let made = UserDefaults.standard.string(forKey: "backup.keyID"),
+                  made != Self.keyID(SymmetricKey(data: stored)) else { return false }
+            return replacesOtherKey()
+        }
         guard var req = ServerConfig.request("v1/backup/\(Self.slot)/info") else { return nil }
         running = true
         defer { running = false }
@@ -120,6 +149,11 @@ final class BackupManager: ObservableObject {
         let found = !(info.versions ?? []).isEmpty
         if found { message = "Your server already has a backup. Restore it below, or tap Back up now to replace it with what's here." }
         return found
+    }
+
+    private func replacesOtherKey() -> Bool {
+        message = "Your server's backup was made with another recovery code. Restore it below with that code, or tap Back up now to replace it."
+        return true
     }
 
     func backUp() async {
@@ -134,13 +168,18 @@ final class BackupManager: ObservableObject {
         running = true
         defer { running = false }
         do {
-            let sealed = try VaultCrypto.seal(BackupArchive.pack(try collect()), key: try key())
+            let k = try key()
+            let sealed = try VaultCrypto.seal(BackupArchive.pack(try collect()), key: k)
             req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let (_, resp) = try await URLSession.shared.upload(for: req, from: sealed)
             guard (resp as? HTTPURLResponse)?.statusCode == 201 else { throw URLError(.badServerResponse) }
-            lastBackup = .now
-            UserDefaults.standard.set(lastBackup, forKey: "backup.last")
+            remember(k)
             message = "Backed up \(ByteCountFormatter.string(fromByteCount: Int64(sealed.count), countStyle: .file))."
+            // after a restore the vault's own key is still wrapped with the old backup key until it's opened
+            if let w = try? Data(contentsOf: appSupport.appendingPathComponent("Vault/normal/key.wrapped")),
+               (try? VaultCrypto.open(w, key: k)) == nil {
+                message = "Backed up, but the vault can't be opened from this backup yet. Open the vault once, then back up again."
+            }
         } catch {
             message = "Backup failed. It retries next time you leave the app."
         }
@@ -148,8 +187,8 @@ final class BackupManager: ObservableObject {
 
     private func collect() throws -> [(path: String, data: Data)] {
         var files: [(String, Data)] = []
-        if let db = try snapshotDatabase() { files.append(("db/default.store", db)) }
-        let external = appSupport.appendingPathComponent(RestoreSwap.externalDataPath, isDirectory: true)
+        files.append(("db/default.store", try snapshotDatabase()))
+        let external = storeFolder.appendingPathComponent(RestoreSwap.externalDataPath, isDirectory: true)
         if let names = try? FileManager.default.contentsOfDirectory(atPath: external.path) {
             for name in names where !name.hasPrefix(".") {
                 files.append(("external/" + name, try Data(contentsOf: external.appendingPathComponent(name))))
@@ -166,9 +205,10 @@ final class BackupManager: ObservableObject {
     }
 
     /// Consistent copy of the SwiftData SQLite store via SQLite's online backup API.
-    private func snapshotDatabase() throws -> Data? {
-        let src = appSupport.appendingPathComponent("default.store")
-        guard FileManager.default.fileExists(atPath: src.path) else { return nil }
+    private func snapshotDatabase() throws -> Data {
+        let src = AppStore.storeURL
+        // a backup without the records would still look like a good one
+        guard FileManager.default.fileExists(atPath: src.path) else { throw CocoaError(.fileNoSuchFile) }
         let dst = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
         defer { try? FileManager.default.removeItem(at: dst) }
         var from: OpaquePointer?, to: OpaquePointer?
@@ -217,6 +257,8 @@ final class BackupManager: ObservableObject {
             // written beside it first: a half-written restore must never be applied
             let staging = appSupport.appendingPathComponent("PendingRestore.partial", isDirectory: true)
             try? FileManager.default.removeItem(at: staging)
+            // moved away when all goes well; otherwise a readable copy must not stay behind
+            defer { try? FileManager.default.removeItem(at: staging) }
             for f in files {
                 let url = staging.appendingPathComponent(f.path)
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -227,8 +269,7 @@ final class BackupManager: ObservableObject {
             guard PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key") else { throw CocoaError(.fileWriteNoPermission) }
             try? FileManager.default.removeItem(at: pendingDir)
             try FileManager.default.moveItem(at: staging, to: pendingDir)
-            lastBackup = .now
-            UserDefaults.standard.set(lastBackup, forKey: "backup.last")
+            remember(k)
             message = "Restored. Close and reopen Ironloop to finish."
             return true
         } catch is URLError {
@@ -241,7 +282,11 @@ final class BackupManager: ObservableObject {
     }
 
     /// Called at launch before the database opens: moves a staged restore into place.
-    nonisolated static func applyPendingRestore() {
-        RestoreSwap.apply(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
+    static func applyPendingRestore() {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        RestoreSwap.apply(in: support, store: AppStore.storeURL.deletingLastPathComponent())
+        // still there after a try: it failed, and every backup waits behind it
+        let stuck = FileManager.default.fileExists(atPath: support.appendingPathComponent(RestoreSwap.pendingName).path)
+        UserDefaults.standard.set(stuck, forKey: "restore.failed")
     }
 }

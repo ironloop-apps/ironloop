@@ -150,7 +150,8 @@ struct AskView: View {
         do {
             let a = try await AskSource.ask(q, context: context)
             withAnimation { replies.insert(Reply(question: q, answer: a.answer, used: Array(a.used.prefix(8))), at: 0) }
-            question = ""
+            // keep a follow-up typed while it was answering
+            if typed == q { question = "" }
         } catch {
             self.error = error.localizedDescription
         }

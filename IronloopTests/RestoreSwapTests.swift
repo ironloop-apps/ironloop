@@ -90,4 +90,32 @@ final class RestoreSwapTests: XCTestCase {
         XCTAssertEqual(read(RestoreSwap.externalDataPath + "/A"), "old photo")
         XCTAssertEqual(read("PendingRestore/db/default.store"), "new", "kept for another try")
     }
+
+    func testRecordsInTheirOwnFolder() throws {
+        // an App Group: the records live there, the vault and an old copy of the records don't
+        let group = support.appendingPathComponent("group", isDirectory: true)
+        try put("group/default.store", "old")
+        try put("group/default.store-wal", "old log")
+        try put("default.store", "left behind")
+        try put("Vault/normal/index.enc", "old vault")
+        try putDownload()
+        XCTAssertTrue(RestoreSwap.apply(in: support, store: group))
+        XCTAssertEqual(read("group/default.store"), "new")
+        XCTAssertNil(read("group/default.store-wal"))
+        XCTAssertEqual(read("group/" + RestoreSwap.externalDataPath + "/B"), "new photo")
+        XCTAssertEqual(read("default.store"), "left behind")
+        XCTAssertEqual(read("Vault/normal/index.enc"), "new vault")
+    }
+
+    func testTheLogComesBackWhenTheDatabaseCantBeSetAside() throws {
+        try putOldPhone()
+        try putDownload()
+        let stuck = support.appendingPathComponent("default.store").path
+        XCTAssertFalse(RestoreSwap.apply(in: support, moveItem: { from, to in
+            if from.path == stuck { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.moveItem(at: from, to: to)
+        }))
+        XCTAssertEqual(read("default.store"), "old")
+        XCTAssertEqual(read("default.store-wal"), "old log")
+    }
 }

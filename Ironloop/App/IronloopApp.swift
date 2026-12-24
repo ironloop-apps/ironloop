@@ -54,6 +54,10 @@ struct IronloopApp: App {
 enum AppStore {
     static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self, WorkoutDay.self, DaySlot.self, CustomExercise.self, ExercisePreference.self, CaptureList.self, LabReport.self, LabResult.self, BodyReading.self, Recipe.self, Meal.self, MealProfile.self]
 
+    /// Where the records are, known without opening them. SwiftData picks the folder: the App Group's
+    /// when the app is signed with one.
+    static var storeURL: URL { ModelConfiguration(schema: Schema(models), cloudKitDatabase: .none).url }
+
     static func makeContainer(uiTesting: Bool) -> ModelContainer {
         let schema = Schema(models)
         if uiTesting {

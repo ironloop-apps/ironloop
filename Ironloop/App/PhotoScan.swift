@@ -44,6 +44,7 @@ struct PhotoScanSheet: View {
     @State private var showCamera = false
     @State private var picks: [PhotosPickerItem] = []
     @State private var reading = false
+    @State private var task: Task<Void, Never>?
     @State private var error: String?
 
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
@@ -112,8 +113,9 @@ struct PhotoScanSheet: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(reading)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } }
             }
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker { image in
@@ -169,7 +171,7 @@ struct PhotoScanSheet: View {
         error = nil
         reading = true
         let jpegs = photos.compactMap { $0.shrunk(maxSide: maxSide).jpegData(compressionQuality: 0.75) }
-        Task {
+        task = Task {
             defer { reading = false }
             do {
                 if try await read(jpegs) {

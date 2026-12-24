@@ -123,6 +123,7 @@ struct AddRecipeSheet: View {
 
     @State private var link = ""
     @State private var reading = false
+    @State private var task: Task<Void, Never>?
     @State private var error: String?
     @State private var scanning = false
     @State private var typing = false
@@ -145,7 +146,7 @@ struct AddRecipeSheet: View {
                         .labelStyle(.titleAndIcon)
                         Spacer()
                         Button {
-                            Task { await readLink() }
+                            task = Task { await readLink() }
                         } label: {
                             if reading { ProgressView() } else { Text("Get recipe").fontWeight(.semibold) }
                         }
@@ -166,11 +167,13 @@ struct AddRecipeSheet: View {
                     Button("Type it in", systemImage: "square.and.pencil") { typing = true }
                         .accessibilityIdentifier("recipes.type")
                 }
+                .disabled(reading)
             }
             .tint(tint)
             .navigationTitle("Add a recipe")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } } }
+            .interactiveDismissDisabled(reading)
             .sheet(isPresented: $scanning) {
                 PhotoScanSheet(
                     title: "Scan a recipe",
@@ -194,16 +197,17 @@ struct AddRecipeSheet: View {
     }
 
     private func readLink() async {
+        let page = link.trimmingCharacters(in: .whitespacesAndNewlines)
         error = nil
         reading = true
         defer { reading = false }
         do {
-            let r = try await ServerAPI.recipe(url: link.trimmingCharacters(in: .whitespacesAndNewlines))
+            let r = try await ServerAPI.recipe(url: page)
             guard !r.unreadable, !r.title.isEmpty else {
                 error = "No recipe found on that page. Try a screenshot instead."
                 return
             }
-            finish(r, source: link)
+            finish(r, source: page)
         } catch {
             self.error = error.localizedDescription
         }

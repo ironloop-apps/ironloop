@@ -97,6 +97,42 @@ final class DuesTests: XCTestCase {
         XCTAssertEqual(card.current(now: d(2026, 3, 10), paidFor: nil, calendar: cal).due, d(2026, 4, 5))
     }
 
+    func testUnpaidBillStaysOverdueIntoTheNextMonth() {
+        func rule(added: Date) -> DueRule { DueRule(kind: .bill, dueDay: 28, date: d(2026, 1, 1), repeatRule: .monthly, since: added) }
+        let old = rule(added: d(2026, 6, 1))
+        let jan = old.current(now: d(2027, 1, 2), paidFor: d(2026, 11, 28), calendar: cal)
+        XCTAssertEqual(jan.due, d(2026, 12, 28))
+        XCTAssertEqual(jan.status, .overdue(days: 5))
+        XCTAssertEqual(old.current(now: d(2027, 1, 2), paidFor: d(2026, 12, 28), calendar: cal).due, d(2027, 1, 28))
+        XCTAssertEqual(old.current(now: d(2027, 1, 28), paidFor: d(2026, 11, 28), calendar: cal).status, .dueToday)
+        XCTAssertEqual(rule(added: d(2026, 12, 30)).current(now: d(2027, 1, 2), paidFor: nil, calendar: cal).due, d(2027, 1, 28), "added after it was due")
+        // Taking a payment back leaves the month before settled.
+        XCTAssertEqual(old.occurrence(before: d(2026, 12, 28), calendar: cal), d(2026, 11, 28))
+        XCTAssertEqual(old.current(now: d(2026, 12, 24), paidFor: d(2026, 11, 28), calendar: cal).due, d(2026, 12, 28))
+    }
+
+    func testMovingTheDueDayKeepsThePayment() {
+        let moved = DueRule(kind: .bill, dueDay: 12, date: d(2026, 1, 1), repeatRule: .monthly, since: d(2026, 1, 1))
+        XCTAssertEqual(moved.current(now: d(2026, 3, 20), paidFor: d(2026, 3, 5), calendar: cal).due, d(2026, 4, 12))
+        XCTAssertEqual(moved.current(now: d(2026, 3, 8), paidFor: d(2026, 3, 5), calendar: cal).status, .paid)
+    }
+
+    func testThe31stComesBackAfterFebruary() {
+        let r = DueRule(kind: .renewal, dueDay: 1, date: d(2026, 1, 31), repeatRule: .monthly)
+        XCTAssertEqual(r.currentDue(now: d(2026, 3, 1), paidFor: nil, calendar: cal), d(2026, 2, 28))
+        XCTAssertEqual(r.currentDue(now: d(2026, 3, 1), paidFor: d(2026, 2, 28), calendar: cal), d(2026, 3, 31))
+        // Paid under the old, slipped date: still paid.
+        XCTAssertEqual(r.currentDue(now: d(2026, 4, 1), paidFor: d(2026, 3, 28), calendar: cal), d(2026, 4, 30))
+    }
+
+    func testPayingEarlyDoesNotBringTheOldOneBack() {
+        let r = DueRule(kind: .renewal, dueDay: 1, date: d(2026, 1, 10), repeatRule: .quarterly)
+        let c = r.current(now: d(2026, 6, 20), paidFor: d(2026, 7, 10), calendar: cal)
+        XCTAssertEqual(c.due, d(2026, 7, 10))
+        XCTAssertEqual(c.status, .paid)
+        XCTAssertEqual(r.current(now: d(2026, 7, 11), paidFor: d(2026, 7, 10), calendar: cal).due, d(2026, 10, 10))
+    }
+
     func testRenewalsFromALink() {
         func link(_ json: String) -> String {
             Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")

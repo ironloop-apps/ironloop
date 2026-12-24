@@ -47,7 +47,7 @@ final class DueItem {
     var autoPays: Bool = false
 
     var rule: DueRule {
-        DueRule(kind: kind, dueDay: dueDay, date: date, repeatRule: repeatRule, autoPays: autoPays)
+        DueRule(kind: kind, dueDay: dueDay, date: date, repeatRule: repeatRule, autoPays: autoPays, since: createdAt)
     }
 
     func current(now: Date = .now) -> (due: Date, status: DueStatus) { rule.current(now: now, paidFor: paidCycle) }

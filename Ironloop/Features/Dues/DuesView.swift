@@ -201,7 +201,8 @@ struct DuesView: View {
 
     private func markPaid(_ row: Row) {
         if row.status == .paid {
-            row.item.paidCycle = nil
+            // Only this one is unpaid again, not the ones before it.
+            row.item.paidCycle = row.item.repeatRule == .none ? nil : row.item.rule.occurrence(before: row.due)
             row.item.paidAt = nil
         } else {
             row.item.paidCycle = row.due

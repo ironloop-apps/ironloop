@@ -310,7 +310,8 @@ struct WorkoutView: View {
             "Leave this workout?",
             isPresented: Binding(
                 get: { DeepLink.shared.confirmDuringWorkout != nil },
-                set: { if !$0 { DeepLink.shared.dialogDismissedDuringWorkout() } }
+                // After the button's own action, in whichever order SwiftUI calls the two.
+                set: { if !$0 { Task { @MainActor in DeepLink.shared.dialogDismissedDuringWorkout() } } }
             ),
             titleVisibility: .visible,
             presenting: DeepLink.shared.confirmDuringWorkout

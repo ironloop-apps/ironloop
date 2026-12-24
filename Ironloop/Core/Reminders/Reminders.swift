@@ -40,7 +40,6 @@ enum MedActions {
             context.delete(log)
         }
         try? context.save()
-        Reminders.cancelSnooze(med: id, scheduled: scheduled)
         MedNotifier.reschedule(context: context)
     }
 }
@@ -104,11 +103,6 @@ enum Reminders {
 
     static func snoozeID(med: UUID, scheduled: Date) -> String {
         "medsnooze-\(ReminderPlan.doseKey(med, scheduled))"
-    }
-
-    static func cancelSnooze(med: UUID, scheduled: Date) {
-        // In line with the snooze itself, so one still on its way is taken back too.
-        PendingReminders.clear(prefixes: [snoozeID(med: med, scheduled: scheduled)])
     }
 
     /// What a reminder button tap is about, pulled out of the notification.

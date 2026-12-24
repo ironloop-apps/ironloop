@@ -120,8 +120,21 @@ final class ReminderPlanTests: XCTestCase {
         XCTAssertEqual(Set(plan.map(\.id)).count, 15)
 
         let tight = ReminderPlan.capture(items, now: now, budget: 1)
-        XCTAssertEqual(tight.map(\.kind), [.keepGoing])
+        XCTAssertEqual(tight.map(\.kind), [.capture])
+        XCTAssertEqual(tight.first?.fireAt, items[0].remindAt)
         XCTAssertTrue(ReminderPlan.capture(items, now: now, budget: 0).isEmpty)
+    }
+
+    func testSnoozeGoesOnlyWhenNothingIsLeftToAsk() {
+        let a = UUID(), b = UUID(), t = at(11, 20)
+        func settled(_ logged: [UUID], active: Set<UUID>) -> Bool {
+            ReminderPlan.snoozeSettled(meds: [a, b], slot: t, logged: Set(logged.map { ReminderPlan.doseKey($0, t) }), active: active)
+        }
+        XCTAssertFalse(settled([a], active: [a, b]), "the second one is still open")
+        XCTAssertTrue(settled([a, b], active: [a, b]))
+        XCTAssertTrue(settled([a], active: [a]), "the other one was stopped")
+        XCTAssertFalse(ReminderPlan.snoozeSettled(meds: [a], slot: t, logged: [ReminderPlan.doseKey(a, at(10, 20))], active: [a]), "yesterday's dose")
+        XCTAssertFalse(ReminderPlan.snoozeSettled(meds: [], slot: t, logged: [], active: []))
     }
 
     func testSwapLeavesKeptRemindersInPlace() {

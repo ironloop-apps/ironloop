@@ -49,6 +49,12 @@ enum MedLogic {
         return calendar.startOfDay(for: end) < calendar.startOfDay(for: now)
     }
 
+    /// Whether an ended course can be put away: its last evening dose can still be taken for a
+    /// while after midnight, so not before that counts as missed.
+    static func canClose(end: Date?, now: Date, calendar: Calendar = .current) -> Bool {
+        courseEnded(end: end, now: now.addingTimeInterval(-grace), calendar: calendar)
+    }
+
     /// Times (minutes after midnight) other medicines already use, most common first, so a new
     /// medicine lands on the same reminder as the rest.
     static func usualTimes(_ existing: [[Int]]) -> [Int] {

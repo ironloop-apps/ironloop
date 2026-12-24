@@ -136,5 +136,9 @@ final class MedCourseTests: XCTestCase {
         XCTAssertFalse(MedLogic.courseEnded(end: last, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 23))!, calendar: cal))
         XCTAssertTrue(MedLogic.courseEnded(end: last, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 0, minute: 5))!, calendar: cal))
         XCTAssertFalse(MedLogic.courseEnded(end: nil, now: .now, calendar: cal))
+        // Its 23:30 dose can still be taken at half past midnight.
+        XCTAssertFalse(MedLogic.canClose(end: last, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 0, minute: 30))!, calendar: cal))
+        XCTAssertTrue(MedLogic.canClose(end: last, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 2, minute: 1))!, calendar: cal))
+        XCTAssertFalse(MedLogic.canClose(end: nil, now: .now, calendar: cal))
     }
 }

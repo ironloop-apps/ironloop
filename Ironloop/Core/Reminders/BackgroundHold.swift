@@ -86,6 +86,20 @@ enum PendingReminders {
         }
     }
 
+    /// Removes the pending ones of a section that have become pointless, in line with the swaps, so
+    /// one still on its way is seen too.
+    static func drop(prefix: String, where pointless: @escaping @MainActor (UNNotificationContent) -> Bool) {
+        let key = "drop " + prefix, turn = next(key)
+        let hold = BackgroundHold("Reminders")
+        enqueue(hold: hold) {
+            guard latest[key] == turn else { return }
+            let old = await UNUserNotificationCenter.current().pendingNotificationRequests()
+                .filter { $0.identifier.hasPrefix(prefix) && pointless($0.content) }.map(\.identifier)
+            guard !old.isEmpty, latest[key] == turn else { return }
+            await swap(old, for: [])
+        }
+    }
+
     private static func enqueue(hold: BackgroundHold, _ work: @escaping @MainActor () async -> Void) {
         let previous = queue
         queue = Task { @MainActor in

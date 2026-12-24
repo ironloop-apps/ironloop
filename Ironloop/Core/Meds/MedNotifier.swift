@@ -64,8 +64,14 @@ enum MedNotifier {
             }
         }
 
-        // Snoozes ("medsnooze-") are left alone; they're cancelled when the dose is logged.
         PendingReminders.replace(prefix: prefix, with: requests)
+        // A snooze goes once every medicine it is about is logged, wherever that was done.
+        let active = Set(byID.keys)
+        PendingReminders.drop(prefix: "medsnooze-") { content in
+            guard let slot = content.userInfo["slot"] as? Double else { return false }
+            return ReminderPlan.snoozeSettled(meds: Reminders.Tap.medIDs(content.userInfo), slot: Date(timeIntervalSince1970: slot),
+                                              logged: logged, active: active)
+        }
         if rebalanceCapture { CaptureNotifier.reschedule(context: context) }
         let center = UNUserNotificationCenter.current()
         // A nudge for a dose that's now logged may already be on screen: clear it.

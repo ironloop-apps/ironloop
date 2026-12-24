@@ -89,6 +89,12 @@ enum ReminderPlan {
         return SwapPlan(evictCaptureIDs: evict, keepCount: keepCount)
     }
 
+    /// Whether a snoozed reminder has nothing left to ask: each of its medicines is logged for
+    /// that dose (here or on another device), or no longer taken.
+    static func snoozeSettled(meds: [UUID], slot: Date, logged: Set<String>, active: Set<UUID>) -> Bool {
+        !meds.isEmpty && meds.allSatisfy { !active.contains($0) || logged.contains(doseKey($0, slot)) }
+    }
+
     /// The pending ones the new plan no longer has. The rest are replaced where they stand.
     static func stale(_ pending: [String], keeping new: [String]) -> [String] {
         let new = Set(new)
@@ -175,13 +181,11 @@ enum ReminderPlan {
                 Item(id: "cap-\($0.id.uuidString)", kind: .capture, fireAt: $0.remindAt, subject: $0.id, slot: $0.remindAt)
             }
         }
-        guard budget > 1 else {
-            return [Item(id: "cap-keepgoing", kind: .keepGoing, fireAt: upcoming[0].remindAt, subject: nil, slot: nil)]
-        }
-        var kept: [Item] = upcoming.prefix(budget - 1).map {
+        // With a single place the first note itself goes in: opening the app plans the next.
+        var kept: [Item] = upcoming.prefix(max(1, budget - 1)).map {
             Item(id: "cap-\($0.id.uuidString)", kind: .capture, fireAt: $0.remindAt, subject: $0.id, slot: $0.remindAt)
         }
-        if let last = kept.last {
+        if budget > 1, let last = kept.last {
             kept.append(Item(id: "cap-keepgoing", kind: .keepGoing, fireAt: min(last.fireAt.addingTimeInterval(3600), upcoming[budget - 1].remindAt), subject: nil, slot: nil))
         }
         return kept

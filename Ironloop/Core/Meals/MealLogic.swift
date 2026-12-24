@@ -122,10 +122,20 @@ enum MealLogic {
         return calendar.date(bySettingHour: slot.hour, minute: 0, second: 0, of: start) ?? start
     }
 
-    /// When a meal logged as eaten was, once its words turn out to name another meal. Never later
-    /// than when you logged it: "pasta for dinner" typed at nine in the morning was not eaten tonight.
-    static func adoptedTime(slot: MealSlot, logged: Date, calendar: Calendar = .current) -> Date {
-        min(time(slot: slot, day: logged, now: logged, calendar: calendar), logged)
+    /// When a meal logged as eaten was, once its words turn out to name another meal: worked out
+    /// from when it was written down (`created`), on the day it was put on. Never later than that:
+    /// "pasta for dinner" typed at nine in the morning was not eaten tonight.
+    static func adoptedTime(slot: MealSlot, date: Date, created: Date, calendar: Calendar = .current) -> Date {
+        min(time(slot: slot, day: date, now: created, calendar: calendar), max(created, date))
+    }
+
+    /// When a new entry is for, and whether it could be either: today, ahead of the meal's usual
+    /// time. Dinner at half past six is most likely the one you just had; at noon it is a plan.
+    static func intent(slot: MealSlot, day: Date, now: Date = .now, calendar: Calendar = .current) -> (planned: Bool, unsure: Bool) {
+        let at = time(slot: slot, day: day, now: now, calendar: calendar)
+        guard at > now.addingTimeInterval(60) else { return (false, false) }
+        guard calendar.isDate(at, inSameDayAs: now) else { return (true, false) }
+        return (at.timeIntervalSince(now) > 2.5 * 3600, true)
     }
 
     /// Only what was eaten counts towards a day.

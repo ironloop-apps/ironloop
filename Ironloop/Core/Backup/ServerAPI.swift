@@ -330,12 +330,18 @@ enum ServerAPI {
         let hold = await BackgroundHold("Claude")
         defer { Task { @MainActor in hold.end() } }
         #endif
+        let started = Date()
         let data: Data, resp: URLResponse
         do {
             do {
                 (data, resp) = try await URLSession.shared.data(for: req)
             } catch let e as URLError where e.code == .networkConnectionLost {
-                // iOS cut the connection while the app was away longer than that: ask once more.
+                // iOS cut the connection while the app was away longer than that: ask once more, in
+                // the time that is left. Not with photos: reading those twice costs too much, and
+                // "Try again" is on the screen.
+                let left = timeout - Date().timeIntervalSince(started)
+                guard (body["images"] as? [String] ?? []).isEmpty, left > 10 else { throw e }
+                req.timeoutInterval = left
                 try await Task.sleep(nanoseconds: 500_000_000)
                 (data, resp) = try await URLSession.shared.data(for: req)
             }

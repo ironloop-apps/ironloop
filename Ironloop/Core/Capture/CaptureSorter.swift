@@ -8,21 +8,26 @@ import UIKit
 enum CaptureSorter {
     private static var current: Task<Void, Never>?
 
+    /// Notes whose time Siri read back to you: that time stands, whatever the server makes of it.
+    static var promisedTimes: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "capture.promised") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: "capture.promised") }
+    }
+
     static func run(context: ModelContext) async {
         // One at a time: a note added meanwhile is picked up by the run after this one.
         while let running = current { await running.value }
         // Leaving the app no longer cuts the answer off (it takes a few seconds).
-        var background = UIBackgroundTaskIdentifier.invalid
         // It clears itself as its last step: anyone waiting must never find a finished one still
         // here, or they would ask it again and again without letting the app go on.
         let task = Task {
             await pass(context)
             current = nil
         }
-        background = UIApplication.shared.beginBackgroundTask(withName: "Sort note") { task.cancel() }
+        let hold = BackgroundHold("Sort note") { task.cancel() }
         current = task
         await task.value
-        UIApplication.shared.endBackgroundTask(background)
+        hold.end()
     }
 
     private static func pass(_ context: ModelContext) async {
@@ -43,10 +48,11 @@ enum CaptureSorter {
                 // Moved, finished or deleted by hand while the answer was on its way: that stands.
                 guard item.modelContext != nil, !item.isDeleted, item.unsorted == text, !item.done else { continue }
                 item.unsorted = nil
+                let promised = promisedTimes.remove(item.id.uuidString) != nil
                 if keys.contains(sorted.bucket) {
                     item.bucketRaw = sorted.bucket
                     if !sorted.title.isEmpty { item.text = sorted.title }
-                    if let r = sorted.remind_at, let date = CaptureRules.parseRemindAt(r), date > .now { item.remindAt = date }
+                    if !promised, let r = sorted.remind_at, let date = CaptureRules.parseRemindAt(r), date > .now { item.remindAt = date }
                 }
             } catch ServerAPI.Failure.oddAnswer {
                 // The assistant couldn't answer just now. Worth asking again, but not for ever:

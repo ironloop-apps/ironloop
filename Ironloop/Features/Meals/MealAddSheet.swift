@@ -13,6 +13,8 @@ struct MealAddSheet: View {
     @State private var text = ""
     @State private var slot: MealSlot
     @State private var slotPicked = false
+    /// Your own answer to "had it or planning it", when it could be either.
+    @State private var had: Bool?
     @FocusState private var focused: Bool
 
     private let day: Date
@@ -25,8 +27,17 @@ struct MealAddSheet: View {
         _recent = Query(filter: #Predicate<Meal> { $0.eaten && $0.date >= from }, sort: \Meal.date, order: .reverse)
     }
 
-    /// Planned: a later day, or a meal later today.
-    private var planning: Bool { MealLogic.time(slot: slot, day: day) > Date.now.addingTimeInterval(60) }
+    /// Planned: a later day, or a meal later today unless you already had it.
+    private var planning: Bool {
+        let guess = MealLogic.intent(slot: slot, day: day)
+        return guess.unsure ? !(had ?? !guess.planned) : guess.planned
+    }
+
+    /// A meal you had was not in the future, whatever its usual hour.
+    private var date: Date {
+        let at = MealLogic.time(slot: slot, day: day)
+        return planning ? at : min(at, .now)
+    }
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var matches: [Recipe] {
@@ -59,6 +70,15 @@ struct MealAddSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .listRowSeparator(.hidden)
+                    if MealLogic.intent(slot: slot, day: day).unsure {
+                        Picker("Had it or planning it", selection: Binding(get: { !planning }, set: { had = $0 })) {
+                            Text("Had it").tag(true)
+                            Text("Planning it").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("meal.had")
+                    }
                 } header: {
                     Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                 } footer: {
@@ -114,7 +134,7 @@ struct MealAddSheet: View {
     }
 
     private func save() {
-        let m = Meal(title: typed, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: !planning)
+        let m = Meal(title: typed, slot: slot, date: date, eaten: !planning)
         m.servings = max(1, profiles.first?.people ?? 1)
         context.insert(m)
         try? context.save()
@@ -124,7 +144,7 @@ struct MealAddSheet: View {
 
     private func repeatMeal(_ r: MealLogic.Repeat) {
         guard let old = recent.first(where: { $0.id == r.latest.id }) else { return }
-        let m = old.copy(slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: !planning)
+        let m = old.copy(slot: slot, date: date, eaten: !planning)
         context.insert(m)
         try? context.save()
         MealEstimator.shared.fillIn(m, context: context)
@@ -134,7 +154,7 @@ struct MealAddSheet: View {
     private func use(_ r: Recipe) {
         // Numbers from the last time you had it, if there are any.
         let last = recent.first { $0.recipeID == r.id && $0.kcal != nil }
-        let m = Meal(title: r.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: !planning)
+        let m = Meal(title: r.title, slot: slot, date: date, eaten: !planning)
         m.recipeID = r.id
         m.servings = max(1, profiles.first?.people ?? 1)
         if let last {

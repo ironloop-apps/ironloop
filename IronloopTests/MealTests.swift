@@ -20,10 +20,30 @@ final class MealTests: XCTestCase {
     func testAMealNamedLaterIsNeverInTheFuture() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
-        func at(_ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: h, minute: m))! }
-        XCTAssertEqual(MealLogic.adoptedTime(slot: .dinner, logged: at(9), calendar: cal), at(9))
-        XCTAssertEqual(MealLogic.adoptedTime(slot: .breakfast, logged: at(14), calendar: cal), at(MealSlot.breakfast.hour))
-        XCTAssertEqual(MealLogic.adoptedTime(slot: .dinner, logged: at(21, 15), calendar: cal), at(21, 15))
+        func at(_ h: Int, _ m: Int = 0, day: Int = 24) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))! }
+        func adopted(_ s: MealSlot, _ date: Date, created: Date) -> Date { MealLogic.adoptedTime(slot: s, date: date, created: created, calendar: cal) }
+        XCTAssertEqual(adopted(.dinner, at(9), created: at(9)), at(9))
+        XCTAssertEqual(adopted(.breakfast, at(14), created: at(14)), at(MealSlot.breakfast.hour))
+        XCTAssertEqual(adopted(.dinner, at(21, 15), created: at(21, 15)), at(21, 15))
+        XCTAssertEqual(adopted(.lunch, at(9), created: at(14)), at(14), "added from Breakfast at two, but it was lunch")
+        XCTAssertEqual(adopted(.dinner, at(9, day: 23), created: at(14)), at(20, day: 23), "yesterday's dinner stays yesterday evening")
+        XCTAssertEqual(adopted(.dinner, at(8, day: 24), created: at(23, day: 23)), at(8, day: 24))
+    }
+
+    func testAMealAheadOfItsUsualHour() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        func at(_ h: Int, _ m: Int = 0, day: Int = 24) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: h, minute: m))! }
+        func intent(_ s: MealSlot, _ day: Date, _ now: Date) -> [Bool] {
+            let i = MealLogic.intent(slot: s, day: day, now: now, calendar: cal)
+            return [i.planned, i.unsure]
+        }
+        XCTAssertEqual(intent(.dinner, at(0), at(18, 30)), [false, true], "dinner early: had it, but you can say otherwise")
+        XCTAssertEqual(intent(.lunch, at(0), at(10, 45)), [false, true])
+        XCTAssertEqual(intent(.dinner, at(0), at(12)), [true, true])
+        XCTAssertEqual(intent(.lunch, at(0), at(13, 20)), [false, false])
+        XCTAssertEqual(intent(.breakfast, at(0), at(18)), [false, false])
+        XCTAssertEqual(intent(.breakfast, at(0, day: 25), at(23)), [true, false], "tomorrow is always a plan")
     }
 
     func testSlotFollowsTheClock() {

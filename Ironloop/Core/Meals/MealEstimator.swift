@@ -24,10 +24,12 @@ final class MealEstimator {
         estimate(meal, context: context)
     }
 
-    func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) async {
+    /// Returns what went wrong on the way to the server, if anything.
+    @discardableResult
+    func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) async -> Error? {
         let id = meal.id, text = meal.title
         let numbers = meal.nutrition, slot = meal.slot
-        guard !working.contains(id), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard !working.contains(id), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         working.insert(id)
         failed[id] = nil
         // Remembered until there is an answer. One that has numbers already only asked to be redone.
@@ -36,13 +38,16 @@ final class MealEstimator {
         do {
             let r = try await ServerAPI.readMeal(text: text)
             // Deleted or given numbers by hand while waiting: leave it alone.
-            guard meal.modelContext != nil, !meal.isDeleted, meal.nutrition == numbers else { return forget(id) }
+            guard meal.modelContext != nil, !meal.isDeleted, meal.nutrition == numbers else {
+                forget(id)
+                return nil
+            }
             // Renamed meanwhile: these are the old food's numbers. The new name is asked next time.
-            guard meal.title == text else { return }
+            guard meal.title == text else { return nil }
             forget(id)
             guard !r.unreadable, !r.items.isEmpty else {
                 failed[id] = "Couldn't work out the food from that."
-                return
+                return nil
             }
             let read = MealActions.meal(from: r, slot: meal.slot, date: meal.date)
             meal.itemsData = read.itemsData
@@ -50,13 +55,16 @@ final class MealEstimator {
             meal.assumed = read.assumed
             if !r.title.isEmpty { meal.title = r.title }
             if adoptSlot, meal.slot == slot, let s = MealSlot(rawValue: r.slot), s != meal.slot {
-                meal.date = MealLogic.adoptedTime(slot: s, logged: meal.date)
+                meal.date = MealLogic.adoptedTime(slot: s, date: meal.date, created: meal.createdAt)
                 meal.slot = s
             }
             try? context.save()
+            return nil
         } catch is CancellationError {
+            return CancellationError()
         } catch {
             failed[id] = error.localizedDescription
+            return error
         }
     }
 
@@ -65,6 +73,8 @@ final class MealEstimator {
     private struct Waiting: Codable {
         var adoptSlot: Bool
         var since: Date
+        /// Answers from the server that were no use.
+        var tries: Int?
     }
 
     private static let key = "meals.waiting"
@@ -87,6 +97,7 @@ final class MealEstimator {
     /// Asks again for meals that never got their answer. Runs when the app comes to the front.
     func retryWaiting(context: ModelContext) async {
         guard ServerConfig.isConfigured else { return }
+        var busy = 0
         for (key, entry) in waiting.sorted(by: { $0.value.since < $1.value.since }).prefix(10) {
             guard let id = UUID(uuidString: key), Date.now.timeIntervalSince(entry.since) < Self.keep,
                   let meal = (try? context.fetch(FetchDescriptor<Meal>(predicate: #Predicate { $0.id == id })))?.first,
@@ -95,9 +106,18 @@ final class MealEstimator {
                 continue
             }
             guard !working.contains(id) else { continue }
-            await run(meal, context: context, adoptSlot: entry.adoptSlot)
-            // The server can't be reached or is busy: the rest wait too.
-            if waiting[key] != nil { return }
+            guard let problem = await run(meal, context: context, adoptSlot: entry.adoptSlot) else { continue }
+            switch problem as? ServerAPI.Failure {
+            case .busy?:
+                // One slow meal doesn't hold up the others; a busy server does.
+                busy += 1
+                if busy == 2 { return }
+            case .oddAnswer?, .pageUnreadable?:
+                // This one's own trouble: three times is enough, "Estimate" on the meal is still there.
+                let tries = (waiting[key]?.tries ?? 0) + 1
+                if tries >= 3 { waiting[key] = nil } else { waiting[key]?.tries = tries }
+            default: return // no server just now: they all wait
+            }
         }
     }
 }

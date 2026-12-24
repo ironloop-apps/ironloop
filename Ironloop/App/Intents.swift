@@ -8,6 +8,31 @@ enum IntentStore {
     static let container: ModelContainer = AppStore.makeContainer(uiTesting: false)
 }
 
+/// Waits for work that may take longer than Siri does. The work itself goes on.
+@MainActor
+enum Patience {
+    private final class Once<T: Sendable> {
+        var answer: CheckedContinuation<T?, Never>?
+        func give(_ value: T?) {
+            answer?.resume(returning: value)
+            answer = nil
+        }
+    }
+
+    /// Nil when the time is up first.
+    static func wait<T: Sendable>(_ seconds: Double, for work: Task<T, Never>) async -> T? {
+        await withCheckedContinuation { continuation in
+            let once = Once<T>()
+            once.answer = continuation
+            Task { @MainActor in once.give(await work.value) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(seconds))
+                once.give(nil)
+            }
+        }
+    }
+}
+
 struct CaptureIntent: AppIntent {
     static let title: LocalizedStringResource = "Capture a thought"
     static let description = IntentDescription("Drop a note into Ironloop's capture inbox.")
@@ -36,6 +61,7 @@ struct CaptureIntent: AppIntent {
         // Now, not after the save debounce: the app may be asleep again by then.
         WidgetSync.refresh()
         if let at = item.remindAt {
+            CaptureSorter.promisedTimes.insert(item.id.uuidString)
             return .result(dialog: "Saved to \(listName). I'll remind you \(RemindChoice.spoken(at)).")
         }
         return .result(dialog: "Saved to \(listName).")
@@ -118,8 +144,14 @@ struct LogMealIntent: AppIntent {
         let meal = Meal(title: t, slot: .at(.now), date: .now)
         ctx.insert(meal)
         try ctx.save()
-        await MealEstimator.shared.run(meal, context: ctx, adoptSlot: true)
+        // Siri gives up after a while and says it went wrong, though the meal is saved: then you
+        // would say it again and have it twice. So the answer doesn't wait long for the numbers.
+        let estimate = Task { _ = await MealEstimator.shared.run(meal, context: ctx, adoptSlot: true) }
+        let inTime: Void? = await Patience.wait(8, for: estimate)
         WidgetSync.refresh()
+        if inTime == nil {
+            return .result(dialog: "Logged \(meal.title). The calories will follow in the app.")
+        }
         let n = MealLogic.line(meal.nutrition)
         return .result(dialog: "Logged \(meal.title) for \(meal.slot.title.lowercased())\(n.isEmpty ? "" : ", \(n)").")
     }
@@ -135,12 +167,15 @@ struct AskIronloopIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        do {
-            let r = try await AskSource.ask(question, context: IntentStore.container.mainContext)
-            return .result(dialog: "\(r.answer)")
-        } catch {
-            return .result(dialog: "\(error.localizedDescription)")
+        let context = IntentStore.container.mainContext, question = self.question
+        let asking = Task { () -> String in
+            do { return try await AskSource.ask(question, context: context).answer } catch { return error.localizedDescription }
         }
+        guard let answer = await Patience.wait(20, for: asking) else {
+            asking.cancel()
+            return .result(dialog: "That one takes longer than Siri waits. Ask it in the app, under Ask.")
+        }
+        return .result(dialog: "\(answer)")
     }
 }
 

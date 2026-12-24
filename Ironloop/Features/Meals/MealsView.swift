@@ -322,7 +322,7 @@ struct MealDaySummary: View {
                         tappable(.protein) { figure("Protein", t.protein, "g", profile?.proteinTarget) }
                     }
                     if unknown > 0 {
-                        Text("Without \(unknown) meal\(unknown == 1 ? "" : "s") that \(unknown == 1 ? "has" : "have") no estimate.")
+                        Text(unknown == 1 ? "1 meal isn't counted yet: it has no estimate." : "\(unknown) meals aren't counted yet: they have no estimate.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

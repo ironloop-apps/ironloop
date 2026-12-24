@@ -110,7 +110,7 @@ struct HealthRecordsView: View {
 
     private var addCard: some View {
         HStack(spacing: 12) {
-            Button { pdfPages = []; scanning = true } label: {
+            Button { pdfPages = []; problem = nil; scanning = true } label: {
                 Label("Scan a report", systemImage: "doc.viewfinder")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
@@ -162,6 +162,9 @@ struct HealthRecordsView: View {
                                     let n = results.filter { $0.reportID == rep.id }.count
                                     Text([rep.lab, n == 0 ? "" : "\(n) test\(n == 1 ? "" : "s")"].filter { !$0.isEmpty }.joined(separator: " · "))
                                         .font(.footnote).foregroundStyle(.secondary)
+                                    if UndatedReports.shared.ids.contains(rep.id) {
+                                        Text("Check the date").font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                                    }
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -199,8 +202,11 @@ struct HealthRecordsView: View {
     }
 
     private func save(_ r: ServerAPI.LabScan, pages: [Data]) -> LabReport {
-        let date = LabLogic.date(r.date) ?? .now
+        // A date still to come was misread just the same.
+        let read = LabLogic.date(r.date).flatMap { $0 > .now.addingTimeInterval(86400) ? nil : $0 }
+        let date = read ?? .now
         let report = LabReport(date: date, lab: r.lab.trimmingCharacters(in: .whitespaces))
+        if read == nil { UndatedReports.shared.add(report.id) }
         report.pages = pages
         report.remarks = r.remarks ?? ""
         context.insert(report)
@@ -372,6 +378,31 @@ struct LabTestView: View {
     }
 }
 
+/// Reports whose sample date couldn't be read. They say today until you set it, and the trends and
+/// the doctor's summary go by that date, so they keep asking.
+@MainActor
+@Observable
+final class UndatedReports {
+    static let shared = UndatedReports()
+    private static let key = "health.undated"
+
+    private(set) var ids: Set<UUID>
+
+    private init() { ids = Set((UserDefaults.standard.stringArray(forKey: Self.key) ?? []).compactMap(UUID.init(uuidString:))) }
+
+    func add(_ id: UUID) {
+        ids.insert(id)
+        save()
+    }
+
+    func remove(_ id: UUID) {
+        guard ids.remove(id) != nil else { return }
+        save()
+    }
+
+    private func save() { UserDefaults.standard.set(ids.map(\.uuidString), forKey: Self.key) }
+}
+
 /// One report: its results by panel, its date (fixable), and the original pages.
 struct LabReportView: View {
     @Environment(\.modelContext) private var context
@@ -380,6 +411,8 @@ struct LabReportView: View {
     @Query private var all: [LabResult]
     @State private var confirmDelete = false
     @State private var page: PageRef?
+    /// Small versions of the pages, made once: decoding thirty photos on every key press is slow.
+    @State private var thumbs: [UIImage?] = []
 
     private struct PageRef: Identifiable { let id: Int }
 
@@ -389,6 +422,17 @@ struct LabReportView: View {
     var body: some View {
         List {
             Section {
+                if UndatedReports.shared.ids.contains(report.id) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("The date on this report couldn't be read, so it says today. Set the day the sample was taken.", systemImage: "calendar.badge.exclamationmark")
+                            .font(.subheadline)
+                            .foregroundStyle(.orange)
+                        Button("The date is right") { UndatedReports.shared.remove(report.id) }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                    }
+                }
                 DatePicker("Sample date", selection: $report.date, displayedComponents: .date)
                 TextField("Lab", text: $report.lab)
             }
@@ -416,13 +460,12 @@ struct LabReportView: View {
                     Text(report.remarks).textSelection(.enabled).accessibilityIdentifier("health.remarks")
                 }
             }
-            let pages = report.pages
-            if !pages.isEmpty {
+            if !thumbs.isEmpty {
                 Section("Pages") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
-                            ForEach(pages.indices, id: \.self) { i in
-                                if let img = UIImage(data: pages[i]) {
+                            ForEach(thumbs.indices, id: \.self) { i in
+                                if let img = thumbs[i] {
                                     Button { page = PageRef(id: i) } label: {
                                         Image(uiImage: img).resizable().scaledToFill()
                                             .frame(width: 90, height: 120)
@@ -440,6 +483,7 @@ struct LabReportView: View {
                     .confirmationDialog("Delete this report?", isPresented: $confirmDelete, titleVisibility: .visible) {
                         Button("Delete", role: .destructive) {
                             for r in rows { context.delete(r) }
+                            UndatedReports.shared.remove(report.id)
                             context.delete(report)
                             try? context.save()
                             dismiss()
@@ -454,13 +498,23 @@ struct LabReportView: View {
         .onChange(of: report.date) { _, d in
             // The results follow the report's date, so trends stay right.
             for r in rows { r.date = d }
+            UndatedReports.shared.remove(report.id)
             try? context.save()
+        }
+        .task(id: report.id) {
+            let data = report.pagesData
+            thumbs = await Task.detached(priority: .userInitiated) {
+                ((try? PropertyListDecoder().decode([Data].self, from: data)) ?? []).map { UIImage(data: $0)?.compact(maxSide: 480) }
+            }.value
         }
         .fullScreenCover(item: $page) { ref in
             NavigationStack {
-                ScrollView([.vertical, .horizontal]) {
-                    if let img = UIImage(data: report.pages[ref.id]) {
-                        Image(uiImage: img).resizable().scaledToFit().frame(width: UIScreen.main.bounds.width * 1.6)
+                // The window's width, which on an iPad isn't always the screen's.
+                GeometryReader { g in
+                    ScrollView([.vertical, .horizontal]) {
+                        if let img = UIImage(data: report.pages[ref.id]) {
+                            Image(uiImage: img).resizable().scaledToFit().frame(width: g.size.width * 1.6)
+                        }
                     }
                 }
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { page = nil } } }

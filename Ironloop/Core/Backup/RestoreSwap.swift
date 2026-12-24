@@ -9,6 +9,27 @@ enum RestoreSwap {
     static let pendingName = "PendingRestore"
     static let asideName = "BeforeRestore"
 
+    /// In the download: the name (never the key itself) of the key that opens it.
+    static let keyIDPath = "key.id"
+
+    enum KeyCheck: Equatable {
+        /// The current key is right, or there is no telling (made ready by an older version).
+        case fine
+        /// The app was closed halfway through choosing another backup: this is the right one.
+        case use(Data)
+        /// Neither opens it: putting it in place would leave a vault nobody can open.
+        case wrong
+    }
+
+    /// Which key belongs to the waiting download. `spare` is the one kept while a second restore
+    /// takes the place of the first.
+    static func checkKey(id: String?, current: Data?, spare: Data?, name: (Data) -> String) -> KeyCheck {
+        guard let id else { return .fine }
+        if let current, name(current) == id { return .fine }
+        if let spare, name(spare) == id { return .use(spare) }
+        return .wrong
+    }
+
     /// In the download, and where it belongs. The logs belong to the old database.
     private static let places: [(from: String, to: String, alongside: [String], inStore: Bool)] = [
         ("db/default.store", "default.store", ["default.store-wal", "default.store-shm"], true),

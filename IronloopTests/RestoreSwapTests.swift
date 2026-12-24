@@ -118,4 +118,17 @@ final class RestoreSwapTests: XCTestCase {
         XCTAssertEqual(read("default.store"), "old")
         XCTAssertEqual(read("default.store-wal"), "old log")
     }
+
+    func testTheWaitingDownloadGetsItsOwnKey() {
+        let old = Data([1]), new = Data([2])
+        func check(_ id: String?, _ current: Data?, _ spare: Data?) -> RestoreSwap.KeyCheck {
+            RestoreSwap.checkKey(id: id, current: current, spare: spare) { "k\($0[0])" }
+        }
+        XCTAssertEqual(check("k2", new, nil), .fine)
+        XCTAssertEqual(check("k1", new, old), .use(old), "closed before the second download was in place")
+        XCTAssertEqual(check("k2", new, old), .fine, "closed right after")
+        XCTAssertEqual(check("k1", new, nil), .wrong)
+        XCTAssertEqual(check("k1", nil, nil), .wrong)
+        XCTAssertEqual(check(nil, new, nil), .fine, "made ready by an older version")
+    }
 }

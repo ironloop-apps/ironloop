@@ -7,6 +7,7 @@ import PackageDescription
 
 let logic = [
     "Ironloop/Core/Air/IndianAQI.swift",
+    "Ironloop/Core/Backup/BackupSettings.swift",
     "Ironloop/Core/Backup/RestoreSwap.swift",
     "Ironloop/Core/Backup/ServerAPI.swift",
     "Ironloop/Core/Breakdown.swift",
@@ -62,6 +63,7 @@ let tests = [
     "NumberTextTests.swift",
     "ProgressionTests.swift",
     "ReminderPlanTests.swift",
+    "BackupSettingsTests.swift",
     "RestoreSwapTests.swift",
     "WidgetDataTests.swift",
 ]

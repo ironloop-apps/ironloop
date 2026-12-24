@@ -9,6 +9,10 @@ struct SettingsView: View {
     @State private var showCode = false
     @State private var restoreCode = ""
     @State private var confirmRestore = false
+    @State private var confirmCancelRestore = false
+    /// When the backup on the server was made, asked for just before restoring it.
+    @State private var backupMade: Date?
+    @State private var asking = false
     @State private var testResult: String?
     @State private var testing = false
     @State private var confirmReplace = false
@@ -28,7 +32,26 @@ struct SettingsView: View {
         return hidden == 0 ? "All sections" : "\(Module.live.count - hidden) of \(Module.live.count) shown"
     }
 
+    /// A switch is on, but Health no longer allows it (or, after a restore, not yet).
+    private var healthOff: Bool {
+        (saveToHealth && !HealthWorkouts.isOn) || (!Hardware.isPad && ((saveMealsToHealth && !MealHealth.isOn) || (syncWeight && !WeightHealth.isOn)))
+    }
+
+    private func askHealthAgain() async {
+        healthNote = nil
+        var problem: String?
+        if saveToHealth, !HealthWorkouts.isOn { problem = await HealthWorkouts.turnOn() }
+        if !Hardware.isPad, saveMealsToHealth, !MealHealth.isOn { problem = await MealHealth.turnOn() ?? problem }
+        if !Hardware.isPad, syncWeight, !WeightHealth.isOn { problem = await WeightHealth.turnOn() ?? problem }
+        healthNote = problem ?? "Apple Health is on again."
+        guard problem == nil else { return }
+        _ = await MealHealth.sync()
+        _ = await WeightHealth.sync()
+    }
+
     var body: some View {
+        // Read again on coming back from the Health app.
+        let _ = DayClock.shared.now
         Form {
             Section {
                 NavigationLink {
@@ -133,6 +156,16 @@ struct SettingsView: View {
                                 : "Added \(n.added) from Health to Body, sent \(n.sent) from Body to Health."
                         }
                     }
+                if healthOff {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Apple Health isn't letting Ironloop save, so nothing is added there.").font(.subheadline)
+                        Button("Allow again") { Task { await askHealthAgain() } }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("settings.healthOff")
+                }
                 if let healthNote {
                     Text(healthNote).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -192,7 +225,7 @@ struct SettingsView: View {
                 } message: {
                     Text("The backup on your server wasn't made by this phone as it is now. If this is a new phone, restore that one first.")
                 }
-                if let message = backup.message {
+                if let message = backup.message, restoreCode.isEmpty {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
             } header: {
@@ -226,23 +259,45 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.system(.body, design: .monospaced))
-                Button(role: .destructive) { confirmRestore = true } label: {
+                Button(role: .destructive) {
+                    Task {
+                        asking = true
+                        backupMade = await backup.newestBackup()
+                        asking = false
+                        confirmRestore = true
+                    }
+                } label: {
                     HStack {
                         Text("Restore from backup")
-                        if backup.running { Spacer(); ProgressView() }
+                        if backup.running || asking { Spacer(); ProgressView() }
                     }
                 }
-                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.running)
+                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.running || asking)
                     .confirmationDialog("Replace everything with the backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
                         Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
+                    } message: {
+                        if let backupMade {
+                            Text("The backup is from \(backupMade.formatted(date: .complete, time: .shortened)). Anything added on this phone since then is lost.")
+                        } else {
+                            Text("Everything on this phone is replaced with the latest backup.")
+                        }
                     }
+                if backup.restoreWaiting {
+                    Button("Cancel the waiting restore", role: .destructive) { confirmCancelRestore = true }
+                        .confirmationDialog("Cancel the restore?", isPresented: $confirmCancelRestore, titleVisibility: .visible) {
+                            Button("Cancel the restore", role: .destructive) { backup.cancelRestore() }
+                            Button("Keep it", role: .cancel) {}
+                        } message: {
+                            Text("This phone keeps the data it has now. The backup on your server stays.")
+                        }
+                }
                 if let message = backup.message, !restoreCode.isEmpty {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Restore on a new phone")
             } footer: {
-                Text("Replaces everything on this phone with the latest backup.")
+                Text("Replaces everything on this phone with the latest backup, with your choices for weights, the Home screen and Apple Health. Reminders on this device stays as it is here.")
             }
 
             Section {

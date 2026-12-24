@@ -99,26 +99,69 @@ enum AppStore {
 }
 
 struct RootView: View {
-    @Environment(\.horizontalSizeClass) private var size
     @Environment(\.scenePhase) private var phase
+    @ObservedObject private var backup = BackupManager.shared
 
     var body: some View {
         Group {
             if ProcessInfo.processInfo.arguments.contains("-widgetGallery") {
                 WidgetGallery()
-            } else if size == .regular {
-                // iPad gets a sidebar; iPhone, and an iPad window narrowed in Split View, the tiles.
+            } else if Hardware.isPad {
+                // By device, not by width: narrowing the window would otherwise swap the whole screen
+                // and lose what is open in it. The sidebar folds itself away in a narrow window.
                 SplitHomeView()
             } else {
                 HomeView()
             }
         }
         .modifier(GymRegistry())
+        .overlay { if backup.restoreReady { RestoreReadyView() } }
         // Widget taps and links: ironloop://open/<section>, ironloop://capture.
         .onOpenURL { DeepLink.handle($0) }
         .onChange(of: phase) { _, new in
             if new == .background { BackupManager.shared.backUpIfDue() }
         }
+    }
+}
+
+/// Covers everything once a restore is ready: whatever is entered now would be replaced by it.
+private struct RestoreReadyView: View {
+    @ObservedObject private var backup = BackupManager.shared
+    @State private var confirmCancel = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Image(systemName: "arrow.clockwise.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
+            Text("One more step").font(.title.bold())
+            Text("Close Ironloop, then open it again\(backup.restoreDate.map { " to get the backup from \($0.formatted(date: .long, time: .shortened))" } ?? " to finish the restore").")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button {
+                // The restore goes in before the records are opened, so only a fresh start will do.
+                exit(0)
+            } label: {
+                Text("Close Ironloop").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .accessibilityIdentifier("restore.close")
+            Button("Cancel the restore", role: .destructive) { confirmCancel = true }
+                .frame(minHeight: 44)
+                .confirmationDialog("Cancel the restore?", isPresented: $confirmCancel, titleVisibility: .visible) {
+                    Button("Cancel the restore", role: .destructive) { backup.cancelRestore() }
+                    Button("Keep it", role: .cancel) {}
+                } message: {
+                    Text("This phone keeps the data it has now. The backup on your server stays.")
+                }
+            if let message = backup.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .padding(28)
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .accessibilityAddTraits(.isModal)
     }
 }
 

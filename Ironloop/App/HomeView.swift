@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// iPhone (and narrow iPad windows): the tile launcher, each module pushed as its own space.
+/// iPhone: the tile launcher, each module pushed as its own space.
 struct HomeView: View {
     @Environment(\.scenePhase) private var phase
     @State private var path: [Module] = []
@@ -58,9 +58,12 @@ struct SplitHomeView: View {
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
     @State private var pane: Pane? = .home
     @State private var columns = NavigationSplitViewVisibility.all
+    /// Which of the two a narrow window shows: what is open, until you go back to the list.
+    @State private var compact = NavigationSplitViewColumn.detail
+    @Environment(\.horizontalSizeClass) private var size
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compact) {
             List(selection: $pane) {
                 Label("Home", systemImage: "square.grid.2x2.fill")
                     .tag(Pane.home)
@@ -123,6 +126,10 @@ struct SplitHomeView: View {
             case .module(let m): pane = .module(m)
             case .capture: pane = .capture
             }
+            compact = .detail
+        }
+        .onChange(of: size) { _, now in
+            if now == .regular { compact = .detail }
         }
         .onChange(of: phase) { _, new in
             if new == .active { DeepLink.takeFromWidgets() }

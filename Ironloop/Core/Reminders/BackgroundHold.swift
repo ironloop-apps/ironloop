@@ -68,8 +68,8 @@ enum PendingReminders {
                 requestCount: requests.count
             )
             let kept = Array(requests.prefix(plan.keepCount))
-            let old = pending.filter { $0.identifier.hasPrefix(prefix) }.map(\.identifier) + plan.evictCaptureIDs
-            await swap(old, for: kept)
+            let old = pending.filter { $0.identifier.hasPrefix(prefix) }.map(\.identifier)
+            await swap(ReminderPlan.stale(old, keeping: kept.map(\.identifier)) + plan.evictCaptureIDs, for: kept)
         }
     }
 
@@ -110,12 +110,23 @@ enum PendingReminders {
         return latest[prefix, default: 0]
     }
 
-    /// In one go, waiting for every add so the next replan sees the committed requests.
-    private static func swap(_ old: [String], for new: [UNNotificationRequest]) async {
+    /// `stale` goes, `new` comes. A reminder that stays is replaced in place (same identifier) and
+    /// never taken out first, and everything is handed to iOS before the first wait: if the app is
+    /// closed halfway, no medicine reminder is missing. Then waits for iOS, so the next swap in
+    /// line counts these.
+    private static func swap(_ stale: [String], for new: [UNNotificationRequest]) async {
         let center = UNUserNotificationCenter.current()
-        if !old.isEmpty { center.removePendingNotificationRequests(withIdentifiers: old) }
-        for r in new { try? await center.add(r) }
-        if new.isEmpty, !old.isEmpty {
+        if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
+        if !new.isEmpty {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                let all = DispatchGroup()
+                for r in new {
+                    all.enter()
+                    center.add(r) { _ in all.leave() }
+                }
+                all.notify(queue: .main) { done.resume() }
+            }
+        } else if !stale.isEmpty {
             _ = await center.pendingNotificationRequests()
         }
     }

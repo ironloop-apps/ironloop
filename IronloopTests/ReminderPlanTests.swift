@@ -114,12 +114,28 @@ final class ReminderPlanTests: XCTestCase {
         XCTAssertTrue(plan.dropLast().allSatisfy { $0.kind == .capture })
         XCTAssertEqual(plan.last?.kind, .keepGoing)
         XCTAssertEqual(plan.last?.id, "cap-keepgoing")
-        XCTAssertEqual(plan.last?.fireAt, plan[13].fireAt.addingTimeInterval(3600))
+        XCTAssertEqual(plan.last?.fireAt, plan[13].fireAt.addingTimeInterval(1800), "not after the first one left out")
+        let sparse = (1...3).map { ReminderPlan.CaptureInput(id: UUID(), remindAt: now.addingTimeInterval(Double($0) * 86400)) }
+        XCTAssertEqual(ReminderPlan.capture(sparse, now: now, budget: 2).last?.fireAt, now.addingTimeInterval(86400 + 3600))
         XCTAssertEqual(Set(plan.map(\.id)).count, 15)
 
         let tight = ReminderPlan.capture(items, now: now, budget: 1)
         XCTAssertEqual(tight.map(\.kind), [.keepGoing])
         XCTAssertTrue(ReminderPlan.capture(items, now: now, budget: 0).isEmpty)
+    }
+
+    func testSwapLeavesKeptRemindersInPlace() {
+        XCTAssertEqual(ReminderPlan.stale(["med-a", "med-b", "med-c"], keeping: ["med-b", "med-d"]), ["med-a", "med-c"])
+        XCTAssertEqual(ReminderPlan.stale(["med-a"], keeping: []), ["med-a"])
+    }
+
+    func testSnoozedMedicineFitsWhenCaptureFilledEverything() {
+        let now = at(11, 8)
+        let others = (0..<32).map { ReminderPlan.OtherRequest(id: "med-\($0)", fireAt: now.addingTimeInterval(Double($0) * 60)) }
+            + (0..<31).map { ReminderPlan.OtherRequest(id: "cap-\($0)", fireAt: now.addingTimeInterval(Double($0) * 3600)) }
+            + [ReminderPlan.OtherRequest(id: "rest-timer", fireAt: now)]
+        let plan = ReminderPlan.swapPlan(prefix: "medsnooze-x", capturePrefix: "cap-", restID: "rest-timer", others: others, requestCount: 1)
+        XCTAssertEqual(plan, .init(evictCaptureIDs: ["cap-30"], keepCount: 1))
     }
 
     func testMedsEvictFurthestCaptureRemindersWhen64LimitIsFull() {

@@ -107,7 +107,8 @@ enum Reminders {
     }
 
     static func cancelSnooze(med: UUID, scheduled: Date) {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [snoozeID(med: med, scheduled: scheduled)])
+        // In line with the snooze itself, so one still on its way is taken back too.
+        PendingReminders.clear(prefixes: [snoozeID(med: med, scheduled: scheduled)])
     }
 
     /// What a reminder button tap is about, pulled out of the notification.
@@ -195,9 +196,13 @@ enum Reminders {
                 for med in meds { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
             case "snooze":
                 let again = MedNotifier.content(title: tap.title, body: tap.body, meds: ids, slot: scheduled)
-                UNUserNotificationCenter.current().add(UNNotificationRequest(
-                    identifier: snoozeID(med: medID, scheduled: scheduled), content: again,
-                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)))
+                let id = snoozeID(med: medID, scheduled: scheduled)
+                // Through the shared swap: Capture may have filled iOS's 64 places, and then the
+                // furthest note makes room instead of a medicine reminder getting lost.
+                PendingReminders.replace(prefix: id, with: [UNNotificationRequest(
+                    identifier: id, content: again,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false))])
+                if DeviceSettings.remindersHere { CaptureNotifier.reschedule(context: context) }
             default: break
             }
             return

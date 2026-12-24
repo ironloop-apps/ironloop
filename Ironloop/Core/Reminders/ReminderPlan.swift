@@ -89,6 +89,12 @@ enum ReminderPlan {
         return SwapPlan(evictCaptureIDs: evict, keepCount: keepCount)
     }
 
+    /// The pending ones the new plan no longer has. The rest are replaced where they stand.
+    static func stale(_ pending: [String], keeping new: [String]) -> [String] {
+        let new = Set(new)
+        return pending.filter { !new.contains($0) }
+    }
+
     static func doseKey(_ med: UUID, _ time: Date) -> String {
         "\(med.uuidString)@\(Int(time.timeIntervalSince1970))"
     }
@@ -156,7 +162,8 @@ enum ReminderPlan {
     }
 
     /// Capture reminders, soonest first. When more items are waiting than `budget` allows,
-    /// the last slot asks you to open the app so the rest can be scheduled.
+    /// the last slot asks you to open the app so the rest can be scheduled: an hour later, or
+    /// already when the first one left out is due.
     static func capture(_ items: [CaptureInput], now: Date, budget: Int) -> [Item] {
         guard budget > 0 else { return [] }
         let upcoming = items
@@ -175,7 +182,7 @@ enum ReminderPlan {
             Item(id: "cap-\($0.id.uuidString)", kind: .capture, fireAt: $0.remindAt, subject: $0.id, slot: $0.remindAt)
         }
         if let last = kept.last {
-            kept.append(Item(id: "cap-keepgoing", kind: .keepGoing, fireAt: last.fireAt.addingTimeInterval(3600), subject: nil, slot: nil))
+            kept.append(Item(id: "cap-keepgoing", kind: .keepGoing, fireAt: min(last.fireAt.addingTimeInterval(3600), upcoming[budget - 1].remindAt), subject: nil, slot: nil))
         }
         return kept
     }

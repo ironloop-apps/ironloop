@@ -24,13 +24,13 @@ struct MedsView: View {
     private let tint = Module.meds.tint
     private var active: [Medication] { meds.filter(\.isActive) }
 
-    private var today: [DoseItem] {
-        let start = Calendar.current.startOfDay(for: .now)
-        let todays = logs.filter { Calendar.current.isDate($0.scheduledFor, inSameDayAs: start) }
+    /// Today's doses, and around midnight those next to it that can be taken now.
+    private func listed(now: Date) -> [DoseItem] {
+        let from = Calendar.current.startOfDay(for: now).addingTimeInterval(-DoseWindow.grace)
+        let recent = logs.filter { $0.scheduledFor >= from }
         return active.flatMap { med in
-            // Doses scheduled before the medicine was added never count as missed.
-            med.schedule.doses(on: start).filter { $0 >= med.createdAt.addingTimeInterval(-60) }.map { t in
-                DoseItem(med: med, time: t, log: todays.first { $0.medicationID == med.id && $0.scheduledFor == t })
+            MedLogic.listed(med.schedule, addedAt: med.createdAt, now: now).map { t in
+                DoseItem(med: med, time: t, log: recent.first { $0.medicationID == med.id && $0.scheduledFor == t })
             }
         }
         .sorted { $0.time < $1.time }
@@ -110,9 +110,11 @@ struct MedsView: View {
     }
 
     private func summary(now: Date) -> some View {
-        let items = today
+        let all = listed(now: now)
+        // The ring counts today; last night's late dose shows as due.
+        let items = all.filter { Calendar.current.isDate($0.time, inSameDayAs: now) }
         let taken = items.filter { if case .taken = $0.state(now: now) { return true }; return false }.count
-        let next = items.first { [.due, .upcoming].contains($0.state(now: now)) }
+        let next = all.first { [.due, .upcoming].contains($0.state(now: now)) }
         return HStack(spacing: 18) {
             ZStack {
                 Circle().stroke(.white.opacity(0.25), lineWidth: 9)
@@ -125,12 +127,8 @@ struct MedsView: View {
             .frame(width: 74, height: 74)
             VStack(alignment: .leading, spacing: 4) {
                 Text("TODAY").font(.caption.weight(.bold)).opacity(0.8)
-                if items.isEmpty {
-                    Text("Nothing due").font(.title2.bold())
-                } else if taken == items.count {
-                    Text("All done").font(.title2.bold())
-                } else if let next {
-                    let due = items.filter { $0.state(now: now) == .due }
+                if let next {
+                    let due = all.filter { $0.state(now: now) == .due }
                     Text(next.state(now: now) == .due ? "Due now" : "Next at \(next.time.formatted(date: .omitted, time: .shortened))")
                         .font(.title2.bold())
                     Text(due.count > 1 ? due.map(\.med.name).joined(separator: ", ") : next.med.name)
@@ -150,6 +148,10 @@ struct MedsView: View {
                         .padding(.top, 4)
                         .accessibilityIdentifier("meds.takeAll")
                     }
+                } else if items.isEmpty {
+                    Text("Nothing due").font(.title2.bold())
+                } else if taken == items.count {
+                    Text("All done").font(.title2.bold())
                 } else {
                     Text("\(items.count - taken) not taken").font(.title2.bold())
                 }
@@ -175,7 +177,7 @@ struct MedsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(med.name).font(.body.weight(.medium))
-                            Text(MedLogic.stockLeft(stock: med.stock ?? 0, days: left))
+                            Text(MedLogic.stockLeft(stock: med.stock ?? 0, days: left, perDose: med.unitsPerDose))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -190,13 +192,14 @@ struct MedsView: View {
     }
 
     private func doseList(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let items = listed(now: now)
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Schedule").font(.title3.bold()).padding(.leading, 4)
-            if today.isEmpty {
+            if items.isEmpty {
                 Card { Text("No doses scheduled today.").foregroundStyle(.secondary) }
             }
-            ForEach(today) { item in
-                DoseRow(item: item, state: item.state(now: now), tint: tint) { action in
+            ForEach(items) { item in
+                DoseRow(item: item, state: item.state(now: now), lastNight: item.time < Calendar.current.startOfDay(for: now), tint: tint) { action in
                     apply(action, to: item)
                 }
             }
@@ -261,6 +264,7 @@ struct MedsView: View {
 private struct DoseRow: View {
     let item: DoseItem
     let state: DoseState
+    let lastNight: Bool
     let tint: Color
     let onAction: (MedsView.DoseAction) -> Void
 
@@ -280,7 +284,7 @@ private struct DoseRow: View {
             .frame(width: 58)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.med.name).font(.body.weight(.semibold))
-                Text(detail).font(.footnote).foregroundStyle(statusColor)
+                Text(lastNight ? "Last night · \(detail)" : detail).font(.footnote).foregroundStyle(statusColor)
             }
             Spacer(minLength: 0)
             Button {

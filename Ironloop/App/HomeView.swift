@@ -277,22 +277,24 @@ struct HomeDashboard: View {
             guard let next = history.pickDay(gymDays.map(\.program))?.day else { return "Set up your plan" }
             return "Next: \(next.title)"
         case .meds:
-            let day = Calendar.current.startOfDay(for: .now)
+            let now = Date.now
             let active = meds.filter(\.isActive)
             if active.isEmpty { return "Add your medicines" }
-            let doses = active.flatMap { m in
-                m.schedule.doses(on: day).filter { $0 >= m.createdAt.addingTimeInterval(-60) }.map { (m.id, $0) }
+            let listed = active.flatMap { m in
+                MedLogic.listed(m.schedule, addedAt: m.createdAt, now: now).map { (m.id, $0) }
             }
+            let doses = listed.filter { Calendar.current.isDate($0.1, inSameDayAs: now) }
             let taken = doses.filter { id, t in doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
-            if doses.isEmpty { return "Nothing due today" }
-            // The same words and times as on the Meds screen: due now for two hours, then missed.
-            let open = doses.filter { id, t in
-                t < Date.now.addingTimeInterval(-30 * 60)
-                    && !doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
+            // The same words and times as on the Meds screen: due now from half an hour before until
+            // two hours after, then missed.
+            let open = listed.filter { id, t in
+                !doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
             }
-            let missed = open.filter { DoseWindow.isMissed($0.1, at: .now) }.count, due = open.count - missed
+            let missed = open.filter { DoseWindow.isMissed($0.1, at: now) }.count
+            let due = open.filter { DoseWindow.isDue($0.1, at: now) }.count
             if due > 0 { return .urgent(missed > 0 ? "\(due) due now · \(missed) missed" : "\(due) dose\(due == 1 ? "" : "s") due now") }
             if missed > 0 { return .urgent("\(missed) dose\(missed == 1 ? "" : "s") missed") }
+            if doses.isEmpty { return "Nothing due today" }
             return "\(taken) of \(doses.count) taken today"
         case .medCabinet, .homeCabinet:
             let kind: CabinetKind = module == .medCabinet ? .medical : .home

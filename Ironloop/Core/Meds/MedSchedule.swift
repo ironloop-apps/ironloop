@@ -110,6 +110,18 @@ enum MedLogic {
             .filter { DoseWindow.isDue($0, at: now) && $0 >= addedAt.addingTimeInterval(-60) }
     }
 
+    /// The doses the Meds screen and the Home tile go by: today's, and around midnight also last
+    /// night's until they count as missed, and tomorrow's first once it is due.
+    static func listed(_ schedule: MedSchedule, addedAt: Date, now: Date, calendar: Calendar = .current) -> [Date] {
+        let today = calendar.startOfDay(for: now)
+        let lastNight = calendar.date(byAdding: .day, value: -1, to: today).map { schedule.doses(on: $0, calendar: calendar) } ?? []
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today).map { schedule.doses(on: $0, calendar: calendar) } ?? []
+        return (lastNight.filter { !DoseWindow.isMissed($0, at: now) } + schedule.doses(on: today, calendar: calendar)
+            + tomorrow.filter { DoseWindow.isDue($0, at: now) })
+            // Doses scheduled before the medicine was added never count as missed.
+            .filter { $0 >= addedAt.addingTimeInterval(-60) }
+    }
+
     struct Marked: Equatable {
         var name: String
         var time: Date
@@ -131,8 +143,9 @@ enum MedLogic {
     }
 
     /// What the refill card says is left.
-    static func stockLeft(stock: Int, days: Int) -> String {
+    static func stockLeft(stock: Int, days: Int, perDose: Int = 1) -> String {
         if stock <= 0 { return "Out of stock" }
+        if stock < perDose { return "Not enough left for a dose" }
         if days <= 0 { return "Less than a day left" }
         return "About \(days) day\(days == 1 ? "" : "s") left"
     }

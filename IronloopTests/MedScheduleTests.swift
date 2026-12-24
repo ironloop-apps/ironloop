@@ -87,9 +87,24 @@ final class MedScheduleTests: XCTestCase {
         XCTAssertTrue(MedLogic.spoken(taken: [m("A", 21)], missed: [m("A", 9)], label: label).hasSuffix("Not marked, from earlier today: A (9:00). If you took it, tick it off in Meds."))
     }
 
+    func testListedCoversMidnight() {
+        let s = MedSchedule(times: [15, 9 * 60, 23 * 60], weekdays: [], start: day(2026, 1, 1), end: nil)
+        func listed(_ now: Date, added: Date? = nil) -> [Date] {
+            MedLogic.listed(s, addedAt: added ?? day(2026, 1, 1), now: now, calendar: cal)
+        }
+        let today = [day(2026, 3, 5).addingTimeInterval(900), day(2026, 3, 5, 9), day(2026, 3, 5, 23)]
+        let lastNight = day(2026, 3, 4, 23)
+        XCTAssertEqual(listed(day(2026, 3, 5, 12)), today)
+        XCTAssertEqual(listed(day(2026, 3, 5).addingTimeInterval(1800)), [lastNight] + today)
+        XCTAssertEqual(listed(day(2026, 3, 5, 1)), today, "two hours late: missed")
+        XCTAssertEqual(listed(day(2026, 3, 5).addingTimeInterval(1800), added: day(2026, 3, 5)), today)
+        XCTAssertEqual(listed(day(2026, 3, 6).addingTimeInterval(-600)), today + [day(2026, 3, 6).addingTimeInterval(900)])
+    }
+
     func testStockLeft() {
         XCTAssertEqual(MedLogic.stockLeft(stock: 0, days: 0), "Out of stock")
         XCTAssertEqual(MedLogic.stockLeft(stock: 1, days: 0), "Less than a day left")
+        XCTAssertEqual(MedLogic.stockLeft(stock: 1, days: 0, perDose: 2), "Not enough left for a dose")
         XCTAssertEqual(MedLogic.stockLeft(stock: 2, days: 1), "About 1 day left")
         XCTAssertEqual(MedLogic.stockLeft(stock: 6, days: 3), "About 3 days left")
     }

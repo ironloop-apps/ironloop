@@ -106,7 +106,7 @@ struct RootView: View {
         Group {
             if ProcessInfo.processInfo.arguments.contains("-widgetGallery") {
                 WidgetGallery()
-            } else if Hardware.isPad {
+            } else if Hardware.isPad || ProcessInfo.processInfo.isiOSAppOnMac {
                 // By device, not by width: narrowing the window would otherwise swap the whole screen
                 // and lose what is open in it. The sidebar folds itself away in a narrow window.
                 SplitHomeView()

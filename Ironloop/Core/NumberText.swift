@@ -11,7 +11,8 @@ enum NumberText {
             // Commas are thousands (or lakhs) when three digits follow the last one, or when
             // there is a point too; a single one otherwise is a decimal comma.
             let last = groups.last?.split(separator: ".", omittingEmptySubsequences: false).first?.count
-            let thousands = t.contains(".") || groups.count > 2 || (last == 3 && !(groups[0].isEmpty || groups[0].allSatisfy { $0 == "0" }))
+            let whole = groups[0].drop { $0 == "-" || $0 == "+" }
+            let thousands = t.contains(".") || groups.count > 2 || (last == 3 && !whole.allSatisfy { $0 == "0" })
             t = t.replacingOccurrences(of: ",", with: thousands ? "" : ".")
         }
         guard let v = Double(t), v.isFinite else { return nil }

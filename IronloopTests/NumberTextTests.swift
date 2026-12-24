@@ -6,6 +6,8 @@ final class NumberTextTests: XCTestCase {
         XCTAssertEqual(NumberText.parse("72.5"), 72.5)
         XCTAssertEqual(NumberText.parse("72,5"), 72.5)
         XCTAssertEqual(NumberText.parse("72."), 72)
+        XCTAssertEqual(NumberText.parse("0,125"), 0.125)
+        XCTAssertEqual(NumberText.parse("0"), 0)
         XCTAssertEqual(NumberText.parse(" 60,000 "), 60_000)
         XCTAssertEqual(NumberText.parse("1,00,000"), 100_000)
         XCTAssertEqual(NumberText.parse("1,250.75"), 1250.75)

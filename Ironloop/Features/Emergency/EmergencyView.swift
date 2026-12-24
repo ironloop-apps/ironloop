@@ -299,7 +299,7 @@ struct EmergencyEditView: View {
             .map { EmergencyField(id: $0.id, label: t($0.label), value: t($0.value)) }
             .filter { !$0.label.isEmpty || !$0.value.isEmpty }
             // Half filled in still counts: nothing you typed for an emergency is thrown away.
-            .map { EmergencyField(id: $0.id, label: $0.label.isEmpty ? "Note" : $0.label, value: $0.value) }
+            .map { EmergencyField(id: $0.id, label: $0.label.isEmpty || $0.value.isEmpty ? "Note" : $0.label, value: $0.value.isEmpty ? $0.label : $0.value) }
         try? context.save()
         dismiss()
     }

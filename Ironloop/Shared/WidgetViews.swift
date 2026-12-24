@@ -619,7 +619,7 @@ struct AirWidgetView: View {
         let air = snapshot.air
         switch family {
         case .accessoryCircular:
-            Gauge(value: Double(min(air?.aqi ?? 0, 500)), in: 0...500) {
+            Gauge(value: Double(min(air.flatMap { date.timeIntervalSince($0.fetchedAt) > 24 * 3600 ? nil : $0.aqi } ?? 0, 500)), in: 0...500) {
                 Text("AQI")
             } currentValueLabel: {
                 // A day-old number is no longer the air outside.

@@ -7,6 +7,8 @@ struct NumberField: View {
     @Binding var value: Double?
     var decimals = 2
     @State private var text = ""
+    /// Text put there for you rather than typed: it may be rounded, so it is never read back.
+    @State private var shown: String?
     @FocusState private var focused: Bool
 
     init(_ prompt: String, value: Binding<Double?>, decimals: Int = 2) {
@@ -31,14 +33,22 @@ struct NumberField: View {
             .focused($focused)
             .onChange(of: text) { _, new in
                 // Only what you type: showing 312.4 as "312" must not round it.
-                if focused { value = NumberText.parse(new) }
+                if focused, new != shown { value = NumberText.parse(new) }
+                shown = nil
             }
             .onChange(of: value, initial: true) { _, new in
                 // Changed from outside (a stepper, an estimate), not by the typing itself.
-                if !focused || (NumberText.parse(text) ?? 0) != (new ?? 0) { text = NumberText.field(new, decimals: decimals) }
+                if !focused || (NumberText.parse(text) ?? 0) != (new ?? 0) { show(new) }
             }
             .onChange(of: focused) { _, on in
-                if !on { text = NumberText.field(value, decimals: decimals) }
+                if !on { show(value) }
             }
+    }
+
+    private func show(_ v: Double?) {
+        let s = NumberText.field(v, decimals: decimals)
+        guard s != text else { return }
+        shown = s
+        text = s
     }
 }

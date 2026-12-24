@@ -64,15 +64,9 @@ enum MedNotifier {
             }
         }
 
+        // Snoozes ("medsnooze-") are left alone; they're cancelled when the dose is logged.
+        PendingReminders.replace(prefix: prefix, with: requests)
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            guard granted else { return }
-            center.getPendingNotificationRequests { pending in
-                // Snoozes ("medsnooze-") are left alone; they're cancelled when the dose is logged.
-                center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
-                for r in requests { center.add(r) }
-            }
-        }
         // A nudge for a dose that's now logged may already be on screen: clear it.
         center.getDeliveredNotifications { delivered in
             let stale = delivered.filter { n in

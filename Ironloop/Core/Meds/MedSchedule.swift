@@ -101,6 +101,26 @@ enum MedLogic {
         return Double(past.filter(\.taken).count) / Double(past.count)
     }
 
+    /// What "Took my meds" covers: doses earlier today or due within half an hour, and last
+    /// night's that are still inside their grace time just after midnight.
+    static func dueNow(_ schedule: MedSchedule, addedAt: Date, now: Date, calendar: Calendar = .current) -> [Date] {
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now).map { schedule.doses(on: $0, calendar: calendar) } ?? []
+        return (yesterday.filter { $0.addingTimeInterval(grace) > now }
+            + schedule.doses(on: now, calendar: calendar).filter { $0 <= now.addingTimeInterval(30 * 60) })
+            .filter { $0 >= addedAt.addingTimeInterval(-60) }
+    }
+
+    /// Where a logged dose belongs after the medicine's times change (minutes after midnight), so
+    /// moving 9:00 to 10:00 after taking it doesn't ask you to take it again. Only when the
+    /// number of doses stayed the same; otherwise there's no telling which is which.
+    static func movedTimes(from old: [Int], to new: [Int]) -> [Int: Int] {
+        guard old.count == new.count else { return [:] }
+        // Times kept as they were stay put; only the changed ones pair up, in order.
+        let gone = old.filter { !new.contains($0) }.sorted(), came = new.filter { !old.contains($0) }.sorted()
+        guard gone.count == came.count else { return [:] }
+        return Dictionary(zip(gone, came), uniquingKeysWith: { a, _ in a })
+    }
+
     static func timeLabel(minutes: Int) -> String {
         var c = DateComponents()
         c.hour = minutes / 60

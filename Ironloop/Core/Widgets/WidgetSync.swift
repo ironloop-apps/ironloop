@@ -169,15 +169,14 @@ enum WidgetSync {
         }
     }
 
-    /// Marks every dose due by half an hour from now, earlier today, as taken. Returns the medicine names.
+    /// Marks every dose due now (see `MedLogic.dueNow`) as taken. Returns the medicine names.
     @discardableResult
     static func takeDue(at now: Date = .now, context ctx: ModelContext) -> [String] {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         let logs = (try? ctx.fetch(FetchDescriptor<DoseLog>())) ?? []
-        let today = Calendar.current.startOfDay(for: now)
         var marked: [String] = []
         for med in meds {
-            for t in med.schedule.doses(on: today) where t <= now.addingTimeInterval(30 * 60) && t >= med.createdAt.addingTimeInterval(-60) {
+            for t in MedLogic.dueNow(med.schedule, addedAt: med.createdAt, now: now) {
                 if logs.contains(where: { $0.medicationID == med.id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }) { continue }
                 // Same path as the Meds screen: stock, shopping list, snoozes and notifications stay in step.
                 MedActions.apply(.take, med: med, scheduled: t, context: ctx)

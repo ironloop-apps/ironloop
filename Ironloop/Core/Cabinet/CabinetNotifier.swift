@@ -34,14 +34,7 @@ enum CabinetNotifier {
         }
         requests.sort { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture
             < ($1.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture }
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            center.getPendingNotificationRequests { pending in
-                center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
-                // iOS's 64-slot budget: meds 32, habits 12, expiry 10 (soonest first), capture 8, rest timer 1.
-                for r in requests.prefix(10) { center.add(r) }
-            }
-        }
+        // iOS's 64-slot budget: meds 32, habits 12, expiry 10 (soonest first), capture 8, rest timer 1.
+        PendingReminders.replace(prefix: prefix, with: Array(requests.prefix(10)))
     }
 }

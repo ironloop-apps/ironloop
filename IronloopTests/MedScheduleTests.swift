@@ -12,6 +12,23 @@ final class MedScheduleTests: XCTestCase {
         cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
     }
 
+    func testTookMyMedsCoversLastNightJustAfterMidnight() {
+        let s = MedSchedule(times: [9 * 60, 23 * 60], weekdays: [], start: day(2026, 1, 1), end: nil)
+        let old = day(2026, 1, 1)
+        XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 0, 30), calendar: cal), [day(2026, 3, 4, 23)])
+        XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 1, 30), calendar: cal), [], "missed by then")
+        XCTAssertEqual(MedLogic.dueNow(s, addedAt: old, now: day(2026, 3, 5, 8, 40), calendar: cal), [day(2026, 3, 5, 9)])
+        XCTAssertEqual(MedLogic.dueNow(s, addedAt: day(2026, 3, 5, 12), now: day(2026, 3, 5, 13), calendar: cal), [])
+    }
+
+    func testAMovedTimeTakesItsDoseAlong() {
+        XCTAssertEqual(MedLogic.movedTimes(from: [540, 1260], to: [600, 1260]), [540: 600])
+        XCTAssertEqual(MedLogic.movedTimes(from: [540], to: [1260]), [540: 1260])
+        XCTAssertEqual(MedLogic.movedTimes(from: [540, 840], to: [600, 900]), [540: 600, 840: 900])
+        XCTAssertEqual(MedLogic.movedTimes(from: [540], to: [540, 1260]), [:], "one more dose is a new dose")
+        XCTAssertEqual(MedLogic.movedTimes(from: [540], to: [540]), [:])
+    }
+
     func testDailyDosesAtGivenTimes() {
         let s = MedSchedule(times: [21 * 60, 9 * 60], weekdays: [], start: day(2026, 1, 1), end: nil)
         let doses = s.doses(on: day(2026, 3, 4), calendar: cal)

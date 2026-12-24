@@ -972,28 +972,28 @@ private struct RestBanner: View {
 }
 
 /// Local notification so the rest timer still alerts with the phone locked.
+@MainActor
 enum RestNotifier {
     private static let id = "rest-timer"
 
     static func schedule(at date: Date, title: String = "Rest over", body: String = "Time for your next set.") {
         // UI tests must not trigger the system permission alert.
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            content.sound = .default
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
-            center.removePendingNotificationRequests(withIdentifiers: [id])
-            center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-        }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let at = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        // Through the shared swap: it holds on when you tick a set and lock the phone at once,
+        // and a timer skipped while iOS was still answering doesn't go off after all.
+        PendingReminders.replace(prefix: id, with: [
+            UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: false)),
+        ])
     }
 
     static func cancel() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
-        Task { @MainActor in RestLive.end() }
+        PendingReminders.clear(prefixes: [id])
+        RestLive.end()
     }
 }
 

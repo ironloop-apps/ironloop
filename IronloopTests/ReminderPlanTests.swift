@@ -37,6 +37,13 @@ final class ReminderPlanTests: XCTestCase {
         XCTAssertTrue(plan.contains { $0.kind == .dose && $0.fireAt == at(12, 9) })
     }
 
+    func testLateDoseKeepsItsNudgeAfterMidnight() {
+        let plan = ReminderPlan.meds([med([23 * 60 + 50])], logged: [], now: at(12, 0, 5), budget: 36, calendar: cal)
+        XCTAssertEqual(plan.first?.kind, .nag)
+        XCTAssertEqual(plan.first?.fireAt, at(12, 0, 20))
+        XCTAssertEqual(plan.first?.slot, at(11, 23, 50))
+    }
+
     func testBudgetEndsWithKeepGoing() {
         let plan = ReminderPlan.meds([med([8 * 60, 14 * 60, 20 * 60])], logged: [], now: at(11, 7), budget: 10, calendar: cal)
         XCTAssertEqual(plan.count, 10)

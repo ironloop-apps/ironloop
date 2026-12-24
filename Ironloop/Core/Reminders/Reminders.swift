@@ -87,12 +87,7 @@ enum Reminders {
 
     /// Removes every planned reminder, for a device that has reminders turned off.
     static func clearScheduled() {
-        let center = UNUserNotificationCenter.current()
-        let prefixes = scheduledPrefixes
-        center.getPendingNotificationRequests { pending in
-            let ids = pending.map(\.identifier).filter { id in prefixes.contains { id.hasPrefix($0) } }
-            center.removePendingNotificationRequests(withIdentifiers: ids)
-        }
+        PendingReminders.clear(prefixes: scheduledPrefixes)
     }
 
     static func scheduleBackgroundRefresh() {
@@ -145,7 +140,13 @@ enum Reminders {
         defer { WidgetSync.refresh() }
         if let medID = tap.meds.first, let scheduled = tap.slot {
             let ids = tap.meds
-            let meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter { ids.contains($0.id) }
+            var meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter { ids.contains($0.id) }
+            if ids.count > 1 {
+                // One you already logged in the app keeps what you logged: "Skip" is for the rest.
+                let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor == scheduled }))) ?? []
+                let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map(\.medicationID))
+                meds.removeAll { logged.contains($0.id) }
+            }
             switch tap.action {
             case "taken": for med in meds { MedActions.apply(.take, med: med, scheduled: scheduled, context: context) }
             case "skip": for med in meds { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }

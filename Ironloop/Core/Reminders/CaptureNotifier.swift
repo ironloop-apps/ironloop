@@ -31,13 +31,6 @@ enum CaptureNotifier {
             return UNNotificationRequest(identifier: prefix + item.id.uuidString, content: c,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false))
         }
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            center.getPendingNotificationRequests { pending in
-                center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix(prefix) })
-                for r in requests { center.add(r) }
-            }
-        }
+        PendingReminders.replace(prefix: prefix, with: requests)
     }
 }

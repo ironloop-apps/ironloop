@@ -183,7 +183,9 @@ struct MedEditView: View {
         target.dose = dose.trimmingCharacters(in: .whitespaces)
         target.form = form
         target.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
-        target.times = Array(Set(times.map(MedEditView.minutes(of:)))).sorted()
+        let newTimes = Array(Set(times.map(MedEditView.minutes(of:)))).sorted()
+        if med != nil { moveTodaysLogs(of: target, to: newTimes) }
+        target.times = newTimes
         target.weekdays = everyDay ? [] : weekdays.sorted()
         target.endDate = hasEnd ? endDate : nil
         target.stock = trackStock ? stock : nil
@@ -192,6 +194,18 @@ struct MedEditView: View {
         try? context.save()
         MedNotifier.reschedule(context: context)
         dismiss()
+    }
+
+    /// A dose already ticked today follows its time.
+    private func moveTodaysLogs(of target: Medication, to newTimes: [Int]) {
+        let moved = MedLogic.movedTimes(from: target.times, to: newTimes)
+        guard !moved.isEmpty else { return }
+        let id = target.id, cal = Calendar.current, today = cal.startOfDay(for: .now)
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= today }))) ?? []
+        for log in logs where cal.isDate(log.scheduledFor, inSameDayAs: today) {
+            guard let to = moved[Self.minutes(of: log.scheduledFor)], let at = cal.date(byAdding: .minute, value: to, to: today) else { continue }
+            log.scheduledFor = at
+        }
     }
 
     private func delete() {

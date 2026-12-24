@@ -33,6 +33,8 @@ struct CaptureIntent: AppIntent {
         ctx.insert(item)
         try ctx.save()
         CaptureNotifier.reschedule(context: ctx)
+        // Now, not after the save debounce: the app may be asleep again by then.
+        WidgetSync.refresh()
         if let at = item.remindAt {
             return .result(dialog: "Saved to \(listName). I'll remind you \(RemindChoice.spoken(at)).")
         }
@@ -96,6 +98,7 @@ struct HabitDoneIntent: AppIntent {
             try ctx.save()
         }
         HabitNotifier.reschedule(context: ctx)
+        WidgetSync.refresh()
         return .result(dialog: "\(habit.name): done for today.")
     }
 }

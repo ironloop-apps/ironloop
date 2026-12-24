@@ -51,7 +51,8 @@ enum ReminderPlan {
         guard budget > 1 else { return [] }
         var items: [Item] = []
         let today = calendar.startOfDay(for: now)
-        for day in 0..<medHorizonDays {
+        // From yesterday: a dose at 23:50 still gets its nudge at 00:20.
+        for day in -1..<medHorizonDays {
             guard let d = calendar.date(byAdding: .day, value: day, to: today) else { continue }
             for med in meds {
                 for t in med.schedule.doses(on: d, calendar: calendar) where t >= med.createdAt.addingTimeInterval(-60) {

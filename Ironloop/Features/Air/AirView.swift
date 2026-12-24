@@ -37,6 +37,16 @@ struct AirView: View {
         .tint(tint)
         .refreshable { await service.refresh() }
         .task { await service.refresh() }
+        .onChange(of: DayClock.shared.now) { _, now in
+            // Back after a while: this is about the air right now.
+            guard !service.loading, now.timeIntervalSince(service.report?.fetchedAt ?? .distantPast) > 30 * 60 else { return }
+            Task { await service.refresh() }
+        }
+    }
+
+    private static func when(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return date.formatted(.dateTime.hour().minute()) }
+        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
     }
 
     static func color(_ c: IndianAQI.Category) -> Color {
@@ -58,7 +68,8 @@ struct AirView: View {
             HStack {
                 Label(r.place, systemImage: "location.fill").font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(r.fetchedAt, format: .dateTime.hour().minute()).font(.caption).opacity(0.85)
+                // With the day when it isn't today's, so an old reading can't pass for now.
+                Text(Self.when(r.fetchedAt)).font(.caption).opacity(0.85)
             }
             Spacer(minLength: 10)
             HStack(alignment: .firstTextBaseline, spacing: 10) {

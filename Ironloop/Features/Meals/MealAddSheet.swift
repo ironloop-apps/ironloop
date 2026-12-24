@@ -124,8 +124,10 @@ struct MealAddSheet: View {
 
     private func repeatMeal(_ r: MealLogic.Repeat) {
         guard let old = recent.first(where: { $0.id == r.latest.id }) else { return }
-        context.insert(old.copy(slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: !planning))
+        let m = old.copy(slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: !planning)
+        context.insert(m)
         try? context.save()
+        MealEstimator.shared.fillIn(m, context: context)
         dismiss()
     }
 

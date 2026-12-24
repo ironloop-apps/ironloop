@@ -187,6 +187,8 @@ struct CabinetEditView: View {
         target.updatedAt = .now
         if let before, ShoppingLogic.justRestocked(before: before, after: target.quantity, lowAt: target.lowAt) {
             Shopping.bought(target.name, context: context)
+        } else if let before, ShoppingLogic.justWentLow(before: before, after: target.quantity, lowAt: target.lowAt) {
+            Shopping.add(target.name, context: context)
         }
         try? context.save()
         CabinetNotifier.reschedule(context: context)

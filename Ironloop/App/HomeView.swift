@@ -193,6 +193,7 @@ struct HomeDashboard: View {
     private var perRow: Int { min(4, max(2, Int((width + 14) / 230))) }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
@@ -326,6 +327,10 @@ struct HomeDashboard: View {
         case .air:
             guard let r = AirService.cached() else { return "Air quality & weather" }
             let aqi = r.aqi.map { "AQI \($0)" } ?? "AQI —"
+            // Old numbers say so instead of passing for the air outside now.
+            if Date.now.timeIntervalSince(r.fetchedAt) > 6 * 3600 {
+                return "\(aqi), \(r.fetchedAt.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))"
+            }
             return "\(aqi) · \(Int(r.temperature.rounded()))°"
         case .vault:
             return "Encrypted · Face ID"

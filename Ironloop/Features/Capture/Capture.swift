@@ -128,6 +128,7 @@ struct CaptureView: View {
     private func symbol(_ key: String) -> String { lists.first { $0.key == key }?.symbol ?? "tray.fill" }
 
     var body: some View {
+        let _ = DayClock.shared.now
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -150,6 +151,7 @@ struct CaptureView: View {
                 .padding(.vertical, 10)
             }
             List {
+                if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) { PermissionNote(kind: .notifications, plain: true) }
                 if shown.isEmpty {
                     Text(selected == CaptureBucket.inbox.rawValue ? "Inbox zero." : "Nothing here.")
                         .foregroundStyle(.secondary)
@@ -401,6 +403,7 @@ private struct CaptureRow: View {
     var onDone: () -> Void = {}
 
     var body: some View {
+        let _ = DayClock.shared.now
         HStack(alignment: .top, spacing: 12) {
             Button { if item.done { item.done = false } else { onDone() } } label: {
                 Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(item.done ? tint : .secondary)

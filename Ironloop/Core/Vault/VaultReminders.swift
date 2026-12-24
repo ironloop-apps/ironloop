@@ -23,13 +23,18 @@ enum VaultReminders {
             clear(entry.id)
             guard tier == .normal, let due = VaultExpiry.date(entry), due > .now,
                   let calendar = store.defaultCalendarForNewEvents else { return }
+            // After a restore on a new phone the calendar still has the old entry: use that one.
+            if let old = existing(entry, due: due) {
+                events[entry.id.uuidString] = old.eventIdentifier
+                return
+            }
             let event = EKEvent(eventStore: store)
             event.calendar = calendar
             event.isAllDay = true
             event.startDate = due
             event.endDate = due
-            event.title = "\(entry.title) expires"
-            event.notes = "Added by Ironloop. Renew it, then update the date in the Vault."
+            event.title = title(entry)
+            event.notes = "\(signature) Renew it, then update the date in the Vault."
             // All-day alarms count from midnight; fire at 10:00.
             event.alarms = VaultExpiry.alarmDays(entry.kind).map { EKAlarm(relativeOffset: TimeInterval(-$0 * 86400 + 10 * 3600)) }
             if (try? store.save(event, span: .thisEvent, commit: true)) != nil, let id = event.eventIdentifier {
@@ -51,6 +56,18 @@ enum VaultReminders {
         Task {
             guard await access() else { return }
             clear(entry.id)
+        }
+    }
+
+    private static let signature = "Added by Ironloop."
+    private static func title(_ entry: VaultEntry) -> String { "\(entry.title) expires" }
+
+    /// The one this app made earlier for the same item and day, if no other item has it.
+    private static func existing(_ entry: VaultEntry, due: Date) -> EKEvent? {
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: due) ?? due
+        let taken = Set(events.values)
+        return store.events(matching: store.predicateForEvents(withStart: due, end: end, calendars: nil)).first {
+            $0.isAllDay && $0.title == title(entry) && $0.notes?.hasPrefix(signature) == true && !taken.contains($0.eventIdentifier ?? "")
         }
     }
 

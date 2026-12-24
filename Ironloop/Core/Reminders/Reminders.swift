@@ -75,6 +75,7 @@ enum Reminders {
         StaleWorkout.tidy(context: context)
         CountdownLogic.rollYearly(context: context)
         MedLogic.closeEndedCourses(context: context)
+        GoalProgress.markCompleted(context)
         MedNotifier.reschedule(context: context)
         HabitNotifier.reschedule(context: context)
         CabinetNotifier.reschedule(context: context)

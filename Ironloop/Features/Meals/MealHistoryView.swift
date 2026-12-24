@@ -23,6 +23,7 @@ struct MealHistoryView: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.now
         let rows = found
         let byDay = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.date) }
         List {

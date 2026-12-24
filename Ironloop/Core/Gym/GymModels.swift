@@ -280,6 +280,7 @@ extension StaleWorkout {
     static func tidy(context: ModelContext, now: Date = .now) {
         let open = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt == nil }))) ?? []
         var changed = false
+        var finished: [WorkoutSession] = []
         for session in open {
             let done = session.sets.filter(\.done)
             switch decide(startedAt: session.startedAt, doneAt: done.map { $0.loggedAt ?? session.startedAt }, now: now) {
@@ -288,9 +289,17 @@ extension StaleWorkout {
             case .finish(let at):
                 for set in session.sets where !set.done { context.delete(set) }
                 session.finishedAt = at
+                finished.append(session)
             }
             changed = true
         }
-        if changed { try? context.save() }
+        guard changed else { return }
+        try? context.save()
+        // As when you tap Finish: the rest timer's Live Activity goes, and Health gets the workout.
+        RestLive.end()
+        let days = ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)
+        for session in finished {
+            if let item = HealthWorkouts.item(for: session, days: days, context: context) { HealthWorkouts.save(item) }
+        }
     }
 }

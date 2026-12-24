@@ -175,6 +175,24 @@ extension GoalProgress {
     }
 }
 
+extension GoalProgress {
+    /// Also run whenever the app opens: a streak reached and then broken before you looked at
+    /// Goals was still reached.
+    @MainActor
+    static func markCompleted(_ context: ModelContext) {
+        let open = ((try? context.fetch(FetchDescriptor<Goal>())) ?? []).filter { $0.completedAt == nil }
+        guard !open.isEmpty else { return }
+        let progress = GoalProgress(sessions: (try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? [],
+                                    habits: (try? context.fetch(FetchDescriptor<Habit>())) ?? [],
+                                    checks: (try? context.fetch(FetchDescriptor<HabitCheck>())) ?? [],
+                                    body: (try? context.fetch(FetchDescriptor<BodyReading>())) ?? [])
+        let reached = open.filter { progress.fraction($0) >= 1 }
+        guard !reached.isEmpty else { return }
+        for g in reached { g.completedAt = .now }
+        try? context.save()
+    }
+}
+
 struct GoalsView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Goal.createdAt) private var goals: [Goal]
@@ -191,6 +209,7 @@ struct GoalsView: View {
     private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks, body: bodyReadings) }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 14) {
                 if goals.isEmpty {
@@ -229,8 +248,9 @@ struct GoalsView: View {
                       text: $amount)
                 .keyboardType(.decimalPad)
             Button("Add") {
-                if let g = addingTo, let v = Double(amount.replacingOccurrences(of: ",", with: "")), v != 0 {
+                if let g = addingTo, let v = NumberText.parse(amount), v != 0 {
                     g.current += v
+                    try? context.save()
                     markCompleted()
                 }
                 addingTo = nil
@@ -247,14 +267,7 @@ struct GoalsView: View {
     private var done: [Goal] { goals.filter { $0.completedAt != nil }.sorted { $0.completedAt! > $1.completedAt! } }
 
     /// Goals that reached their target move to Done by themselves, and stay there.
-    private func markCompleted() {
-        var changed = false
-        for g in goals where g.completedAt == nil && progress.fraction(g) >= 1 {
-            g.completedAt = .now
-            changed = true
-        }
-        if changed { try? context.save() }
-    }
+    private func markCompleted() { GoalProgress.markCompleted(context) }
 
     private var doneList: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -312,6 +325,7 @@ private struct GoalCard: View {
     private var tint: Color { Module.goals.tint }
 
     var body: some View {
+        let _ = DayClock.shared.now
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 IconBadge(symbol: goal.kind.symbol, tint: fraction >= 1 ? .green : .orange, size: 44)
@@ -479,11 +493,11 @@ struct GoalEditView: View {
                         TextField("Unit, e.g. ₹, km, books", text: $unit)
                         HStack {
                             Text("Target")
-                            TextField("Target", value: $target, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            NumberField("Target", value: $target).multilineTextAlignment(.trailing)
                         }
                         HStack {
                             Text("Now at")
-                            TextField("Current", value: $current, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            NumberField("Current", value: $current).multilineTextAlignment(.trailing)
                         }
                     }
                 } footer: {

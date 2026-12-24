@@ -56,6 +56,7 @@ struct GymView: View {
     private let tint = Module.gym.tint
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 18) {
                 hero

@@ -325,9 +325,20 @@ enum ServerAPI {
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        #if canImport(UIKit)
+        // Claude takes a few seconds; leaving the app meanwhile doesn't throw the answer away.
+        let hold = await BackgroundHold("Claude")
+        defer { Task { @MainActor in hold.end() } }
+        #endif
         let data: Data, resp: URLResponse
         do {
-            (data, resp) = try await URLSession.shared.data(for: req)
+            do {
+                (data, resp) = try await URLSession.shared.data(for: req)
+            } catch let e as URLError where e.code == .networkConnectionLost {
+                // iOS cut the connection while the app was away longer than that: ask once more.
+                try await Task.sleep(nanoseconds: 500_000_000)
+                (data, resp) = try await URLSession.shared.data(for: req)
+            }
         } catch let e as URLError where e.code == .timedOut {
             // it was reached; Claude was slow
             throw Failure.busy

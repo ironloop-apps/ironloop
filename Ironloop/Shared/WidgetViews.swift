@@ -622,7 +622,8 @@ struct AirWidgetView: View {
             Gauge(value: Double(min(air?.aqi ?? 0, 500)), in: 0...500) {
                 Text("AQI")
             } currentValueLabel: {
-                Text(air?.aqi.map { "\($0)" } ?? "–")
+                // A day-old number is no longer the air outside.
+                Text(air.flatMap { date.timeIntervalSince($0.fetchedAt) > 24 * 3600 ? nil : $0.aqi }.map { "\($0)" } ?? "–")
             }
             .gaugeStyle(.accessoryCircular)
             .widgetURL(WidgetLink.open("air"))
@@ -632,7 +633,11 @@ struct AirWidgetView: View {
                 Label("Air", systemImage: "aqi.medium").font(.headline).widgetAccentable()
                 if let air {
                     Text("AQI \(air.aqi.map { "\($0)" } ?? "–") · \(air.category ?? "")").lineLimit(1)
-                    Text("\(Int(air.temperature.rounded()))° · \(air.summary)").foregroundStyle(.secondary).lineLimit(1)
+                    if date.timeIntervalSince(air.fetchedAt) > 3 * 3600 {
+                        Text("Updated \(air.fetchedAt, style: .relative) ago").foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        Text("\(Int(air.temperature.rounded()))° · \(air.summary)").foregroundStyle(.secondary).lineLimit(1)
+                    }
                 } else {
                     Text("Open Air once")
                 }

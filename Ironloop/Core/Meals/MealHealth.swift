@@ -15,6 +15,8 @@ enum MealHealth {
     private static var observer: NSObjectProtocol?
     private static var pending: Task<Void, Never>?
     private static var running = false
+    /// Something changed while a pass was running: one more goes after it.
+    private static var again = false
 
     private static let types: [(Nutrient, HKQuantityType, HKUnit)] = [
         (.kcal, HKQuantityType(.dietaryEnergyConsumed), .kilocalorie()),
@@ -68,9 +70,13 @@ enum MealHealth {
     /// Brings Health in line with your meals. Returns how many were saved.
     @discardableResult
     static func sync() async -> Int {
-        guard isOn, !running, let ctx = container?.mainContext else { return 0 }
+        guard !running else { again = true; return 0 }
+        guard isOn, let ctx = container?.mainContext else { return 0 }
         running = true
-        defer { running = false }
+        defer {
+            running = false
+            if again { again = false; soon() }
+        }
         let meals = (try? ctx.fetch(FetchDescriptor<Meal>())) ?? []
         var sent = UserDefaults.standard.dictionary(forKey: sentKey) as? [String: String] ?? [:]
         let plan = MealLogic.healthPlan(meals.map(\.facts), sent: sent)

@@ -17,6 +17,15 @@ final class MealTests: XCTestCase {
         MealFacts(date: at(day, slot.hour), slot: slot, title: title, eaten: eaten, nutrition: MealNutrition(kcal: kcal, protein: protein))
     }
 
+    func testAMealNamedLaterIsNeverInTheFuture() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        func at(_ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: h, minute: m))! }
+        XCTAssertEqual(MealLogic.adoptedTime(slot: .dinner, logged: at(9), calendar: cal), at(9))
+        XCTAssertEqual(MealLogic.adoptedTime(slot: .breakfast, logged: at(14), calendar: cal), at(MealSlot.breakfast.hour))
+        XCTAssertEqual(MealLogic.adoptedTime(slot: .dinner, logged: at(21, 15), calendar: cal), at(21, 15))
+    }
+
     func testSlotFollowsTheClock() {
         XCTAssertEqual(MealSlot.at(at(22, 8), calendar: cal), .breakfast)
         XCTAssertEqual(MealSlot.at(at(22, 13), calendar: cal), .lunch)

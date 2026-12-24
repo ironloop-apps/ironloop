@@ -297,7 +297,9 @@ struct EmergencyEditView: View {
         target.contacts = contacts.filter { !t($0.name).isEmpty || !t($0.phone).isEmpty }
         target.extraFields = extraFields
             .map { EmergencyField(id: $0.id, label: t($0.label), value: t($0.value)) }
-            .filter { !$0.label.isEmpty && !$0.value.isEmpty }
+            .filter { !$0.label.isEmpty || !$0.value.isEmpty }
+            // Half filled in still counts: nothing you typed for an emergency is thrown away.
+            .map { EmergencyField(id: $0.id, label: $0.label.isEmpty ? "Note" : $0.label, value: $0.value) }
         try? context.save()
         dismiss()
     }

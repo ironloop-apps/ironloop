@@ -40,7 +40,11 @@ enum PendingReminders {
         Task {
             defer { hold.end() }
             let center = UNUserNotificationCenter.current()
-            guard (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true, latest[prefix] == turn else { return }
+            guard (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) == true else {
+                Permissions.shared.refresh()
+                return
+            }
+            guard latest[prefix] == turn else { return }
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
             guard latest[prefix] == turn else { return }
             swap(old, for: requests)

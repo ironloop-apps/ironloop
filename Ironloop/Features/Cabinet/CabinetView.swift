@@ -35,6 +35,7 @@ struct CabinetView: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 18) {
                 if items.isEmpty && scheduledStock.isEmpty {
@@ -224,6 +225,7 @@ private struct ItemRow: View {
         } else if ShoppingLogic.justRestocked(before: before, after: item.quantity, lowAt: item.lowAt) {
             Shopping.bought(item.name, context: context)
         }
+        try? context.save()
     }
 }
 
@@ -231,6 +233,7 @@ private struct StatusPill: View {
     let item: CabinetItem
 
     var body: some View {
+        let _ = DayClock.shared.now
         if let s = status {
             Text(s.0)
                 .font(.caption2.weight(.bold))

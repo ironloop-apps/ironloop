@@ -109,9 +109,12 @@ enum HealthWorkouts {
     private static var last: Task<Void, Never>?
     private static func inTurn(_ work: @escaping @MainActor () async -> Void) {
         let before = last
+        // Finish, then lock the phone: it still gets saved.
+        let hold = BackgroundHold("Apple Health")
         last = Task {
             await before?.value
             await work()
+            hold.end()
         }
     }
 

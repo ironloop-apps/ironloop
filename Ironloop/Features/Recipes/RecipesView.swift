@@ -434,10 +434,9 @@ struct CookModeView: View {
                             .font(.system(size: 28, weight: .medium))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if let m = steps[index].minutes {
-                        timerView(minutes: m)
-                    }
                 }
+                // A running timer stays in view on every step: you go on while the dal cooks.
+                timerView(minutes: steps.indices.contains(index) ? steps[index].minutes : nil)
                 Spacer(minLength: 0)
                 HStack(spacing: 14) {
                     Button { withAnimation { index -= 1 } } label: {
@@ -491,11 +490,10 @@ struct CookModeView: View {
         .tint(tint)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .onChange(of: index) { _, _ in timerEnds = nil }
     }
 
     @ViewBuilder
-    private func timerView(minutes: Int) -> some View {
+    private func timerView(minutes: Int?) -> some View {
         if let ends = timerEnds {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 let left = max(0, Int(ends.timeIntervalSince(ctx.date).rounded(.up)))
@@ -509,7 +507,7 @@ struct CookModeView: View {
                 .padding(16)
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-        } else {
+        } else if let minutes {
             Button {
                 let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
                 timerEnds = end

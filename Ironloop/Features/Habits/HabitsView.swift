@@ -19,11 +19,13 @@ struct HabitsView: View {
     private var dueToday: [Habit] { habits.filter { HabitLogic.isScheduled($0.weekdays, on: today) } }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 18) {
                 if habits.isEmpty {
                     emptyState
                 } else {
+                    if habits.contains(where: { $0.reminder != nil }) { PermissionNote(kind: .notifications) }
                     summary
                     VStack(spacing: 12) {
                         ForEach(habits) { habit in
@@ -127,6 +129,7 @@ private struct HabitCard: View {
     private var streak: Int { HabitLogic.streak(done: done, weekdays: habit.weekdays, created: habit.createdAt, today: today) }
 
     var body: some View {
+        let _ = DayClock.shared.now
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Button(action: onEdit) { IconBadge(symbol: habit.symbol, tint: tint, size: 44) }
@@ -186,6 +189,7 @@ private struct WeekStrip: View {
     var onTap: (Date) -> Void = { _ in }
 
     var body: some View {
+        let _ = DayClock.shared.now
         let cal = Calendar.current
         let days = (0..<7).reversed().compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
         HStack {

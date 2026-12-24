@@ -45,12 +45,14 @@ struct MedsView: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 18) {
                 if meds.isEmpty {
                     emptyState
                 } else {
                     if !active.isEmpty {
+                        PermissionNote(kind: .notifications)
                         TimelineView(.periodic(from: .now, by: 60)) { ctx in
                             VStack(spacing: 18) {
                                 summary(now: ctx.date)

@@ -15,6 +15,7 @@ struct VaultView: View {
     private let tint = Module.vault.tint
 
     var body: some View {
+        let _ = DayClock.shared.now
         ZStack {
             if store.isUnlocked {
                 content

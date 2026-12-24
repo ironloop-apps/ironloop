@@ -18,6 +18,8 @@ enum WeightHealth {
     private static var observers: [NSObjectProtocol] = []
     private static var pending: Task<Void, Never>?
     private static var running = false
+    /// Something changed while a pass was running: one more goes after it.
+    private static var again = false
 
     static var isOn: Bool {
         UserDefaults.standard.bool(forKey: enabledKey)
@@ -64,9 +66,13 @@ enum WeightHealth {
     /// Both directions. Returns how many were added to Body and sent to Health.
     @discardableResult
     static func sync() async -> (added: Int, sent: Int) {
-        guard isOn, !running, let ctx = container?.mainContext else { return (0, 0) }
+        guard !running else { again = true; return (0, 0) }
+        guard isOn, let ctx = container?.mainContext else { return (0, 0) }
         running = true
-        defer { running = false }
+        defer {
+            running = false
+            if again { again = false; soon() }
+        }
         let defaults = UserDefaults.standard
 
         let found = await otherWeights()

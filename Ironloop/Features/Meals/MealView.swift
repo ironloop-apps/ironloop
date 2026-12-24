@@ -17,6 +17,7 @@ struct MealView: View {
     private var estimator: MealEstimator { .shared }
 
     var body: some View {
+        let _ = DayClock.shared.now
         let items = meal.items
         Form {
             Section {
@@ -130,8 +131,10 @@ struct MealView: View {
             if meal.eaten {
                 Section {
                     Button(repeated ? "Logged for today" : "Have it again today", systemImage: repeated ? "checkmark" : "arrow.counterclockwise") {
-                        context.insert(meal.copy(slot: .at(.now), date: .now, eaten: true))
+                        let again = meal.copy(slot: .at(.now), date: .now, eaten: true)
+                        context.insert(again)
                         try? context.save()
+                        MealEstimator.shared.fillIn(again, context: context)
                         repeated = true
                     }
                     .disabled(repeated)
@@ -186,8 +189,7 @@ struct MealView: View {
         HStack {
             Text(title)
             Spacer()
-            TextField("–", value: value, format: .number.precision(.fractionLength(0)))
-                .keyboardType(.numberPad)
+            NumberField("–", value: value, decimals: 0)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
                 .frame(width: 80)
@@ -265,7 +267,7 @@ struct MealProfileSheet: View {
         HStack {
             Text(title)
             Spacer()
-            TextField("None", value: value, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 90)
+            NumberField("None", value: value).multilineTextAlignment(.trailing).frame(width: 90)
                 .accessibilityLabel("\(title) target")
             Text(unit).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
         }

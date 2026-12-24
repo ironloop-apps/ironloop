@@ -724,6 +724,7 @@ private struct SetRow: View {
                     .frame(width: 40, height: 40)
                     .background(set.done ? tint : Color(.tertiarySystemFill), in: Circle())
                     .foregroundStyle(set.done ? .white : .secondary)
+                    .contentShape(Rectangle().inset(by: -4))
             }
             .buttonStyle(.plain)
             .sensoryFeedback(.success, trigger: set.done)

@@ -122,6 +122,12 @@ enum MealLogic {
         return calendar.date(bySettingHour: slot.hour, minute: 0, second: 0, of: start) ?? start
     }
 
+    /// When a meal logged as eaten was, once its words turn out to name another meal. Never later
+    /// than when you logged it: "pasta for dinner" typed at nine in the morning was not eaten tonight.
+    static func adoptedTime(slot: MealSlot, logged: Date, calendar: Calendar = .current) -> Date {
+        min(time(slot: slot, day: logged, now: logged, calendar: calendar), logged)
+    }
+
     /// Only what was eaten counts towards a day.
     static func totals(_ meals: [MealFacts]) -> MealNutrition {
         .sum(meals.filter(\.eaten).map(\.nutrition))

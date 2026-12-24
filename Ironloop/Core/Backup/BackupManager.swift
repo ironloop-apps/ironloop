@@ -122,12 +122,16 @@ final class BackupManager: ObservableObject {
         guard !FileManager.default.fileExists(atPath: pendingDir.path) else { return }
         // Backups from before the key was remembered also missed the records: make a new one right away.
         if UserDefaults.standard.string(forKey: "backup.keyID") != nil, let last = lastBackup, Date().timeIntervalSince(last) < 20 * 3600 { return }
-        let task = UIApplication.shared.beginBackgroundTask(withName: "backup")
-        Task {
+        let work = Task {
             // A phone that never backed up may be new, with the real data still on the server.
             // Only the person can say which one counts.
             if await wouldReplace() == false { await backUp() }
-            UIApplication.shared.endBackgroundTask(task)
+        }
+        // Out of time on a slow connection: stop, and try again the next time you leave.
+        let hold = BackgroundHold("Backup") { work.cancel() }
+        Task {
+            await work.value
+            hold.end()
         }
     }
 

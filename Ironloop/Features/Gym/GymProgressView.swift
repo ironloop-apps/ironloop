@@ -21,6 +21,7 @@ struct GymProgressView: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.now
         List {
             if history.sessions.isEmpty {
                 ContentUnavailableView("No workouts yet", systemImage: "chart.line.uptrend.xyaxis",

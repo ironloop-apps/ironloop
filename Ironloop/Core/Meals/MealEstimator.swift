@@ -3,7 +3,8 @@ import Observation
 import SwiftData
 
 /// Fills in calories and protein after a meal is saved, so logging never waits for the server.
-/// Without a server, or offline, the meal simply stays without numbers.
+/// Without a server the meal simply stays without numbers. Offline, or when the app is closed
+/// before the answer comes, it is asked again the next time the app opens.
 @MainActor
 @Observable
 final class MealEstimator {
@@ -17,17 +18,28 @@ final class MealEstimator {
         Task { await run(meal, context: context, adoptSlot: adoptSlot) }
     }
 
+    /// For a meal had again: the numbers come along, unless the first one never got any.
+    func fillIn(_ meal: Meal, context: ModelContext) {
+        guard ServerConfig.isConfigured, meal.nutrition == MealNutrition() else { return }
+        estimate(meal, context: context)
+    }
+
     func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) async {
         let id = meal.id, text = meal.title
         let numbers = meal.nutrition, slot = meal.slot
         guard !working.contains(id), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         working.insert(id)
         failed[id] = nil
+        // Remembered until there is an answer. One that has numbers already only asked to be redone.
+        if ServerConfig.isConfigured, numbers == MealNutrition() { remember(id, adoptSlot: adoptSlot) }
         defer { working.remove(id) }
         do {
             let r = try await ServerAPI.readMeal(text: text)
-            // Deleted, renamed or given numbers by hand while waiting: leave it alone.
-            guard meal.modelContext != nil, !meal.isDeleted, meal.title == text, meal.nutrition == numbers else { return }
+            // Deleted or given numbers by hand while waiting: leave it alone.
+            guard meal.modelContext != nil, !meal.isDeleted, meal.nutrition == numbers else { return forget(id) }
+            // Renamed meanwhile: these are the old food's numbers. The new name is asked next time.
+            guard meal.title == text else { return }
+            forget(id)
             guard !r.unreadable, !r.items.isEmpty else {
                 failed[id] = "Couldn't work out the food from that."
                 return
@@ -38,13 +50,54 @@ final class MealEstimator {
             meal.assumed = read.assumed
             if !r.title.isEmpty { meal.title = r.title }
             if adoptSlot, meal.slot == slot, let s = MealSlot(rawValue: r.slot), s != meal.slot {
-                meal.date = MealLogic.time(slot: s, day: meal.date)
+                meal.date = MealLogic.adoptedTime(slot: s, logged: meal.date)
                 meal.slot = s
             }
             try? context.save()
         } catch is CancellationError {
         } catch {
             failed[id] = error.localizedDescription
+        }
+    }
+
+    // MARK: Waiting for an answer
+
+    private struct Waiting: Codable {
+        var adoptSlot: Bool
+        var since: Date
+    }
+
+    private static let key = "meals.waiting"
+    /// After this long, "Estimate" on the meal is still there.
+    private static let keep: TimeInterval = 3 * 86400
+
+    private var waiting: [String: Waiting] {
+        get { UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Waiting].self, from: $0) } ?? [:] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.key) }
+    }
+
+    private func remember(_ id: UUID, adoptSlot: Bool) {
+        // Asked again: the first time counts, for both.
+        guard waiting[id.uuidString] == nil else { return }
+        waiting[id.uuidString] = Waiting(adoptSlot: adoptSlot, since: .now)
+    }
+
+    private func forget(_ id: UUID) { waiting[id.uuidString] = nil }
+
+    /// Asks again for meals that never got their answer. Runs when the app comes to the front.
+    func retryWaiting(context: ModelContext) async {
+        guard ServerConfig.isConfigured else { return }
+        for (key, entry) in waiting.sorted(by: { $0.value.since < $1.value.since }).prefix(10) {
+            guard let id = UUID(uuidString: key), Date.now.timeIntervalSince(entry.since) < Self.keep,
+                  let meal = (try? context.fetch(FetchDescriptor<Meal>(predicate: #Predicate { $0.id == id })))?.first,
+                  meal.nutrition == MealNutrition() else {
+                waiting[key] = nil
+                continue
+            }
+            guard !working.contains(id) else { continue }
+            await run(meal, context: context, adoptSlot: entry.adoptSlot)
+            // The server can't be reached or is busy: the rest wait too.
+            if waiting[key] != nil { return }
         }
     }
 }

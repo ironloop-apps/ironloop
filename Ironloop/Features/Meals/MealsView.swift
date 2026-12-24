@@ -26,6 +26,7 @@ struct MealsView: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.now
         let today = dayMeals
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -51,6 +52,12 @@ struct MealsView: View {
                     .accessibilityLabel("How you eat")
                     .accessibilityIdentifier("meals.profile")
             }
+        }
+        .onChange(of: DayClock.shared.now) { was, now in
+            // Left open on today overnight: today has moved on, and so does the screen. A day
+            // you picked yourself stays.
+            guard cal.isDate(day, inSameDayAs: was), !cal.isDate(was, inSameDayAs: now) else { return }
+            day = cal.startOfDay(for: now)
         }
         .navigationDestination(item: $opened) { MealView(meal: $0) }
         .sheet(item: $adding) { MealAddSheet(place: $0) }
@@ -79,9 +86,9 @@ struct MealsView: View {
                         .font(.subheadline.weight(.semibold))
                         .accessibilityIdentifier("meals.today")
                 }
-                Button { move(-7) } label: { Image(systemName: "chevron.left").frame(width: 36, height: 36) }
+                Button { move(-7) } label: { Image(systemName: "chevron.left").frame(width: 36, height: 36).contentShape(Rectangle().inset(by: -4)) }
                     .accessibilityLabel("Previous week")
-                Button { move(7) } label: { Image(systemName: "chevron.right").frame(width: 36, height: 36) }
+                Button { move(7) } label: { Image(systemName: "chevron.right").frame(width: 36, height: 36).contentShape(Rectangle().inset(by: -4)) }
                     .accessibilityLabel("Next week")
                     .accessibilityIdentifier("meals.nextWeek")
             }
@@ -246,6 +253,7 @@ struct MealRow: View {
     let open: () -> Void
 
     var body: some View {
+        let _ = DayClock.shared.now
         HStack(spacing: 10) {
             if meal.eaten {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Module.meals.tint).frame(width: 24)
@@ -322,10 +330,15 @@ struct MealDaySummary: View {
         }
     }
 
+    private var dayName: String {
+        guard let date = meals.first?.date, !Calendar.current.isDateInToday(date) else { return "today" }
+        return "on " + date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
     /// Tap a figure to see which meals and foods it came from.
     private func tappable(_ n: Nutrient, @ViewBuilder _ label: () -> some View) -> some View {
         BreakdownButton(make: {
-            MealLogic.breakdown(n, meals: meals.map { MealParts(facts: $0.facts, items: $0.items) }, title: "\(n.title) today")
+            MealLogic.breakdown(n, meals: meals.map { MealParts(facts: $0.facts, items: $0.items) }, title: "\(n.title) \(dayName)")
         }, tint: Module.meals.tint, id: "meals.breakdown.\(n.rawValue)", label: label)
     }
 

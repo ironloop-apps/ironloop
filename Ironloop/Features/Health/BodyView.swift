@@ -16,6 +16,7 @@ struct BodyView: View {
     private var kindsWithData: [BodyKind] { BodyKind.allCases.filter { k in readings.contains { $0.kind == k } } }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
@@ -97,6 +98,7 @@ private struct BodyCard: View {
     let readings: [BodyReading]
 
     var body: some View {
+        let _ = DayClock.shared.now
         let last = readings.first
         Card {
             HStack(spacing: 14) {
@@ -181,8 +183,7 @@ struct BodyEntrySheet: View {
     }
 
     private func numberRow(_ title: String, value: Binding<Double>, step: Double) -> some View {
-        let field = TextField("0", value: value, format: .number.precision(.fractionLength(0...1)))
-            .keyboardType(.decimalPad)
+        let field = NumberField("0", value: value, decimals: 1)
             .multilineTextAlignment(.trailing)
             .font(.title3.monospacedDigit().weight(.semibold))
             .frame(width: 90)

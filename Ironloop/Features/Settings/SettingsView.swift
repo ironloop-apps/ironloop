@@ -56,6 +56,12 @@ struct SettingsView: View {
                         Reminders.refreshAll(context: context)
                         Task { await DueCalendar.sync(context: context, ask: false) }
                     }
+                if remindersHere {
+                    PermissionNote(kind: .notifications, plain: true)
+                    if (try? context.fetchCount(FetchDescriptor<DueItem>())) ?? 0 > 0 {
+                        PermissionNote(kind: .calendar, plain: true) { await DueCalendar.sync(context: context) }
+                    }
+                }
             } header: {
                 Text("This device")
             } footer: {

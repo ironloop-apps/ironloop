@@ -16,7 +16,7 @@ enum DueCalendar {
         // One device writes the events; your calendar's own sync shows them everywhere.
         guard !isUITesting, DeviceSettings.remindersHere else { return }
         if ask {
-            guard await requestAccess() else { return }
+            guard await requestAccess() else { return Permissions.shared.refresh() }
         } else {
             guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
         }

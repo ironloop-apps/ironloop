@@ -35,11 +35,13 @@ struct DuesView: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 18) {
                 if items.isEmpty {
                     emptyState
                 } else {
+                    PermissionNote(kind: .calendar) { await DueCalendar.sync(context: context) }
                     if needsAction.isEmpty {
                         summary
                     } else {
@@ -233,6 +235,7 @@ private struct DueRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let _ = DayClock.shared.now
         HStack(spacing: 14) {
             Button(action: onOpen) {
                 HStack(spacing: 14) {

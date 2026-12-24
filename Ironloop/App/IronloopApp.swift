@@ -39,6 +39,8 @@ struct IronloopApp: App {
             Reminders.refreshAll(context: container.mainContext)
             // Notes that never got their list: written offline, through Siri, or just before leaving.
             Task { await CaptureSorter.run(context: container.mainContext) }
+            // Meals whose estimate never came, for the same reasons.
+            Task { await MealEstimator.shared.retryWaiting(context: container.mainContext) }
             // A paid bill's next cycle needs its calendar alarm even if Dues is never opened.
             Task { await DueCalendar.sync(context: container.mainContext, ask: false) }
         }

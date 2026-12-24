@@ -34,6 +34,7 @@ struct CountdownsView: View {
     private var past: [Countdown] { items.filter { !$0.since && CountdownLogic.days(to: $0.date) < 0 }.reversed() }
 
     var body: some View {
+        let _ = DayClock.shared.now
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if items.isEmpty {

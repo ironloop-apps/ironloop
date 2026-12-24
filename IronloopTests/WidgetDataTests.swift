@@ -124,6 +124,16 @@ final class WidgetDataTests: XCTestCase {
         XCTAssertEqual(up.first?.days, 3)
     }
 
+    func testAutomaticDueMovesOnWithoutTheApp() {
+        var s = WidgetSnapshot()
+        s.dues = [.init(id: UUID(), name: "Music", symbol: "", due: at(20, 0), paid: false, nextDue: at(20, 0).addingTimeInterval(30 * 86400), autoPays: true),
+                  .init(id: UUID(), name: "Once", symbol: "", due: at(20, 0), paid: false, autoPays: true)]
+        XCTAssertEqual(s.openDues(at: at(20, 10), calendar: cal).count, 2)
+        let later = s.openDues(at: at(21, 10), calendar: cal)
+        XCTAssertEqual(later.map(\.due.name), ["Music"])
+        XCTAssertEqual(later.first?.days, 29)
+    }
+
     func testPaidDueOpensAgainWhenTheNextCycleStarts() {
         var s = WidgetSnapshot()
         s.dues = [.init(id: UUID(), name: "Card", symbol: "", due: at(20, 0), paid: true, nextDue: at(20, 0).addingTimeInterval(30 * 86400)),

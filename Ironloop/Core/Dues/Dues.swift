@@ -43,7 +43,12 @@ final class DueItem {
         }
     }
 
+    /// Charged by itself (card autopay, App Store): never overdue, nothing to mark paid.
+    var autoPays: Bool = false
+
     var rule: DueRule {
-        DueRule(kind: kind, dueDay: dueDay, date: date, repeatRule: repeatRule)
+        DueRule(kind: kind, dueDay: dueDay, date: date, repeatRule: repeatRule, autoPays: autoPays)
     }
+
+    func current(now: Date = .now) -> (due: Date, status: DueStatus) { rule.current(now: now, paidFor: paidCycle) }
 }

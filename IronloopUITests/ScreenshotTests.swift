@@ -353,6 +353,19 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// Renewals sent in a link are shown first; ones already there are left out.
+    func testDuesImport() {
+        app.open(URL(string: "ironloop://dues/add?items=W3sibmFtZSI6ICJNdXNpYyIsICJkYXRlIjogIjIwMjctMDEtMDYiLCAicmVwZWF0cyI6ICJtb250aGx5IiwgImFtb3VudCI6IDk5LCAiYXV0b1BheXMiOiB0cnVlfSwgeyJuYW1lIjogIkJpa2UgaW5zdXJhbmNlIiwgImRhdGUiOiAiMjAyNy0wNS0wOCIsICJyZXBlYXRzIjogInllYXJseSIsICJhbW91bnQiOiAyMzAwfV0")!)
+        XCTAssertTrue(element("dues.import.add", timeout: 10) != nil)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Already in Dues'")).firstMatch.exists
+            || app.otherElements.containing(NSPredicate(format: "label CONTAINS 'Already in Dues'")).firstMatch.exists)
+        snap("45-dues-import")
+        tap("dues.import.add")
+        XCTAssertTrue(app.staticTexts["Music"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element("due.auto.Music", timeout: 3) != nil)
+        snap("46-dues-imported")
+    }
+
     func testHabitsTour() {
         tap("home.habits")
         snap("50-habits")

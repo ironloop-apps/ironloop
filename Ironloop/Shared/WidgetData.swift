@@ -62,6 +62,8 @@ struct WidgetSnapshot: Codable, Equatable {
         var amount: Double?
         /// The following cycle's due date when this one is paid; nil in older snapshots.
         var nextDue: Date?
+        /// Pays itself: moves on once its day has passed; nil in older snapshots.
+        var autoPays: Bool?
     }
 
     struct CountdownItem: Codable, Equatable, Identifiable {
@@ -125,8 +127,14 @@ extension WidgetSnapshot.Due {
     /// What to show on `now`: a due that was paid for its date is open again once that day has
     /// passed and the next cycle has started.
     func shown(at now: Date, calendar: Calendar = .current) -> WidgetSnapshot.Due {
-        guard paid, let next = nextDue, calendar.startOfDay(for: now) > calendar.startOfDay(for: due) else { return self }
+        let auto = autoPays == true
+        guard paid || auto, calendar.startOfDay(for: now) > calendar.startOfDay(for: due) else { return self }
         var d = self
+        guard let next = nextDue else {
+            // A one-off that paid itself is done.
+            if auto { d.paid = true }
+            return d
+        }
         d.due = next
         d.paid = false
         d.nextDue = nil

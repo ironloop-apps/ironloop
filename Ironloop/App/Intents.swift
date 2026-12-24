@@ -167,13 +167,16 @@ final class DeepLink {
     var target: Target?
     /// The list Quick capture should open on (from a list widget); it clears it once shown.
     var captureList: String?
+    /// Renewals a link brought, for Dues to show before adding any.
+    var dueImport: [DueDraft]?
 
     static var pending: Module? {
         get { if case .module(let m) = shared.target { m } else { nil } }
         set { shared.target = newValue.map { .module($0) } }
     }
 
-    /// ironloop://open/<module>, ironloop://capture, ironloop://due/<id> (calendar events).
+    /// ironloop://open/<module>, ironloop://capture, ironloop://due/<id> (calendar events),
+    /// ironloop://dues/add?items=… (see DueDraft).
     @discardableResult
     static func handle(_ url: URL) -> Bool {
         guard url.scheme == "ironloop", let host = url.host() else { return false }
@@ -183,6 +186,12 @@ final class DeepLink {
             shared.captureList = key
             shared.target = .capture
         case "due": shared.target = .module(.dues)
+        case "dues":
+            guard url.lastPathComponent == "add",
+                  let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "items" })?.value,
+                  let drafts = DueDraft.decode(items) else { return false }
+            shared.dueImport = drafts
+            shared.target = .module(.dues)
         case "open":
             guard let m = Module(rawValue: url.lastPathComponent), m.isLive else { return false }
             shared.target = .module(m)

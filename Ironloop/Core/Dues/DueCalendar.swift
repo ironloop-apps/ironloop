@@ -61,13 +61,15 @@ enum DueCalendar {
     }
 
     private static func sync(_ item: DueItem, tagged: inout [URL: [EKEvent]]?) {
-        let due = item.rule.currentDue(now: .now, paidFor: item.paidCycle)
-        let status = DueStatus.of(kind: item.kind, due: due, paidFor: item.paidCycle)
+        let (due, status) = item.current()
+        // One that pays itself needs a single heads-up, in time to cancel.
+        let offsets: [Int] = item.kind == .warranty ? [-30, 0] : item.autoPays ? [-2] : [-5, -2, 0]
         let wanted = status != .paid && status != .expired
         let existing = events(for: item, tagged: &tagged)
-        // Already right: one event on the current due date with the current title.
+        // Already right: one event on the current due date with the current title and reminders.
         if wanted, existing.count == 1, let e = existing.first,
-           Calendar.current.isDate(e.startDate, inSameDayAs: due), e.title == title(for: item) {
+           Calendar.current.isDate(e.startDate, inSameDayAs: due), e.title == title(for: item),
+           e.alarms?.count == offsets.count {
             // Older events have no link yet; add it so other devices can find them.
             if e.url == nil, let url = link(for: item) {
                 e.url = url
@@ -90,11 +92,11 @@ enum DueCalendar {
         event.endDate = due
         event.title = title(for: item)
         event.url = link(for: item)
-        var notes = ["Added by Ironloop. Mark it paid in the app and this reminder disappears."]
+        var notes = [item.autoPays ? "Added by Ironloop. It is paid automatically."
+            : "Added by Ironloop. Mark it paid in the app and this reminder disappears."]
         if let amount = item.amount { notes.insert("Usual amount: ₹\(Int(amount))", at: 0) }
         event.notes = notes.joined(separator: "\n")
         // All-day alarms are relative to midnight; fire at 10:00.
-        let offsets: [Int] = item.kind == .warranty ? [-30, 0] : [-5, -2, 0]
         event.alarms = offsets.map { EKAlarm(relativeOffset: TimeInterval($0 * 86400 + 10 * 3600)) }
         if (try? store.save(event, span: .thisEvent, commit: false)) != nil, let id = event.eventIdentifier {
             item.eventIDs = [id]

@@ -64,11 +64,14 @@ struct DueRule: Hashable {
     let dueDay: Int
     let date: Date
     let repeatRule: Repeat
+    /// Charged by itself, so a date that has passed needs nothing from you.
+    var autoPays = false
 
     /// The due date that currently matters: an unpaid past one (overdue) or else the next upcoming one.
     /// - Parameter paidFor: the due date last marked paid.
     func currentDue(now: Date, paidFor: Date?, calendar: Calendar = .current) -> Date {
         let today = calendar.startOfDay(for: now)
+        if autoPays, kind != .warranty { return nextCharge(from: today, calendar: calendar) }
         let paid = paidFor.map { calendar.startOfDay(for: $0) }
         switch kind {
         case .bill where repeatRule == .monthly:
@@ -93,6 +96,32 @@ struct DueRule: Hashable {
             if d >= today || d != paid { return d }
             return calendar.date(byAdding: .month, value: step, to: d)!
         }
+    }
+
+    /// The next time it charges, today included; its only date when it doesn't repeat.
+    private func nextCharge(from today: Date, calendar: Calendar) -> Date {
+        if kind == .bill, repeatRule == .monthly {
+            let thisMonth = Self.day(dueDay, inMonthOf: today, calendar: calendar)
+            if thisMonth >= today { return thisMonth }
+            return Self.day(dueDay, inMonthOf: calendar.date(byAdding: .month, value: 1, to: today)!, calendar: calendar)
+        }
+        let first = calendar.startOfDay(for: date)
+        guard let step = repeatRule.months else { return first }
+        // Counted from the first date, so the 31st stays the 31st after a short month.
+        for n in 0..<1200 {
+            if let d = calendar.date(byAdding: .month, value: step * n, to: first), d >= today { return d }
+        }
+        return first
+    }
+
+    /// The date that matters now and what it means.
+    func current(now: Date = .now, paidFor: Date?, calendar: Calendar = .current) -> (due: Date, status: DueStatus) {
+        let due = currentDue(now: now, paidFor: paidFor, calendar: calendar)
+        if autoPays, kind != .warranty {
+            let past = due < calendar.startOfDay(for: now)
+            return (due, past ? .paid : DueStatus.of(kind: kind, due: due, paidFor: nil, now: now, calendar: calendar))
+        }
+        return (due, DueStatus.of(kind: kind, due: due, paidFor: paidFor, now: now, calendar: calendar))
     }
 
     /// Clamp a day-of-month to the month's length (31 → 28/29/30).
@@ -131,5 +160,48 @@ extension DueRule {
         case .bill, .renewal: return repeats == .none && status == .paid
         case .warranty: return daysUntil(date, from: now) < -30
         }
+    }
+}
+
+/// A renewal handed over by another app or server in a link: `ironloop://dues/add?items=<base64url JSON>`.
+/// Anything can open a link, so nothing is added until you confirm it.
+struct DueDraft: Codable, Hashable, Identifiable {
+    var name: String
+    /// yyyy-MM-dd
+    var date: String
+    var repeats: Repeat
+    var amount: Double?
+    var autoPays: Bool?
+    var notes: String?
+
+    var id: String { name + date }
+
+    static let limit = 50
+
+    static func decode(_ text: String, calendar: Calendar = .current) -> [DueDraft]? {
+        var b64 = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        guard let data = Data(base64Encoded: b64), let list = try? JSONDecoder().decode([DueDraft].self, from: data),
+              !list.isEmpty, list.count <= limit else { return nil }
+        let fine = list.allSatisfy {
+            !$0.name.trimmingCharacters(in: .whitespaces).isEmpty && $0.name.count <= 80 && ($0.notes?.count ?? 0) <= 500
+                && ($0.amount ?? 0) >= 0 && ($0.amount ?? 0) < 1e9 && $0.day(calendar) != nil
+        }
+        return fine && Set(list.map(\.id)).count == list.count ? list : nil
+    }
+
+    func day(_ calendar: Calendar = .current) -> Date? {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: date)
+    }
+
+    /// The ones not already in the list, by name.
+    static func new(_ drafts: [DueDraft], existing: [String]) -> [DueDraft] {
+        let have = Set(existing.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+        return drafts.filter { !have.contains($0.name.trimmingCharacters(in: .whitespaces).lowercased()) }
     }
 }

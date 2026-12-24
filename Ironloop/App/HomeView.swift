@@ -291,14 +291,16 @@ struct HomeDashboard: View {
             return "\(items.count) item\(items.count == 1 ? "" : "s")"
         case .dues:
             if dues.isEmpty { return "Add card bills & renewals" }
-            let statuses = dues.filter { $0.kind != .warranty }.map { d -> DueStatus in
-                let due = d.rule.currentDue(now: .now, paidFor: d.paidCycle)
-                return DueStatus.of(kind: d.kind, due: due, paidFor: d.paidCycle)
-            }
+            // What pays itself needs nothing from you, so it doesn't call for attention here.
+            let statuses = dues.filter { $0.kind != .warranty && !$0.autoPays }.map { $0.current().status }
             let overdue = statuses.filter { if case .overdue = $0 { return true }; return false }.count
             let soon = statuses.filter { if case .dueSoon = $0 { return true }; return $0 == .dueToday }.count
             if overdue > 0 { return .urgent("\(overdue) overdue") }
             if soon > 0 { return .urgent("\(soon) due this week") }
+            let renewing = dues.filter { $0.autoPays && $0.kind != .warranty }.filter {
+                switch $0.current().status { case .dueToday, .dueSoon: true; default: false }
+            }.count
+            if renewing > 0 { return "\(renewing) renew\(renewing == 1 ? "s" : "") this week" }
             return "All clear this week"
         case .habits:
             let today = Calendar.current.startOfDay(for: .now)

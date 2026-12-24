@@ -6,6 +6,7 @@ struct DuesView: View {
     @Query(sort: \DueItem.name) private var items: [DueItem]
     @State private var adding: DueKind?
     @State private var editing: DueItem?
+    @State private var importing: DueImport?
 
     private let tint = Module.dues.tint
 
@@ -18,8 +19,8 @@ struct DuesView: View {
 
     private var rows: [Row] {
         items.map { item in
-            let due = item.rule.currentDue(now: .now, paidFor: item.paidCycle)
-            return Row(item: item, due: due, status: DueStatus.of(kind: item.kind, due: due, paidFor: item.paidCycle))
+            let (due, status) = item.current()
+            return Row(item: item, due: due, status: status)
         }
         .sorted { $0.due < $1.due }
     }
@@ -73,6 +74,12 @@ struct DuesView: View {
         }
         .sheet(item: $adding) { DueEditView(kind: $0, item: nil) }
         .sheet(item: $editing) { DueEditView(kind: $0.kind, item: $0) }
+        .sheet(item: $importing) { DueImportView(drafts: $0.drafts) }
+        .onChange(of: DeepLink.shared.dueImport, initial: true) { _, drafts in
+            guard let drafts else { return }
+            DeepLink.shared.dueImport = nil
+            importing = DueImport(drafts: drafts)
+        }
     }
 
     private var emptyState: some View {
@@ -262,7 +269,14 @@ private struct DueRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if item.kind != .warranty {
+            if item.autoPays, item.kind != .warranty {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 6)
+                    .accessibilityLabel("Paid automatically")
+                    .accessibilityIdentifier("due.auto.\(item.name)")
+            } else if item.kind != .warranty {
                 Button(action: onPaid) {
                     Text(status == .paid ? "Paid" : "Mark paid")
                         .font(.footnote.weight(.semibold))

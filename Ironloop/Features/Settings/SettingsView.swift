@@ -200,6 +200,11 @@ struct SettingsView: View {
                     Text(backup.recoveryCode ?? "None yet. It is made with this phone's first backup.")
                         .font(.system(.body, design: .monospaced).weight(.semibold))
                         .textSelection(.enabled)
+                    if backup.codeUnused {
+                        Text("This phone hasn't backed up with this code yet. Tap Back up now first.")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
                     Text("Write this down and keep it somewhere safe, away from your phone. Without it, a backup can't be opened on a new phone — by anyone, including you.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

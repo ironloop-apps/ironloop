@@ -13,6 +13,7 @@ struct DueEditView: View {
     @State private var repeatRule: Repeat = .yearly
     @State private var amountText = ""
     @State private var notes = ""
+    @State private var autoPays = false
     @State private var confirmDelete = false
     @State private var scanning = false
     @State private var scanned = false
@@ -61,6 +62,8 @@ struct DueEditView: View {
                             TextField("Usual amount (optional)", text: $amountText)
                                 .keyboardType(.decimalPad)
                         }
+                        Toggle("Paid automatically", isOn: $autoPays)
+                            .accessibilityIdentifier("due.auto")
                     }
                 } footer: {
                     Text(footer)
@@ -151,6 +154,7 @@ struct DueEditView: View {
 
     private var footer: String {
         switch kind {
+        case .bill where autoPays, .renewal where autoPays: "Added to your calendar with a reminder 2 days before. It moves on to the next date by itself."
         case .bill: "Added to your calendar with reminders 5 days before, 2 days before and on the day. Marking it paid clears the reminder until the next one."
         case .renewal: "Added to your calendar with reminders 5 days before, 2 days before and on the day."
         case .warranty: "Reminder a month before it ends and on the day."
@@ -185,6 +189,7 @@ struct DueEditView: View {
         repeatRule = item.repeatRule
         amountText = item.amount.map(DueText.field) ?? ""
         notes = item.notes
+        autoPays = item.autoPays
     }
 
     private func save() {
@@ -197,6 +202,7 @@ struct DueEditView: View {
         target.dueDay = dueDay
         target.date = date
         target.repeatRule = kind == .warranty ? .none : repeatRule
+        target.autoPays = kind != .warranty && autoPays
         target.amount = Double(amountText.replacingOccurrences(of: ",", with: ""))
         target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         try? context.save()

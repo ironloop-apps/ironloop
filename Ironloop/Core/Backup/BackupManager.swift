@@ -97,6 +97,12 @@ final class BackupManager: ObservableObject {
         PlainKeychain.get("backup.key").map { BackupArchive.recoveryCode(for: SymmetricKey(data: $0)) }
     }
 
+    /// There is a code, but no backup from this phone opens with it yet.
+    var codeUnused: Bool {
+        guard let d = PlainKeychain.get("backup.key") else { return false }
+        return UserDefaults.standard.string(forKey: "backup.keyID") != Self.keyID(SymmetricKey(data: d))
+    }
+
     /// Names a key without revealing it.
     private static func keyID(_ k: SymmetricKey) -> String {
         SHA256.hash(data: k.withUnsafeBytes { Data($0) }).prefix(8).map { String(format: "%02x", $0) }.joined()

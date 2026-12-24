@@ -95,16 +95,16 @@ enum WidgetSync {
         // Dues: each bill or renewal's current due date.
         let dues = ((try? ctx.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.kind != .warranty }
         s.dues = dues.map { d in
-            let due = d.rule.currentDue(now: now, paidFor: d.paidCycle)
-            let paid = DueStatus.of(kind: d.kind, due: due, paidFor: d.paidCycle, now: now) == .paid
+            let (due, status) = d.current(now: now)
+            let paid = status == .paid
             // The cycle after a paid one, so the widget can move on at midnight without the app.
             var next: Date?
-            if paid, let after = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: due)) {
+            if paid || d.autoPays, let after = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: due)) {
                 let n = d.rule.currentDue(now: after, paidFor: d.paidCycle)
                 if n > due { next = n }
             }
             return .init(id: d.id, name: d.name, symbol: d.kind.symbol, due: due,
-                         paid: paid, amount: d.amount, nextDue: next)
+                         paid: paid, amount: d.amount, nextDue: next, autoPays: d.autoPays)
         }
 
         let countdowns = (try? ctx.fetch(FetchDescriptor<Countdown>(sortBy: [SortDescriptor(\.date)]))) ?? []

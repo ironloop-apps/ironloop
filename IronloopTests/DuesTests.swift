@@ -83,4 +83,33 @@ final class DuesTests: XCTestCase {
         XCTAssertEqual(Repeat.none.title, "Doesn't repeat")
         XCTAssertEqual(Repeat.quarterly.title, "Quarterly")
     }
+
+    func testAutomaticOnesMoveOnByThemselves() {
+        let sub = DueRule(kind: .renewal, dueDay: 1, date: d(2026, 1, 31), repeatRule: .monthly, autoPays: true)
+        XCTAssertEqual(sub.current(now: d(2026, 3, 10), paidFor: nil, calendar: cal).due, d(2026, 3, 31), "the 31st survives February")
+        let onTheDay = sub.current(now: d(2026, 2, 28), paidFor: nil, calendar: cal)
+        XCTAssertEqual(onTheDay.due, d(2026, 2, 28))
+        XCTAssertEqual(onTheDay.status, .dueToday)
+        XCTAssertEqual(sub.current(now: d(2026, 3, 1), paidFor: nil, calendar: cal).status, .later(days: 30), "never overdue")
+        let once = DueRule(kind: .renewal, dueDay: 1, date: d(2026, 1, 5), repeatRule: .none, autoPays: true)
+        XCTAssertEqual(once.current(now: d(2026, 3, 1), paidFor: nil, calendar: cal).status, .paid)
+        let card = DueRule(kind: .bill, dueDay: 5, date: .now, repeatRule: .monthly, autoPays: true)
+        XCTAssertEqual(card.current(now: d(2026, 3, 10), paidFor: nil, calendar: cal).due, d(2026, 4, 5))
+    }
+
+    func testRenewalsFromALink() {
+        func link(_ json: String) -> String {
+            Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        }
+        let list = DueDraft.decode(link(#"[{"name":"Music","date":"2027-01-06","repeats":"monthly","amount":99,"autoPays":true},{"name":"Domain","date":"2027-05-08","repeats":"yearly"}]"#), calendar: cal)
+        XCTAssertEqual(list?.map(\.name), ["Music", "Domain"])
+        XCTAssertEqual(list?.first?.day(cal), d(2027, 1, 6))
+        XCTAssertEqual(DueDraft.new(list ?? [], existing: ["music "]).map(\.name), ["Domain"])
+        for bad in ["not base64!", link("[]"), link(#"[{"name":" ","date":"2027-01-06","repeats":"monthly"}]"#),
+                    link(#"[{"name":"A","date":"soon","repeats":"monthly"}]"#), link(#"[{"name":"A","date":"2027-01-06","repeats":"daily"}]"#),
+                    link(#"[{"name":"A","date":"2027-01-06","repeats":"monthly","amount":-5}]"#)] {
+            XCTAssertNil(DueDraft.decode(bad, calendar: cal), bad)
+        }
+    }
 }

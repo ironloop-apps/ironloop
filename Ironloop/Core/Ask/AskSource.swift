@@ -104,7 +104,7 @@ enum AskSource {
         }
 
         for (i, d) in all(FetchDescriptor<DueItem>()).enumerated() {
-            let due = d.rule.currentDue(now: now, paidFor: d.paidCycle)
+            let due = d.current(now: now).due
             var t: String
             switch d.kind {
             case .bill: t = "Bill \(d.name), next due \(AskStamp.day(due))"
@@ -113,7 +113,7 @@ enum AskSource {
             }
             if d.kind != .warranty { t += ", \(d.repeatRule.title.lowercased())" }
             if let a = d.amount { t += ", usually \(rupees(a))" }
-            if let p = d.paidAt { t += ", last marked paid \(AskStamp.day(p))" }
+            if d.autoPays { t += ", paid automatically" } else if let p = d.paidAt { t += ", last marked paid \(AskStamp.day(p))" }
             add("due\(i)", "dues", d.kind == .warranty ? d.date : due, t)
         }
 

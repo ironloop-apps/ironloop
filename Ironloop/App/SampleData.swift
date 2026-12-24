@@ -236,6 +236,7 @@ enum SampleData {
         stream.date = cal.date(byAdding: .day, value: 5, to: today)!
         stream.repeatRule = .monthly
         stream.amount = 149
+        stream.autoPays = true
         let laptop = DueItem(kind: .warranty, name: "Laptop")
         laptop.date = cal.date(byAdding: .day, value: 220, to: today)!
         let hdd = DueItem(kind: .warranty, name: "External HDD")

@@ -7,6 +7,7 @@ struct DuesView: View {
     @State private var adding: DueKind?
     @State private var editing: DueItem?
     @State private var importing: DueImport?
+    @State private var unpaying: Row?
 
     private let tint = Module.dues.tint
 
@@ -72,6 +73,14 @@ struct DuesView: View {
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Add")
                 .accessibilityIdentifier("dues.add")
+            }
+        }
+        // One stray tap on a paid bill must not bring its reminders back.
+        .confirmationDialog("Mark \(unpaying?.item.name ?? "this") as not paid?", isPresented: Binding(get: { unpaying != nil }, set: { if !$0 { unpaying = nil } }),
+                            titleVisibility: .visible, presenting: unpaying) { row in
+            Button("Not paid") {
+                unpaying = nil
+                markPaid(row)
             }
         }
         .sheet(item: $adding) { DueEditView(kind: $0, item: nil) }
@@ -164,7 +173,7 @@ struct DuesView: View {
             ForEach(list) { row in
                 DueRow(item: row.item, due: row.due, status: row.status, tint: tint,
                        onOpen: { editing = row.item },
-                       onPaid: { markPaid(row) })
+                       onPaid: { if row.status == .paid { unpaying = row } else { markPaid(row) } })
             }
         }
     }

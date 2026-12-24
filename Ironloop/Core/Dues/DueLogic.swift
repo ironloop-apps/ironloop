@@ -84,7 +84,11 @@ struct DueRule: Hashable {
             // a bill due on the 28th doesn't stop being overdue on the 1st.
             if thisMonth > today, let since {
                 let last = occurrence(before: thisMonth, calendar: calendar)
-                if last >= calendar.startOfDay(for: since), !isPaid(last, by: paid, calendar: calendar) { return last }
+                // Someone who has never ticked a payment here isn't told off on the 1st of every month;
+                // the very first one still counts.
+                let added = calendar.startOfDay(for: since)
+                let tracked = paid != nil || occurrence(before: last, calendar: calendar) < added
+                if last >= added, tracked, !isPaid(last, by: paid, calendar: calendar) { return last }
             }
             if thisMonth >= today || !isPaid(thisMonth, by: paid, calendar: calendar) { return thisMonth }
             let next = calendar.date(byAdding: .month, value: 1, to: today)!
@@ -114,7 +118,9 @@ struct DueRule: Hashable {
         guard let step = repeatRule.months else { return calendar.isDate(paid, inSameDayAs: due) }
         // Up to 3 days before: payments saved when the 31st slipped to the 28th after February.
         guard let from = calendar.date(byAdding: .day, value: -3, to: due),
-              let to = calendar.date(byAdding: .month, value: step, to: due) else { return false }
+              let next = calendar.date(byAdding: .month, value: step, to: due),
+              // The next one can be later than a month after this: 30 April, then 31 May.
+              let to = calendar.date(byAdding: .day, value: 3, to: next) else { return false }
         return paid >= from && paid <= to
     }
 
@@ -122,6 +128,32 @@ struct DueRule: Hashable {
     func occurrence(before due: Date, calendar: Calendar = .current) -> Date {
         let back = calendar.date(byAdding: .month, value: -(repeatRule.months ?? 0), to: due) ?? due
         return isMonthlyBill ? Self.day(dueDay, inMonthOf: back, calendar: calendar) : back
+    }
+
+    /// The date the calendar should remind you of. While one is overdue that is the next one: its own
+    /// alarms are past, and the coming one still needs its early warning.
+    func reminderDate(now: Date = .now, paidFor: Date?, calendar: Calendar = .current) -> Date {
+        let (due, status) = current(now: now, paidFor: paidFor, calendar: calendar)
+        guard case .overdue = status, repeatRule.months != nil else { return due }
+        return nextCharge(from: calendar.startOfDay(for: now), calendar: calendar)
+    }
+
+    /// What was paid, after the date or the repeat was changed: the payment moves along to the
+    /// nearest date under the new rule. Not when that is far off, as when you type in next year's
+    /// date after paying this year's: that one is still to be paid.
+    func carried(_ paid: Date?, to new: DueRule, calendar: Calendar = .current) -> Date? {
+        guard let paid, new.kind != .warranty, !isMonthlyBill, !new.isMonthlyBill,
+              !calendar.isDate(date, inSameDayAs: new.date) || repeatRule != new.repeatRule else { return paid }
+        let first = calendar.startOfDay(for: new.date)
+        func away(_ d: Date) -> Int { abs(Self.daysUntil(d, from: paid, calendar: calendar)) }
+        var nearest = first
+        if let step = new.repeatRule.months {
+            for n in 1..<1200 {
+                guard let d = calendar.date(byAdding: .month, value: step * n, to: first), away(d) < away(nearest) else { break }
+                nearest = d
+            }
+        }
+        return away(nearest) <= min(31, (new.repeatRule.months ?? 12) * 15) ? nearest : paid
     }
 
     /// The next time it charges, today included; its only date when it doesn't repeat.

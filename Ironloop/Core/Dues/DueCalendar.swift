@@ -28,7 +28,8 @@ enum DueCalendar {
 
     /// Removes an item's calendar events (used before deleting it).
     static func remove(_ item: DueItem) async {
-        guard !isUITesting, await requestAccess() else { return }
+        // Deleting is no moment to ask for the calendar: without access nothing was ever put there.
+        guard !isUITesting, EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
         var tagged: [URL: [EKEvent]]?
         for e in events(for: item, tagged: &tagged) { try? store.remove(e, span: .thisEvent, commit: false) }
         try? store.commit()
@@ -61,7 +62,8 @@ enum DueCalendar {
     }
 
     private static func sync(_ item: DueItem, tagged: inout [URL: [EKEvent]]?) {
-        let (due, status) = item.current()
+        let status = item.current().status
+        let due = item.rule.reminderDate(paidFor: item.paidCycle)
         // One that pays itself needs a single heads-up, in time to cancel.
         let offsets: [Int] = item.kind == .warranty ? [-30, 0] : item.autoPays ? [-2] : [-5, -2, 0]
         let wanted = status != .paid && status != .expired
@@ -70,9 +72,11 @@ enum DueCalendar {
         if wanted, existing.count == 1, let e = existing.first,
            Calendar.current.isDate(e.startDate, inSameDayAs: due), e.title == title(for: item),
            e.alarms?.count == offsets.count {
-            // Older events have no link yet; add it so other devices can find them.
-            if e.url == nil, let url = link(for: item) {
-                e.url = url
+            // Older events have no link yet; add it so other devices can find them. The amount may be new too.
+            let missing = e.url == nil ? link(for: item) : nil
+            if missing != nil || e.notes != notes(for: item) {
+                if let missing { e.url = missing }
+                e.notes = notes(for: item)
                 try? store.save(e, span: .thisEvent, commit: true)
             }
             return
@@ -92,16 +96,20 @@ enum DueCalendar {
         event.endDate = due
         event.title = title(for: item)
         event.url = link(for: item)
-        var notes = [item.autoPays ? "Added by Ironloop. It is paid automatically."
-            : "Added by Ironloop. Mark it paid in the app and this reminder disappears."]
-        if let amount = item.amount { notes.insert("Usual amount: ₹\(Int(amount))", at: 0) }
-        event.notes = notes.joined(separator: "\n")
+        event.notes = notes(for: item)
         // All-day alarms are relative to midnight; fire at 10:00.
         event.alarms = offsets.map { EKAlarm(relativeOffset: TimeInterval($0 * 86400 + 10 * 3600)) }
         if (try? store.save(event, span: .thisEvent, commit: false)) != nil, let id = event.eventIdentifier {
             item.eventIDs = [id]
         }
         try? store.commit()
+    }
+
+    private static func notes(for item: DueItem) -> String {
+        var notes = [item.autoPays ? "Added by Ironloop. It is paid automatically."
+            : "Added by Ironloop. Mark it paid in the app and this reminder disappears."]
+        if let amount = item.amount { notes.insert("Usual amount: ₹\(Int(amount))", at: 0) }
+        return notes.joined(separator: "\n")
     }
 
     private static func title(for item: DueItem) -> String {

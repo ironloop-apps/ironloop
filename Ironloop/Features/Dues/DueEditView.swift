@@ -198,12 +198,14 @@ struct DueEditView: View {
             context.insert(i)
             return i
         }()
+        let before = target.rule
         target.name = name.trimmingCharacters(in: .whitespaces)
         target.dueDay = dueDay
         target.date = date
         target.repeatRule = kind == .warranty ? .none : repeatRule
         target.autoPays = kind != .warranty && autoPays
-        target.amount = Double(amountText.replacingOccurrences(of: ",", with: ""))
+        if item != nil { target.paidCycle = before.carried(target.paidCycle, to: target.rule) }
+        target.amount = NumberText.parse(amountText)
         target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         try? context.save()
         Task { await DueCalendar.sync(context: context) }

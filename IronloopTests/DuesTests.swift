@@ -133,6 +133,45 @@ final class DuesTests: XCTestCase {
         XCTAssertEqual(r.current(now: d(2026, 7, 11), paidFor: d(2026, 7, 10), calendar: cal).due, d(2026, 10, 10))
     }
 
+    func testPayingEarlyAtTheEndOfAShortMonth() {
+        let r = DueRule(kind: .renewal, dueDay: 1, date: d(2026, 1, 31), repeatRule: .monthly)
+        let c = r.current(now: d(2026, 5, 2), paidFor: d(2026, 5, 31), calendar: cal)
+        XCTAssertEqual(c.due, d(2026, 5, 31))
+        XCTAssertEqual(c.status, .paid)
+        let q = DueRule(kind: .bill, dueDay: 1, date: d(2026, 11, 30), repeatRule: .quarterly)
+        XCTAssertEqual(q.current(now: d(2027, 3, 5), paidFor: d(2027, 5, 30), calendar: cal).status, .paid)
+        XCTAssertEqual(q.current(now: d(2027, 6, 2), paidFor: d(2027, 2, 28), calendar: cal).status, .overdue(days: 3), "the one before doesn't settle this one")
+    }
+
+    func testAnOverdueBillStillGetsTheNextReminder() {
+        let bill = DueRule(kind: .bill, dueDay: 28, date: d(2026, 1, 1), repeatRule: .monthly, since: d(2026, 6, 1))
+        XCTAssertEqual(bill.current(now: d(2027, 1, 2), paidFor: d(2026, 11, 28), calendar: cal).due, d(2026, 12, 28))
+        XCTAssertEqual(bill.reminderDate(now: d(2027, 1, 2), paidFor: d(2026, 11, 28), calendar: cal), d(2027, 1, 28))
+        let quarterly = DueRule(kind: .renewal, dueDay: 1, date: d(2026, 1, 10), repeatRule: .quarterly)
+        XCTAssertEqual(quarterly.reminderDate(now: d(2026, 4, 5), paidFor: nil, calendar: cal), d(2026, 4, 10))
+        let once = DueRule(kind: .bill, dueDay: 1, date: d(2026, 1, 10), repeatRule: .none)
+        XCTAssertEqual(once.reminderDate(now: d(2026, 4, 5), paidFor: nil, calendar: cal), d(2026, 1, 10))
+    }
+
+    func testABillNeverTickedIsNotCarriedOver() {
+        let bill = DueRule(kind: .bill, dueDay: 28, date: d(2026, 1, 1), repeatRule: .monthly, since: d(2026, 6, 1))
+        XCTAssertEqual(bill.current(now: d(2027, 1, 2), paidFor: nil, calendar: cal).due, d(2027, 1, 28))
+        XCTAssertEqual(bill.current(now: d(2026, 7, 2), paidFor: nil, calendar: cal).status, .overdue(days: 4), "the first one counts")
+    }
+
+    func testMovingTheDateTakesThePaymentAlong() {
+        func rule(_ date: Date, _ r: Repeat) -> DueRule { DueRule(kind: .renewal, dueDay: 1, date: date, repeatRule: r) }
+        let moved = rule(d(2026, 1, 20), .quarterly)
+        XCTAssertEqual(rule(d(2026, 1, 10), .quarterly).carried(d(2026, 7, 10), to: moved, calendar: cal), d(2026, 7, 20))
+        XCTAssertEqual(moved.current(now: d(2026, 7, 12), paidFor: d(2026, 7, 20), calendar: cal).status, .paid)
+        XCTAssertEqual(rule(d(2026, 7, 10), .none).carried(d(2026, 7, 10), to: rule(d(2026, 7, 20), .none), calendar: cal), d(2026, 7, 20))
+        // Typed in next year's date after paying this year's: that one is still open.
+        let next = rule(d(2027, 1, 10), .yearly)
+        let paid = rule(d(2026, 1, 10), .yearly).carried(d(2026, 1, 10), to: next, calendar: cal)
+        XCTAssertEqual(next.current(now: d(2026, 6, 1), paidFor: paid, calendar: cal).status, .later(days: 223))
+        XCTAssertNil(moved.carried(nil, to: next, calendar: cal))
+    }
+
     func testRenewalsFromALink() {
         func link(_ json: String) -> String {
             Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")

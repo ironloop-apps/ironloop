@@ -7,14 +7,25 @@ enum StaleWorkout: Equatable {
     case finish(at: Date)
     /// Nothing was ticked: drop it.
     case discard
+    /// Nothing was ticked, but it is open in front of you: it starts now.
+    case restart
 
     static let idle: TimeInterval = 4 * 3600
 
-    static func decide(startedAt: Date, doneAt: [Date], now: Date) -> StaleWorkout {
+    /// `onScreen`: open in front of you. That one is never finished or dropped under you: its sets
+    /// still to do would go. "Finish" is right there, and it closes by itself once you leave it.
+    static func decide(startedAt: Date, doneAt: [Date], now: Date, onScreen: Bool = false) -> StaleWorkout {
         let last = doneAt.max()
         guard now.timeIntervalSince(last ?? startedAt) > idle else { return .keep }
-        guard let last else { return .discard }
-        return .finish(at: last)
+        guard let last else { return onScreen ? .restart : .discard }
+        return onScreen ? .keep : .finish(at: last)
+    }
+
+    /// When a workout you finish by hand ended: now, or at its last ticked set when you only
+    /// came back to it hours later.
+    static func end(startedAt: Date, doneAt: [Date], now: Date) -> Date {
+        if case .finish(let at) = decide(startedAt: startedAt, doneAt: doneAt, now: now) { return at }
+        return now
     }
 }
 

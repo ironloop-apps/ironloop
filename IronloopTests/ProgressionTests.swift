@@ -11,6 +11,11 @@ final class StaleWorkoutTests: XCTestCase {
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [], now: h(1)), .keep)
         // Still going after a long session: the last set was recent.
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(4.5)], now: h(5)), .keep)
+        // Open in front of you: nothing is taken away.
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.9)], now: h(6), onScreen: true), .keep)
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [], now: h(5), onScreen: true), .restart)
+        XCTAssertEqual(StaleWorkout.end(startedAt: start, doneAt: [h(0.9)], now: h(1)), h(1))
+        XCTAssertEqual(StaleWorkout.end(startedAt: start, doneAt: [h(0.9)], now: h(9)), h(0.9))
     }
 }
 

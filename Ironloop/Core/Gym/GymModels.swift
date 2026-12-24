@@ -320,12 +320,42 @@ extension StaleWorkout {
         UserDefaults.standard.set(map, forKey: initialKey)
     }
 
-    /// Remembers which workout this device has, so only this one saves it to Apple Health.
+    /// Remembers which workouts were done on this device. Another one may close them (all tidy up,
+    /// and iCloud brings that here), but its Health may be off; this one then still saves them.
     @MainActor
     static func opened(_ session: WorkoutSession, isLive: Bool = true) {
         onScreen = session.id
         liveOnScreen = isLive
-        if !session.isFinished { UserDefaults.standard.set(session.id.uuidString, forKey: hereKey) }
+        guard !session.isFinished else { return }
+        openedHere.insert(session.id.uuidString)
+    }
+
+    @MainActor
+    private static var openedHere: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: hereKey) ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: hereKey) }
+    }
+
+    /// Finished or thrown away here: nothing is left to do for it.
+    @MainActor
+    static func settled(id: UUID) {
+        openedHere.remove(id.uuidString)
+        clearInitial(id: id)
+    }
+
+    /// Workouts done here that another device has finished meanwhile.
+    @MainActor
+    private static func finishedElsewhere(context: ModelContext) -> [WorkoutSession] {
+        var out: [WorkoutSession] = []
+        for key in openedHere {
+            let id = UUID(uuidString: key) ?? UUID()
+            let session = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == id })))?.first
+            if let session, !session.isFinished || session.id == onScreen { continue }
+            openedHere.remove(key)
+            clearInitial(id: id)
+            if let session { out.append(session) }
+        }
+        return out
     }
 
     @MainActor
@@ -334,37 +364,40 @@ extension StaleWorkout {
         guard UIApplication.shared.applicationState != .background else { return }
         let open = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt == nil }))) ?? []
         var changed = false
-        var finished: [WorkoutSession] = []
-        var stillGoing = false
+        var finished = finishedElsewhere(context: context)
+        var stillGoing = false, closedHere = !finished.isEmpty
+        let here = openedHere
         for session in open {
             let done = session.sets.filter(\.done)
-            switch decide(startedAt: session.startedAt, doneAt: done.map { $0.loggedAt ?? session.startedAt }, now: now) {
+            switch decide(startedAt: session.startedAt, doneAt: done.map { $0.loggedAt ?? session.startedAt }, now: now,
+                          onScreen: session.id == onScreen) {
             case .keep:
                 stillGoing = true
                 continue
-            case .discard where session.id == onScreen:
-                // Nothing done yet and still open in front of you: it starts now.
+            case .restart:
                 session.startedAt = now
                 stillGoing = true
             case .discard:
-                clearInitial(id: session.id)
+                if here.contains(session.id.uuidString) { closedHere = true }
+                settled(id: session.id)
                 context.delete(session)
             case .finish(let at):
-                clearInitial(id: session.id)
+                if here.contains(session.id.uuidString) { closedHere = true }
+                settled(id: session.id)
                 for set in session.sets where !set.done { context.delete(set) }
                 session.finishedAt = at
                 finished.append(session)
             }
             changed = true
         }
-        guard changed else { return }
-        try? context.save()
-        // As when you tap Finish: the rest timer's Live Activity goes, unless another workout is
-        // still going, and Health gets the workout, from the device it was done on.
-        if !stillGoing { RestLive.end() }
-        let here = UserDefaults.standard.string(forKey: hereKey)
+        guard changed || !finished.isEmpty else { return }
+        if changed { try? context.save() }
+        // As when you tap Finish: the rest timer's Live Activity goes with the workout done here
+        // (one still open on another device has its own), and Health gets the workout. Both
+        // devices may send it: Health keeps one, by its sync identifier.
+        if !stillGoing || (closedHere && onScreen == nil) { RestLive.end() }
         let days = ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)
-        for session in finished where session.id.uuidString == here {
+        for session in finished {
             if let item = HealthWorkouts.item(for: session, days: days, context: context) { HealthWorkouts.save(item) }
         }
     }

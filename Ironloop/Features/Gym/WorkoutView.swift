@@ -512,10 +512,11 @@ struct WorkoutView: View {
             }
             session.finishedAt = past.start.addingTimeInterval(past.duration)
         } else {
-            session.finishedAt = .now
+            let ticked = session.sets.filter(\.done).map { $0.loggedAt ?? session.startedAt }
+            session.finishedAt = StaleWorkout.end(startedAt: session.startedAt, doneAt: ticked, now: .now)
         }
         try? context.save()
-        StaleWorkout.clearInitial(id: session.id)
+        StaleWorkout.settled(id: session.id)
         if let item = healthItem { HealthWorkouts.save(item) }
         RestNotifier.cancel()
         dismiss()
@@ -583,7 +584,7 @@ struct WorkoutView: View {
     private func discard() {
         // A finished workout may have been saved to Apple Health; take it out there too.
         if session.isFinished { HealthWorkouts.remove(id: session.id) }
-        StaleWorkout.clearInitial(id: session.id)
+        StaleWorkout.settled(id: session.id)
         context.delete(session)
         try? context.save()
         RestNotifier.cancel()

@@ -7,7 +7,7 @@ enum BackupSettings {
     static let path = "settings.plist"
 
     private static let keys = [
-        "gym.weightUnit", "gym.focus.minutes", "home.hidden", "doctor.questions", "meals.waiting", "capture.promised",
+        "gym.weightUnit", "gym.focus.minutes", "home.hidden", "doctor.questions", "meals.waiting",
         "health.undated", "health.saveWorkouts", "health.saveMeals", "health.syncWeight",
     ]
     /// The pack size you last refilled, per medicine.
@@ -30,6 +30,24 @@ enum BackupSettings {
             defaults.set(Set(old).union(defaults.stringArray(forKey: seen) ?? []).sorted(), forKey: seen)
         }
     }
+
+    /// Kept beside the download while the swap runs, until they are applied: the app may be closed
+    /// in between, and the download is gone by then.
+    private static func aside(_ folder: URL) -> URL { folder.appendingPathComponent("RestoredSettings.plist") }
+
+    static func setAside(from download: URL, in folder: URL) {
+        // Not in there (any more): what was set aside before still counts.
+        guard let data = try? Data(contentsOf: download.appendingPathComponent(path)) else { return }
+        try? data.write(to: aside(folder), options: .atomic)
+    }
+
+    static func applyAside(in folder: URL, to defaults: UserDefaults) {
+        guard let data = try? Data(contentsOf: aside(folder)) else { return }
+        apply(data, to: defaults)
+        dropAside(in: folder)
+    }
+
+    static func dropAside(in folder: URL) { try? FileManager.default.removeItem(at: aside(folder)) }
 
     /// When the server got a backup, from its name there: "20261224T101500.000000000Z-1a2b3c4d.bin".
     static func date(ofVersion name: String) -> Date? {

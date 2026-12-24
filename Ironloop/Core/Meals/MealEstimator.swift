@@ -28,12 +28,12 @@ final class MealEstimator {
     @discardableResult
     func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) async -> Error? {
         let id = meal.id, text = meal.title
-        let numbers = meal.nutrition, slot = meal.slot
+        let numbers = meal.nutrition, slot = meal.slot, date = meal.date
         guard !working.contains(id), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         working.insert(id)
         failed[id] = nil
         // Remembered until there is an answer. One that has numbers already only asked to be redone.
-        if ServerConfig.isConfigured, numbers == MealNutrition() { remember(id, adoptSlot: adoptSlot) }
+        if ServerConfig.isConfigured, numbers == MealNutrition() { remember(meal, adoptSlot: adoptSlot) }
         defer { working.remove(id) }
         do {
             let r = try await ServerAPI.readMeal(text: text)
@@ -54,7 +54,8 @@ final class MealEstimator {
             meal.nutrition = read.nutrition
             meal.assumed = read.assumed
             if !r.title.isEmpty { meal.title = r.title }
-            if adoptSlot, meal.slot == slot, let s = MealSlot(rawValue: r.slot), s != meal.slot {
+            if adoptSlot, MealLogic.mayMove(slot: meal.slot, date: meal.date, loggedSlot: slot, loggedDate: date),
+               let s = MealSlot(rawValue: r.slot), s != meal.slot {
                 meal.date = MealLogic.adoptedTime(slot: s, date: meal.date, created: meal.createdAt)
                 meal.slot = s
             }
@@ -75,6 +76,9 @@ final class MealEstimator {
         var since: Date
         /// Answers from the server that were no use.
         var tries: Int?
+        /// Where it was logged: changed since then, it is yours to place.
+        var slot: MealSlot?
+        var date: Date?
     }
 
     private static let key = "meals.waiting"
@@ -86,10 +90,10 @@ final class MealEstimator {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.key) }
     }
 
-    private func remember(_ id: UUID, adoptSlot: Bool) {
-        // Asked again: the first time counts, for both.
-        guard waiting[id.uuidString] == nil else { return }
-        waiting[id.uuidString] = Waiting(adoptSlot: adoptSlot, since: .now)
+    private func remember(_ meal: Meal, adoptSlot: Bool) {
+        // Asked again: the first time counts, for all of it.
+        guard waiting[meal.id.uuidString] == nil else { return }
+        waiting[meal.id.uuidString] = Waiting(adoptSlot: adoptSlot, since: .now, slot: meal.slot, date: meal.date)
     }
 
     private func forget(_ id: UUID) { waiting[id.uuidString] = nil }
@@ -106,7 +110,9 @@ final class MealEstimator {
                 continue
             }
             guard !working.contains(id) else { continue }
-            guard let problem = await run(meal, context: context, adoptSlot: entry.adoptSlot) else { continue }
+            let adopt = entry.adoptSlot
+                && MealLogic.mayMove(slot: meal.slot, date: meal.date, loggedSlot: entry.slot, loggedDate: entry.date)
+            guard let problem = await run(meal, context: context, adoptSlot: adopt) else { continue }
             switch problem as? ServerAPI.Failure {
             case .busy?:
                 // One slow meal doesn't hold up the others; a busy server does.

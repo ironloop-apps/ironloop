@@ -54,14 +54,16 @@ struct CaptureIntent: AppIntent {
         let item = CaptureItem(text: t, list: key)
         item.unsorted = t // the app sorts it when it next opens
         item.remindAt = CaptureRules.remindDate(t)
-        if item.remindAt != nil { item.text = CaptureRules.withoutDate(t) }
+        if item.remindAt != nil {
+            item.text = CaptureRules.withoutDate(t)
+            item.timePromised = true // Siri says it back below
+        }
         ctx.insert(item)
         try ctx.save()
         CaptureNotifier.reschedule(context: ctx)
         // Now, not after the save debounce: the app may be asleep again by then.
         WidgetSync.refresh()
         if let at = item.remindAt {
-            CaptureSorter.promisedTimes.insert(item.id.uuidString)
             return .result(dialog: "Saved to \(listName). I'll remind you \(RemindChoice.spoken(at)).")
         }
         return .result(dialog: "Saved to \(listName).")

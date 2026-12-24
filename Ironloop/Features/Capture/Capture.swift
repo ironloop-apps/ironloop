@@ -96,6 +96,9 @@ final class CaptureItem {
     var createdAt: Date = Date()
     /// The note as written, until the server has said which list it belongs in.
     var unsorted: String?
+    /// Siri read `remindAt` back to you: it stands, whatever the server makes of the note, and
+    /// whichever device sorts it.
+    var timePromised: Bool = false
 
     init(text: String, list: String = CaptureBucket.inbox.rawValue) {
         self.text = text

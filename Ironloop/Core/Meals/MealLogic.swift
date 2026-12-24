@@ -129,6 +129,13 @@ enum MealLogic {
         min(time(slot: slot, day: date, now: created, calendar: calendar), max(created, date))
     }
 
+    /// Whether an answer may still move a meal to the slot it names: only while its slot and time are
+    /// the ones it was logged with. Moved by hand meanwhile, or not known: it stays put.
+    static func mayMove(slot: MealSlot, date: Date, loggedSlot: MealSlot?, loggedDate: Date?) -> Bool {
+        guard let loggedSlot, let loggedDate else { return false }
+        return slot == loggedSlot && abs(date.timeIntervalSince(loggedDate)) < 1
+    }
+
     /// When a new entry is for, and whether it could be either: today, ahead of the meal's usual
     /// time. Dinner at half past six is most likely the one you just had; at noon it is a plan.
     static func intent(slot: MealSlot, day: Date, now: Date = .now, calendar: Calendar = .current) -> (planned: Bool, unsure: Bool) {

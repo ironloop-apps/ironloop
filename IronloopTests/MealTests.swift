@@ -17,6 +17,14 @@ final class MealTests: XCTestCase {
         MealFacts(date: at(day, slot.hour), slot: slot, title: title, eaten: eaten, nutrition: MealNutrition(kcal: kcal, protein: protein))
     }
 
+    func testALateAnswerNeverMovesAMealYouMoved() {
+        let at = at(24, 13)
+        XCTAssertTrue(MealLogic.mayMove(slot: .lunch, date: at, loggedSlot: .lunch, loggedDate: at))
+        XCTAssertFalse(MealLogic.mayMove(slot: .snack, date: at, loggedSlot: .lunch, loggedDate: at))
+        XCTAssertFalse(MealLogic.mayMove(slot: .lunch, date: at.addingTimeInterval(-3600), loggedSlot: .lunch, loggedDate: at))
+        XCTAssertFalse(MealLogic.mayMove(slot: .lunch, date: at, loggedSlot: nil, loggedDate: nil), "waiting since an older version")
+    }
+
     func testAMealNamedLaterIsNeverInTheFuture() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!

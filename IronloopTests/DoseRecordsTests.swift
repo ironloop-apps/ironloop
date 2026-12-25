@@ -3,6 +3,16 @@ import XCTest
 
 /// One dose on two devices, in every order that matters. Times are minutes on one clock.
 final class DoseRecordsTests: XCTestCase {
+    /// A refill taken back: never below nothing, and nothing where stock isn't counted.
+    func testARefillTakenBack() {
+        func back(_ left: Int?, _ n: Int) -> Int? { DoseStock(left: left).refilled(by: n, [:], units: 1, since: .distantPast).left }
+        XCTAssertEqual(back(12, -10), 2)
+        XCTAssertEqual(back(4, -10), 0, "six of them were used meanwhile")
+        XCTAssertNil(back(nil, -10))
+        XCTAssertEqual(back(nil, 10), 10)
+        XCTAssertEqual(back(0, 10), 10)
+    }
+
     private static let slot = Date(timeIntervalSince1970: 1_800_000_000)
     private static let since = slot.addingTimeInterval(-14 * 86_400)
     private static func at(_ minute: Double) -> Date { slot.addingTimeInterval(minute * 60) }

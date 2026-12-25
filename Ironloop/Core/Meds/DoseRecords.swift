@@ -148,10 +148,12 @@ struct DoseStock: Equatable {
         return new.left == left ? nil : new
     }
 
-    /// The stock after a refill. The doses it is missing are noted with it.
+    /// The stock after a refill. The doses it is missing are noted with it. `added` below zero takes a
+    /// refill back: never to less than nothing, and it doesn't start counting what isn't counted.
     func refilled(by added: Int, _ doses: [Date: DoseRecords], units: Int, since: Date) -> DoseStock {
+        if added < 0, left == nil { return self }
         var s = DoseStock(left: left ?? 0, counted: counted).settled(doses, units: units, since: since)
-        s.left = (s.left ?? 0) + added
+        s.left = added < 0 ? max(0, (s.left ?? 0) + added) : min(99_999, (s.left ?? 0) + added)
         return s
     }
 

@@ -92,7 +92,41 @@ final class GymWeekDoerTests: XCTestCase {
     func testTheLaterOfTwoDevicesCounts() throws {
         let a = GymWeekRecord(week: "2026-12-28"), b = GymWeekRecord(week: "2026-12-28")
         a.at = .now.addingTimeInterval(-60)
-        XCTAssertEqual(GymWeekRecord.latest([a, b]).map(\.id), [b.id])
+        XCTAssertEqual(GymWeekRecord.latest([a, b]).map(\.record.id), [b.id])
+    }
+
+    /// One device used a change, the other later closed the week without it. The plan is changed, so
+    /// it counts as used, and taking it back takes it back for good.
+    func testUsedOnOneDeviceStaysUsed() throws {
+        let c = try makeContext()
+        let r = review(WeekChange(kind: .swap, dayID: "B", exerciseID: "leg-press", other: "db.Hack_Squat", title: "", reason: ""))
+        GymWeekDoer.set([r.changes[0].id], used: true, in: r, context: c)
+        try records(c).first?.at = .now.addingTimeInterval(-3600)
+        let other = GymWeekRecord(week: WeekClock.key(week))
+        var closed = r
+        closed.changes[0].state = .left
+        other.keep(closed)
+        other.answered = true
+        c.insert(other)
+        try c.save()
+
+        let shown = try XCTUnwrap(GymWeekDoer.review(records(c), sessions: [], days: []))
+        XCTAssertEqual(shown.review.changes.map(\.state), [.used])
+        XCTAssertTrue(shown.answered)
+        GymWeekDoer.set([r.changes[0].id], used: false, in: shown.review, context: c)
+        XCTAssertEqual(try day("B", c).program, BeginnerProgram.dayB)
+        XCTAssertEqual(try records(c).count, 1)
+        XCTAssertEqual(try GymWeekDoer.review(records(c), sessions: [], days: [])?.review.changes.map(\.state), [.open])
+    }
+
+    /// "Replace current plan" with the same template: other days, not the old ones again.
+    func testAReplacedPlanHasDaysOfItsOwn() throws {
+        let c = try makeContext()
+        GymSeed.replaceDays(BeginnerProgram.days, context: c)
+        let days = try c.fetch(FetchDescriptor<WorkoutDay>()).sorted { $0.order < $1.order }
+        XCTAssertEqual(days.map(\.name), BeginnerProgram.days.map(\.title))
+        XCTAssertTrue(Set(days.map(\.id)).isDisjoint(with: ["A", "B"]))
+        XCTAssertEqual(days.map { $0.sortedSlots.map(\.exerciseID) }, BeginnerProgram.days.map { $0.slots.map(\.exerciseID) })
     }
 
     func testAWorkoutRemembersWhatWasAsked() {

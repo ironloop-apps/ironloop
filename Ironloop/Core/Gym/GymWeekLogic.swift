@@ -61,6 +61,25 @@ struct WeekChange: Codable, Hashable, Identifiable {
     var id: String { [kind.rawValue, dayID ?? "", exerciseID ?? ""].joined(separator: "|") }
 }
 
+extension WeekChange {
+    /// Two devices each decided about the same week. The later word counts, but a change that was
+    /// accepted has changed the plan already: it stays "used" whatever the other one says, or there
+    /// would be no way to take it back.
+    static func merged(newestFirst all: [[WeekChange]]) -> [WeekChange] {
+        guard var out = all.first else { return [] }
+        for older in all.dropFirst() {
+            for c in older where c.state == .used {
+                if let i = out.firstIndex(where: { $0.id == c.id }) {
+                    if out[i].state != .used { out[i] = c }
+                } else {
+                    out.append(c)
+                }
+            }
+        }
+        return out
+    }
+}
+
 /// What the past week says about the coming one. Rules only, worked out on the phone.
 struct WeekReview: Equatable {
     var week: Date

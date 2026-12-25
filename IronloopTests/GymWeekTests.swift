@@ -2,6 +2,15 @@ import XCTest
 @testable import Ironloop
 
 final class GymWeekTests: XCTestCase {
+    /// Two devices, two records of one week: what was used stays used, whichever is later.
+    func testUsedWinsOverOpenAndLeft() {
+        func change(_ id: String, _ s: WeekChange.State) -> WeekChange { WeekChange(kind: .drop, dayID: "A", exerciseID: id, title: "", reason: "", state: s) }
+        let merged = WeekChange.merged(newestFirst: [[change("a", .left), change("b", .open), change("c", .used)], [change("a", .used), change("b", .left), change("c", .left), change("d", .used), change("e", .open)]])
+        XCTAssertEqual(merged.map(\.exerciseID), ["a", "b", "c", "d"])
+        XCTAssertEqual(merged.map(\.state), [.used, .open, .used, .used])
+        XCTAssertEqual(WeekChange.merged(newestFirst: []), [])
+    }
+
     private let cal: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Kolkata")!; return c }()
     /// Monday.
     private var week: Date { day(2026, 12, 28) }

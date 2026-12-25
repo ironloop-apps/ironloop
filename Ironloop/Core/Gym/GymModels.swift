@@ -278,13 +278,13 @@ enum GymSeed {
 
     /// Adds days after the current ones. Nothing is removed.
     @MainActor
-    static func addDays(_ templates: [ProgramDay], context: ModelContext) {
+    static func addDays(_ templates: [ProgramDay], newIDs: Bool = false, context: ModelContext) {
         let existing = (try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []
         let start = (existing.map(\.order).max() ?? -1) + 1
         let taken = Set(existing.map(\.id))
         for (i, template) in templates.enumerated() {
             // Keep ids like "A"/"B" the first time so earlier workouts still line up with their day.
-            let fresh = taken.contains(template.id) || template.id == GymPlan.freeDayID
+            let fresh = newIDs || taken.contains(template.id) || template.id == GymPlan.freeDayID
             let day = WorkoutDay(id: fresh ? UUID().uuidString : template.id, name: template.title, order: start + i)
             context.insert(day)
             for (j, slot) in template.slots.enumerated() {
@@ -294,13 +294,15 @@ enum GymSeed {
         try? context.save()
     }
 
-    /// Replaces the current plan days with `templates`. Past sessions keep their stored titles.
+    /// Replaces the current plan days with `templates`. Past sessions keep their stored titles. The new
+    /// days are new ones: what was decided or logged for the old "A" says nothing about this one, and
+    /// a deletion still on its way to the other device can't take it along.
     @MainActor
     static func replaceDays(_ templates: [ProgramDay], context: ModelContext) {
         let existing = (try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []
         for day in existing { context.delete(day) }
         try? context.save()
-        addDays(templates, context: context)
+        addDays(templates, newIDs: true, context: context)
     }
 }
 

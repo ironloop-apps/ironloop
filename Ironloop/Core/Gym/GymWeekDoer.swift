@@ -37,15 +37,35 @@ final class GymWeekRecord {
         at = .now
     }
 
-    /// Two devices can each have made one for the same week: the later word counts.
-    static func latest(_ all: [GymWeekRecord]) -> [GymWeekRecord] {
-        Dictionary(grouping: all.filter { !$0.week.isEmpty }, by: \.week).values.compactMap { $0.max { ($0.at, $0.id.uuidString) < ($1.at, $1.id.uuidString) } }
+    /// What was decided about one week, out of every record of it.
+    struct Decided {
+        /// The later record: what is changed next goes there.
+        let record: GymWeekRecord
+        let others: [GymWeekRecord]
+        let changes: [WeekChange]
+        let answered: Bool
+
+        func review(_ monday: Date) -> WeekReview {
+            var r = record.review(monday)
+            r.changes = changes
+            return r
+        }
+    }
+
+    /// Two devices can each have made one for the same week, see `WeekChange.merged`.
+    static func latest(_ all: [GymWeekRecord]) -> [Decided] {
+        Dictionary(grouping: all.filter { !$0.week.isEmpty }, by: \.week).values.compactMap { same in
+            let sorted = same.sorted { ($0.at, $0.id.uuidString) > ($1.at, $1.id.uuidString) }
+            guard let first = sorted.first else { return nil }
+            return Decided(record: first, others: Array(sorted.dropFirst()), changes: WeekChange.merged(newestFirst: sorted.map(\.changes)),
+                           answered: sorted.contains(where: \.answered))
+        }
     }
 }
 
 extension WeekEffect {
     static func of(_ records: [GymWeekRecord], now: Date = .now) -> WeekEffect {
-        of(GymWeekRecord.latest(records).compactMap { r in WeekClock.date(r.week).map { ($0, r.changes) } }, now: now)
+        of(GymWeekRecord.latest(records).compactMap { r in WeekClock.date(r.record.week).map { ($0, r.changes) } }, now: now)
     }
 }
 
@@ -74,7 +94,7 @@ enum GymWeekDoer {
     /// This week's proposals, or what was decided about them. From Sunday on, for the week to come.
     static func review(_ records: [GymWeekRecord], sessions: [WorkoutSession], days: [WorkoutDay], now: Date = .now) -> (review: WeekReview, answered: Bool)? {
         let week = WeekClock.planned(now), key = WeekClock.key(week)
-        if let r = GymWeekRecord.latest(records).first(where: { $0.week == key }) { return (r.review(week), r.answered) }
+        if let r = GymWeekRecord.latest(records).first(where: { $0.record.week == key }) { return (r.review(week), r.answered) }
         // Six weeks tell all the rules ask for, and four months how long there was no lighter one.
         let from = week.addingTimeInterval(-120 * 86400)
         let log = sessions.filter { $0.isFinished && $0.startedAt >= from && $0.startedAt < week }.map(\.weekWorkout)
@@ -84,7 +104,16 @@ enum GymWeekDoer {
     private static func record(_ review: WeekReview, _ context: ModelContext) -> GymWeekRecord {
         let key = WeekClock.key(review.week)
         let all = (try? context.fetch(FetchDescriptor<GymWeekRecord>(predicate: #Predicate { $0.week == key }))) ?? []
-        if let r = GymWeekRecord.latest(all).first { return r }
+        if let r = GymWeekRecord.latest(all).first {
+            // From here on there is one record: otherwise the other copy's "used" would come back
+            // after a change was taken back here.
+            if !r.others.isEmpty {
+                r.record.keep(r.review(review.week))
+                r.record.answered = r.answered
+                r.others.forEach(context.delete)
+            }
+            return r.record
+        }
         let r = GymWeekRecord(week: key)
         r.keep(review)
         context.insert(r)

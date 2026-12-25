@@ -93,16 +93,25 @@ struct SayPlan {
     static let late: TimeInterval = 2 * 3600
 
     private let f: SayFacts
+    private let sentence: SayDoubt.Sentence
+    /// Which entry is being decided.
+    private var entry = 0
     /// Doses this sentence already covers, so no dose is ever marked twice by it.
     private var claimed: Set<DoseSlot> = []
     private var ticked: Set<HabitSlot> = []
     private var listed: [String] = []
 
-    private init(_ facts: SayFacts) { f = facts }
+    private init(_ facts: SayFacts, _ entries: [SayEntry]) {
+        f = facts
+        sentence = SayDoubt.Sentence(facts.sentence, entries)
+    }
 
     static func rows(_ read: SayRead, _ facts: SayFacts) -> [SayRow] {
-        var plan = SayPlan(facts)
-        var rows = read.entries.flatMap { plan.rows(for: $0) }
+        var plan = SayPlan(facts, read.entries)
+        var rows = read.entries.indices.flatMap { i -> [SayRow] in
+            plan.entry = i
+            return plan.rows(for: read.entries[i])
+        }
         if rows.isEmpty { rows = [plan.note(facts.sentence, list: nil)] }
         return isLate(said: facts.said, now: facts.now) ? rows.map(asksFirst) : rows
     }
@@ -110,7 +119,9 @@ struct SayPlan {
     static func isLate(said: Date, now: Date) -> Bool { now.timeIntervalSince(said) >= late }
 
     /// Said long ago: what goes into a log waits for your OK. Lists and notes don't mind the delay.
-    private static func asksFirst(_ row: SayRow) -> SayRow {
+    private static func asksFirst(_ row: SayRow) -> SayRow { held(row, SayRow.stillLog) }
+
+    private static func held(_ row: SayRow, _ question: String) -> SayRow {
         guard row.state == .sure, let action = row.action else { return row }
         switch action {
         case .shopping, .gotIt, .note, .countdown: return row
@@ -118,13 +129,20 @@ struct SayPlan {
         }
         var r = row
         r.state = .asking
-        r.question = SayRow.stillLog
+        r.question = question
         r.choices = [.init(title: "Log it", action: action, detail: row.detail)]
         r.action = nil
         return r
     }
 
     private mutating func rows(for e: SayEntry) -> [SayRow] {
+        guard e.status == .unsure else { return decide(e) }
+        var plain = e
+        plain.status = .done
+        return decide(plain).map { Self.held($0, "You weren't sure. Log it?") }
+    }
+
+    private mutating func decide(_ e: SayEntry) -> [SayRow] {
         switch e.kind {
         case .meal: return [meal(e)]
         case .dose: return doses(e)
@@ -170,6 +188,11 @@ struct SayPlan {
         return n.isEmpty ? e.said.trimmingCharacters(in: .whitespacesAndNewlines) : n
     }
 
+    /// What the sentence itself holds against it.
+    private func doubt(_ e: SayEntry) -> SayDoubt? {
+        SayDoubt.about(entry, SayMatch.spoken(e.name, in: f.sentence), in: sentence, careful: e.kind == .dose)
+    }
+
     private func when(_ e: SayEntry, ahead: Bool = false) -> SayWhen {
         SayTime.of(e, sentence: f.sentence, said: f.said, ahead: ahead, calendar: f.calendar)
     }
@@ -199,7 +222,7 @@ struct SayPlan {
             return stock(bought)
         }
         let name = named(e)
-        if SayDoubt.about(SayMatch.key(name), in: f.sentence) == .denied { return note(e.said.isEmpty ? name : e.said, list: nil) }
+        if SayDoubt.about(entry, SayMatch.key(name), in: sentence) == .denied { return note(e.said.isEmpty ? name : e.said, list: nil) }
         if ShoppingLogic.alreadyListed(name, in: f.shopping.map(\.name) + listed) { return .nothing("lists", upper(name), "Already on the shopping list") }
         listed.append(name)
         return .sure("lists", upper(name), f.lists.first { $0.key == "shopping" }?.name ?? "Inbox", .shopping(name))
@@ -229,7 +252,7 @@ struct SayPlan {
         let title = upper(named(e))
         if e.status == .skipped || e.status == .missed { return note(e.said.isEmpty ? title : e.said, list: nil) }
         let ahead = e.status == .planned
-        let doubt = SayDoubt.about(SayMatch.spoken(e.name, in: f.sentence), in: f.sentence)
+        let doubt = self.doubt(e)
         let w = when(e, ahead: ahead)
         // Only a meal that was named: otherwise the time of day says which it was.
         let asked = has(Self.mealWords, in: f.sentence) ? e.slot.flatMap(MealSlot.init(rawValue:)) : nil
@@ -251,7 +274,7 @@ struct SayPlan {
         }
         let detail = lines(slot.title, date < f.now.addingTimeInterval(-1800) ? moment(date) : "")
         let action = SayAction.meal(title: title, slot: slot, date: date, eaten: true)
-        if doubt == .denied || doubt == .question {
+        if doubt == .denied || doubt == .question || doubt == .unsure {
             return .ask("meals", title, "Did you have it?", [.init(title: "Yes, log it", action: action, detail: detail)])
         }
         let key = MealLogic.key(title)
@@ -331,8 +354,8 @@ struct SayPlan {
         let said = SayMatch.tokens(e.name.isEmpty ? e.said : e.name)
         // A time that was overlooked, or one that belongs to something else in the sentence: ask.
         let about = said.filter { !Self.vague.contains($0) }
-        if (e.time_words ?? "").isEmpty { if SayDoubt.hasTime(about, in: f.sentence) { w.loose = true } }
-        else if !SayDoubt.isAbout(about, time: e.time_words ?? "", in: f.sentence) { w.loose = true }
+        if (e.time_words ?? "").isEmpty { if SayDoubt.hasTime(entry, about, in: sentence) { w.loose = true } }
+        else if !SayDoubt.isAbout(entry, about, time: e.time_words ?? "", in: sentence) { w.loose = true }
         let content = said.filter { !Self.vague.contains($0) && !Self.everything.contains($0) && !Self.single.contains($0) }
         // "Took my meds", "morning medicines", "sab dawaiyan".
         if content.isEmpty, has(Self.everything.union(Self.single), in: said.joined(separator: " ")) {
@@ -351,7 +374,8 @@ struct SayPlan {
     /// A medicine that isn't in Meds.
     private func strange(_ e: SayEntry, _ w: SayWhen) -> SayRow {
         let name = upper(named(e))
-        let took = e.status == .done && [nil, .bare].contains(SayDoubt.about(SayMatch.spoken(e.name, in: f.sentence), in: f.sentence))
+        if e.status != .done { return .nothing("meds", name, e.status == .planned ? "Not marked: it sounds like you still have to take it" : "Not one of your medicines, so nothing is marked") }
+        let took = [nil, .bare].contains(doubt(e))
         let keep = SayRow.Choice(title: "Keep as a note", action: .note(text: upper(e.said.isEmpty ? name : e.said), list: "inbox", remindAt: nil), detail: "Inbox")
         // One from the medicine cabinet, taken when needed.
         let words = SayMatch.spoken(e.name, in: f.sentence)
@@ -362,17 +386,20 @@ struct SayPlan {
             return .ask("medCabinet", item.name, "Not on your schedule. Take \(n) off the medicine cabinet?",
                         [.init(title: "Yes, \(left) left", action: .stock(id: item.id, by: left - item.quantity), detail: "\(left) left"), keep])
         }
-        // "BP ki goli": a medicine for sure, but which?
-        if has(Self.everything.union(Self.single).union(["dawa", "dawai", "goli"]), in: e.name + " " + e.said) {
+        // "BP ki goli", or "mom took hers, I had mine": a medicine for sure, but which?
+        let pointing = !words.isEmpty && Set(words).isSubset(of: ["mine", "it", "that", "them", "same", "both", "wahi", "woh"])
+        if pointing || has(Self.everything.union(Self.single).union(["dawa", "dawai", "goli"]), in: e.name + " " + e.said) {
             let due = f.meds.flatMap { m in near(m, w.kind, w.readings[0]).filter { isOpen(m, $0) }.map { Slot(med: m, time: $0) } }
             if took, !due.isEmpty, due.count <= 3 { return .ask("meds", name, "Which medicine is that?", due.map { choice($0, w, .take, named: true) }) }
+            return .ask("meds", name, "It isn't clear which medicine, so nothing is marked.", [keep])
         }
         return .ask("meds", name, "Not one of your medicines, so nothing is marked.", [keep])
     }
 
     /// Everything due at that time, a row for each.
     private mutating func allDoses(_ e: SayEntry, _ w: SayWhen, one: Bool) -> [SayRow] {
-        let doubt = SayDoubt.about(SayMatch.tokens(e.name).filter { Self.everything.contains($0) || Self.single.contains($0) }, in: f.sentence)
+        if e.status == .planned { return [.nothing("meds", "Medicines", "Not marked: it sounds like you still have to take them")] }
+        let doubt = SayDoubt.about(entry, SayMatch.tokens(e.name).filter { Self.everything.contains($0) || Self.single.contains($0) }, in: sentence, careful: true)
         var rows: [SayRow] = []
         for med in f.meds {
             let open = near(med, w.kind, w.readings[0]).filter { isOpen(med, $0) }
@@ -415,7 +442,7 @@ struct SayPlan {
         let several = meds.count > 1
         let title = several ? upper(named(e)) : meds[0].name
         let words = SayMatch.spoken(e.name, in: f.sentence)
-        let doubt = given ?? SayDoubt.about(words, in: f.sentence)
+        let doubt = given ?? SayDoubt.about(entry, words, in: sentence, careful: true)
         var status = e.status
         // The sentence outranks what was read into it.
         if status == .done || status == .bought || status == .finished || status == .opened {
@@ -436,7 +463,7 @@ struct SayPlan {
         if several { question = "Which one?" }
         else if !sure { question = "Did you mean \(meds[0].name)?" }
         else if doubt == .someoneElse { question = "Was this yours?" }
-        else if doubt == .denied || doubt == .bare { question = "Did you take it?" }
+        else if doubt == .denied || doubt == .bare || doubt == .unsure { question = "Did you take it?" }
         else if open.count > 1 { question = "Which dose?" }
         else if w.loose { question = "Is this the dose?" }
         else if let count, count != meds[0].units, !SayMatch.tokens(meds[0].dose).contains(String(count)) {
@@ -445,7 +472,7 @@ struct SayPlan {
 
         if open.isEmpty {
             if let s = main.first(where: { if case .taken = $0.med.marks[$0.time] { return true } else { return false } }), !several {
-                if case let .taken(at)? = s.med.marks[s.time] { return .nothing("meds", title, "Already marked taken at \(moment(at))") }
+                if case let .taken(at)? = s.med.marks[s.time] { return .nothing("meds", title, "Already marked taken \(moment(at))") }
             }
             if let s = main.first(where: { claimed.contains(DoseSlot(med: $0.med.id, time: $0.time)) }), !several {
                 return .nothing("meds", title, "The \(doseLabel(s.time)) is already covered")
@@ -459,6 +486,12 @@ struct SayPlan {
                 offers += meds.flatMap { m in
                     slots(m, from: f.said, to: f.said.addingTimeInterval(3 * 3600)).filter { isOpen(m, $0) }.prefix(1).map { Slot(med: m, time: $0) }
                 }
+            }
+            if w.kind == .clock {
+                // "Around one", for the dose of ten in the evening: late, and still that one.
+                offers += meds.flatMap { m in
+                    slots(m, from: w.at.addingTimeInterval(-8 * 3600), to: w.at).filter { isOpen(m, $0) }.suffix(1).map { Slot(med: m, time: $0) }
+                }.filter { o in !offers.contains { $0.med.id == o.med.id && $0.time == o.time } }
             }
             if offers.isEmpty { return .nothing("meds", title, answer(meds, w)) }
             return .ask("meds", title, "No dose is due then. Is it one of these?", offers.map { choice($0, w, .take, named: several) })
@@ -491,7 +524,7 @@ struct SayPlan {
     private func answer(_ meds: [SayFacts.Med], _ w: SayWhen) -> String {
         let taken = meds.flatMap { m in m.marks.values.compactMap { mark -> Date? in if case let .taken(t) = mark { return t } else { return nil } } }
             .filter { $0 <= f.said && f.said.timeIntervalSince($0) < 86_400 }.max()
-        if let taken { return "Last marked taken at \(moment(taken))" }
+        if let taken { return "Last marked taken \(moment(taken))" }
         return "No dose was due then, so nothing is marked"
     }
 
@@ -522,7 +555,7 @@ struct SayPlan {
             if !DoseWindow.isMissed(s.time, at: f.said) || status == .missed { choices.append(choice(s, .moment(.now, f.said), .take, title: "I've taken it now")) }
             return .ask("meds", meds.count > 1 || !sure ? s.med.name : title, "Not taken: the \(doseLabel(s.time)) stays open.", choices)
         }
-        return .ask("meds", title, "Which one did you skip?", targets.map { choice($0, w, .skip, named: meds.count > 1) })
+        return .ask("meds", title, status == .skipped ? "Which one did you skip?" : "Which one didn't you take?", targets.map { choice($0, w, .skip, named: meds.count > 1) })
     }
 
     // MARK: Body
@@ -607,11 +640,14 @@ struct SayPlan {
     // MARK: Habits
 
     private mutating func habit(_ e: SayEntry) -> SayRow {
+        // Often named after the habit instead of in your words: then those are looked at.
+        var e = e
+        if SayMatch.spoken(e.name, in: f.sentence).isEmpty, !e.said.isEmpty { e.name = e.said }
         let found = SayMatch.find(e, sentence: f.sentence, in: f.habits, names: { [$0.name] })
         guard !found.items.isEmpty else { return note(e.said.isEmpty ? named(e) : e.said, list: nil) }
         let w = when(e), cal = f.calendar
         let words = SayMatch.spoken(e.name, in: f.sentence)
-        let doubt = SayDoubt.about(words, in: f.sentence)
+        let doubt = self.doubt(e)
         let one = found.items[0], title = found.items.count > 1 ? upper(named(e)) : one.name
         if e.status == .planned { return note(e.said.isEmpty ? named(e) : e.said, list: nil) }
         if e.status != .done || doubt == .denied || doubt == .question { return .nothing("habits", title, "Not ticked") }
@@ -671,9 +707,14 @@ struct SayPlan {
     private func bill(_ e: SayEntry) -> SayRow {
         let found = SayMatch.find(e, sentence: f.sentence, in: f.bills, names: { [$0.name] })
         guard !found.items.isEmpty else { return note(e.said.isEmpty ? named(e) : e.said, list: nil) }
-        let doubt = SayDoubt.about(SayMatch.spoken(e.name, in: f.sentence), in: f.sentence)
+        let doubt = self.doubt(e)
         let one = found.items[0], w = when(e), title = found.items.count > 1 ? upper(named(e)) : one.name
-        if e.status == .planned { return note(e.said.isEmpty ? named(e) : e.said, list: nil) }
+        // "Pay card A tomorrow".
+        if e.status == .planned {
+            var later = e
+            later.name = e.said.isEmpty ? "Pay \(one.name)" : e.said
+            return reminder(later)
+        }
         if e.status != .done || doubt == .denied || doubt == .question { return .nothing("dues", title, "Still open") }
         func day(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated)) }
         func pick(_ b: SayFacts.Bill, _ title: String) -> SayRow.Choice {
@@ -700,7 +741,7 @@ struct SayPlan {
 
     private func stock(_ e: SayEntry) -> SayRow {
         let words = SayMatch.spoken(e.name, in: f.sentence)
-        let doubt = SayDoubt.about(words, in: f.sentence)
+        let doubt = self.doubt(e)
         if e.status == .planned || e.status == .missed || e.status == .skipped || doubt == .denied || doubt == .question {
             return note(e.said.isEmpty ? named(e) : e.said, list: nil)
         }
@@ -765,7 +806,7 @@ struct SayPlan {
         let title = upper(named(e))
         func day(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated).year()) }
         if e.since == true {
-            guard e.status == .done, [nil, .bare].contains(SayDoubt.about(SayMatch.spoken(e.name, in: f.sentence), in: f.sentence)) else { return note(e.said.isEmpty ? title : e.said, list: nil) }
+            guard e.status == .done, [nil, .bare].contains(doubt(e)) else { return note(e.said.isEmpty ? title : e.said, list: nil) }
             let date = f.calendar.startOfDay(for: when(e).at)
             var plain = e
             plain.match = ""
@@ -832,7 +873,7 @@ struct SayPlan {
     private func workout(_ e: SayEntry) -> SayRow {
         guard e.status == .done else { return note(e.said.isEmpty ? named(e) : e.said, list: nil) }
         let title = upper(named(e))
-        let doubt = SayDoubt.about(SayMatch.spoken(e.name, in: f.sentence), in: f.sentence)
+        let doubt = self.doubt(e)
         if doubt == .denied || doubt == .question || doubt == .planned { return note(e.said.isEmpty ? title : e.said, list: nil) }
         let found = exercises(e)
         guard let first = found.found.first else { return note(e.said.isEmpty ? title : e.said, list: nil) }

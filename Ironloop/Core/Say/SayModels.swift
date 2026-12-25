@@ -7,7 +7,7 @@ struct SayRead: Codable, Equatable {
 
 struct SayEntry: Codable, Equatable {
     enum Kind: String, Codable { case meal, dose, workout, body, habit, bill, shopping, stock, reminder, countdown, note }
-    enum Status: String, Codable { case done, skipped, missed, planned, bought, opened, finished }
+    enum Status: String, Codable { case done, skipped, missed, unsure, planned, bought, opened, finished }
 
     var kind: Kind
     /// The part of the sentence it comes from.

@@ -371,6 +371,87 @@ final class SayPlanTests: XCTestCase {
         }
     }
 
+    // MARK: As the assistant really answers
+
+    /// A long dictation without a comma: each clause speaks for itself.
+    func testAnUnpunctuatedRambleKeepsItsPartsApart() {
+        let s = "had two idlis and sambar took my vitamin d and omega walked twenty minutes on the treadmill one point six kilometres remind me to call the plumber at six"
+        let f = facts(s) { $0.meds = [med("Vitamin D3"), med("Omega-3", [9, 21])]; $0.exercises = gym }
+        let r = rows([
+            SayEntry(kind: .meal, said: "had two idlis and sambar", name: "Idlis and sambar"),
+            dose("vitamin d", match: "Vitamin D3", said: "took my vitamin d"), dose("omega", match: "Omega-3", said: "omega"),
+            SayEntry(kind: .workout, said: "walked twenty minutes on the treadmill one point six kilometres", name: "treadmill", match: "Treadmill", minutes: 20, km: 1.6),
+            SayEntry(kind: .reminder, said: "remind me to call the plumber at six", name: "Call the plumber", status: .planned, time_words: "at six", at: "2026-12-26T18:00"),
+        ], f)
+        XCTAssertEqual(r.map(\.state), Array(repeating: .sure, count: 5))
+        XCTAssertEqual(r.map(\.area), ["meals", "meds", "meds", "gym", "lists"])
+    }
+
+    func testOtherPeoplesWordsAndOtherThings() {
+        // The "d" of "pan d nahi li" isn't vitamin D's.
+        let f = facts("didn't take my omega, pan d nahi li, but I did take vitamin d") { $0.meds = [med("Vitamin D3"), med("Omega-3"), med("Pan D")] }
+        let r = rows([dose("omega", .missed, said: "didn't take my omega"), dose("pan d", .missed, said: "pan d nahi li"), dose("vitamin d", said: "I did take vitamin d")], f)
+        assertAsksOrRests(r[0])
+        assertAsksOrRests(r[1])
+        XCTAssertNotNil(marked(r[2]))
+        // A forgotten medicine says nothing about the bill after it.
+        let bill = SayFacts.Bill(name: "Bijli", due: at(28, 0), status: .dueSoon(days: 2))
+        let g = facts("omega bhool gaya, bijli ka bill") { $0.meds = [med("Omega-3")]; $0.bills = [bill] }
+        XCTAssertEqual(rows([dose("omega", .missed, said: "omega bhool gaya"), SayEntry(kind: .bill, said: "bijli ka bill", name: "bijli ka bill")], g)[1].state, .sure)
+    }
+
+    /// The clause the server gives may leave out the very word that matters.
+    func testWordsLeftOutOfTheClauseStillCount() {
+        for (s, said) in [("I did not take vitamin d", "vitamin d"), ("never took vitamin d", "took vitamin d"), ("had poha didn't take vitamin d", "vitamin d"), ("vitamin d nahi li", "vitamin d"),
+                          ("took vitamin d no I didn't", "took vitamin d"), ("took vitamin d and omega, actually no, only omega", "took vitamin d"), ("poha khaya vitamin d aur omega nahi li", "vitamin d")] {
+            let f = facts(s) { $0.meds = [med("Vitamin D3"), med("Omega-3")] }
+            assertAsksOrRests(rows([SayEntry(kind: .meal, said: "had poha", name: "poha"), dose("vitamin d", match: "Vitamin D3", said: said)], f)[1], s)
+        }
+    }
+
+    /// "I think", "not sure", "shayad": whichever side noticed it.
+    func testNotSureAsks() {
+        let d3 = med("Vitamin D3")
+        for (s, said) in [("I think I took my vitamin d in the morning but honestly not sure", "I think I took my vitamin d in the morning but honestly not sure"), ("shayad vitamin d le li", "vitamin d le li"),
+                          ("took vitamin d maybe", "took vitamin d"), ("took vitamin d, not sure though", "took vitamin d, not sure though")] {
+            for status in [SayEntry.Status.done, .unsure] {
+                assertAsksOrRests(rows([dose("vitamin d", match: "Vitamin D3", status, said: said)], facts(s) { $0.meds = [d3] })[0], s)
+            }
+        }
+        // Noticed by the server only.
+        let r = rows([dose("vitamin d", .unsure), SayEntry(kind: .meal, name: "poha", status: .unsure)], facts("took vitamin d, had poha") { $0.meds = [d3] })
+        XCTAssertEqual(r.map(\.state), [.asking, .asking])
+        XCTAssertFalse(r[0].isHeldBack)
+        // Two that share their words: each still counts.
+        let meal = SayEntry(kind: .meal, said: "7 baje dal chawal khaya", name: "Dal chawal", time_words: "7 baje")
+        let two = rows([meal, dose("omega", said: "omega aur vitamin d dono le li"), dose("vitamin d", said: "omega aur vitamin d dono le li")],
+                       facts("aaj 7 baje dal chawal khaya aur omega aur vitamin d dono le li") { $0.meds = [d3, med("Omega-3")] })
+        XCTAssertEqual(two.compactMap { marked($0) }.count, 2)
+    }
+
+    func testALateDoseIsOffered() {
+        let night = med("Atorvastatin", [22])
+        let f = facts("took atorvastatin around 1 am") { $0.meds = [night] }
+        let r = rows([dose("atorvastatin", words: "around 1 am")], f)[0]
+        XCTAssertEqual(r.state, .asking)
+        XCTAssertEqual(r.choices.map(\.action), [.dose(med: night.id, time: at(25, 22), at: at(26, 1), .take)])
+    }
+
+    func testStillToTakeOrPay() {
+        let f = facts("BP ki goli abhi baaki hai, raat wali dawaiyan baad mein, pay card a tomorrow") { $0.bills = [.init(name: "Card A", due: at(28, 0), status: .dueSoon(days: 2))] }
+        let r = rows([dose("BP ki goli", .planned), dose("raat wali dawaiyan", .planned), SayEntry(kind: .bill, said: "pay card a tomorrow", name: "card a", match: "Card A", status: .planned, time_words: "tomorrow")], f)
+        XCTAssertEqual(r.map(\.state), [.nothing, .nothing, .sure])
+        XCTAssertEqual(r[2].action, .note(text: "Pay card a tomorrow", list: "reminder", remindAt: at(27, 9)))
+    }
+
+    func testSkippingOneMealSaysNothingAboutTheNext() {
+        let f = facts("skipped breakfast entirely anyway lunch was rajma chawal at two and a chai at five", said: at(26, 21))
+        let r = rows([SayEntry(kind: .meal, said: "skipped breakfast entirely", name: "Breakfast", status: .skipped), SayEntry(kind: .meal, said: "lunch was rajma chawal at two", name: "Rajma chawal", time_words: "at two", at: "2026-12-26T14:00", slot: "lunch"),
+                      SayEntry(kind: .meal, said: "a chai at five", name: "Chai", time_words: "at five", at: "2026-12-26T17:00")], f)
+        XCTAssertEqual(r[1].action, .meal(title: "Rajma chawal", slot: .lunch, date: at(26, 14), eaten: true))
+        XCTAssertEqual(r[2].action, .meal(title: "Chai", slot: .snack, date: at(26, 17), eaten: true))
+    }
+
     // MARK: Meals
 
     func testMealsLandAtTheirTime() {
@@ -684,8 +765,8 @@ final class SayPlanTests: XCTestCase {
     }
 
     func testSentencesWithPointsAndCommas() {
-        XCTAssertNil(SayDoubt.about(["d"], in: "weight 73.2, took vitamin d"))
-        XCTAssertEqual(SayDoubt.about(["omega"], in: "Took vitamin D. Omega nahi li."), .denied)
+        XCTAssertNil(SayDoubt.about(nil, ["vitamin", "d"], in: SayDoubt.Sentence("weight 73.2, took vitamin d")))
+        XCTAssertEqual(SayDoubt.about(nil, ["omega"], in: SayDoubt.Sentence("Took vitamin D. Omega nahi li.")), .denied)
         XCTAssertEqual(SayMatch.distance("metfromin", "metformin"), 1)
         XCTAssertEqual(SayMatch.distance("", "abc"), 3)
     }

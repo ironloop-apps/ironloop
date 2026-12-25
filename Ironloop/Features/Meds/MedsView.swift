@@ -237,8 +237,11 @@ struct MedsView: View {
                             .tint(tint)
                     }
                 }
-                .swipeActions(edge: .trailing) {
-                    if state == .skipped {
+                // Never by one long swipe: a dose skipped by accident is easily overlooked.
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if isTaken {
+                        EmptyView()
+                    } else if state == .skipped {
                         Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                             .tint(.secondary)
                     } else {
@@ -358,6 +361,9 @@ private struct DoseRow: View {
         .contextMenu {
             if isTaken {
                 Button("Undo", systemImage: "arrow.uturn.backward") { onAction(.undo) }
+            } else if state == .skipped {
+                Button("Undo", systemImage: "arrow.uturn.backward") { onAction(.undo) }
+                Button("Taken", systemImage: "checkmark") { onAction(.take) }
             } else {
                 Button("Taken", systemImage: "checkmark") { onAction(.take) }
                 Button("Skip this dose", systemImage: "forward") { onAction(.skip) }

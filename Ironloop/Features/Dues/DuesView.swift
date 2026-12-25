@@ -212,14 +212,10 @@ struct DuesView: View {
 
     private func markPaid(_ row: Row) {
         if row.status == .paid {
-            // Only this one is unpaid again, not the ones before it.
-            row.item.paidCycle = row.item.repeatRule == .none ? nil : row.item.rule.occurrence(before: row.due)
-            row.item.paidAt = nil
+            DueActions.markUnpaid(row.item, due: row.due, context: context)
         } else {
-            row.item.paidCycle = row.due
-            row.item.paidAt = .now
+            DueActions.markPaid(row.item, due: row.due, context: context)
         }
-        try? context.save()
         Task { await DueCalendar.sync(context: context) }
     }
 

@@ -11,18 +11,22 @@ enum Shopping {
 
     /// Adds "Buy <name>" unless an open entry already mentions it. Returns true when added.
     @discardableResult
-    static func add(_ name: String, context: ModelContext) -> Bool {
+    static func add(_ name: String, context: ModelContext) -> Bool { entry(name, context: context) != nil }
+
+    /// The same, with the entry it made; nil when it was already there.
+    static func entry(_ name: String, context: ModelContext) -> CaptureItem? {
         let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty else { return false }
+        guard !n.isEmpty else { return nil }
         let open = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { !$0.done }))) ?? []
         let wanted = open.filter { ShoppingLogic.isShopping($0.text, onShoppingList: $0.bucketRaw == listKey) }
-        if ShoppingLogic.alreadyListed(n, in: wanted.map(\.text)) { return false }
+        if ShoppingLogic.alreadyListed(n, in: wanted.map(\.text)) { return nil }
         CaptureLists.seedIfNeeded(context)
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>())) ?? []
         let key = lists.contains { $0.key == listKey } ? listKey : CaptureBucket.inbox.rawValue
-        context.insert(CaptureItem(text: line(for: n), list: key))
+        let item = CaptureItem(text: line(for: n), list: key)
+        context.insert(item)
         try? context.save()
-        return true
+        return item
     }
 
     /// Restocked: ticks off the open "Buy <name>" entry, so the list only holds what's still needed.

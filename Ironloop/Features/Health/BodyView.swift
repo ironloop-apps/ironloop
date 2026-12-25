@@ -148,6 +148,9 @@ struct BodyEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
     let kind: BodyKind
     let last: BodyReading?
+    /// The reading being corrected. It is replaced by a new one, so Apple Health swaps it too.
+    var editing: BodyReading?
+    var onReplace: (BodyReading) -> Void = { _ in }
 
     @State private var value: Double = 0
     @State private var value2: Double = 80
@@ -207,8 +210,9 @@ struct BodyEntrySheet: View {
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
-                value = last?.value ?? kind.start
-                value2 = last?.value2 ?? 80
+                value = (editing ?? last)?.value ?? kind.start
+                value2 = (editing ?? last)?.value2 ?? 80
+                if let editing { date = editing.date }
                 initial = currentSnapshot
             }
         }
@@ -218,8 +222,13 @@ struct BodyEntrySheet: View {
     private func save() {
         guard !saving else { return }
         saving = true
-        context.insert(BodyReading(kind: kind, value: value, value2: kind == .bloodPressure ? value2 : nil, date: date))
+        if editing != nil, !hasChanges { return dismiss() }
+        let new = BodyReading(kind: kind, value: value, value2: kind == .bloodPressure ? value2 : nil, date: date)
+        let old = context.still(editing)
+        if let old { context.delete(old) }
+        context.insert(new)
         try? context.save()
+        if editing != nil { onReplace(new) }
         dismiss()
     }
 

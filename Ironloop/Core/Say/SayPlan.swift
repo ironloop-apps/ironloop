@@ -118,7 +118,7 @@ struct SayPlan {
         }
         var r = row
         r.state = .asking
-        r.question = "Still log this?"
+        r.question = SayRow.stillLog
         r.choices = [.init(title: "Log it", action: action, detail: row.detail)]
         r.action = nil
         return r
@@ -221,13 +221,18 @@ struct SayPlan {
 
     // MARK: Meals
 
+    private static let mealWords: Set<String> = [
+        "breakfast", "brunch", "lunch", "dinner", "supper", "snack", "snacks", "nashta", "nashte", "naashta", "khana", "khane", "tiffin", "नाश्ता", "खाना",
+    ].reduce(into: []) { $0.insert(SayMatch.tokens($1).joined()) }
+
     private func meal(_ e: SayEntry) -> SayRow {
         let title = upper(named(e))
         if e.status == .skipped || e.status == .missed { return note(e.said.isEmpty ? title : e.said, list: nil) }
         let ahead = e.status == .planned
         let doubt = SayDoubt.about(SayMatch.spoken(e.name, in: f.sentence), in: f.sentence)
         let w = when(e, ahead: ahead)
-        let asked = e.slot.flatMap(MealSlot.init(rawValue:))
+        // Only a meal that was named: otherwise the time of day says which it was.
+        let asked = has(Self.mealWords, in: f.sentence) ? e.slot.flatMap(MealSlot.init(rawValue:)) : nil
         if ahead {
             guard asked != nil || w.kind != .now else { return note(e.said.isEmpty ? title : e.said, list: nil) }
             let day = w.kind == .now ? f.said : w.at
@@ -265,7 +270,7 @@ struct SayPlan {
 
     /// Words that mean everything due, and no medicine in particular.
     private static let everything: Set<String> = [
-        "med", "meds", "medicine", "medicines", "medication", "medications", "dawa", "dawai", "dawaiyan", "dava", "davai", "dawaiya", "pills", "tablets", "goliyan", "goliya", "capsules", "doses", "supplements",
+        "med", "meds", "medicine", "medicines", "medication", "medications", "dawa", "dawai", "dawaiyan", "dava", "davai", "dawaiya", "pills", "tablets", "goliyan", "goliya", "capsules", "doses", "supplements", "everything",
     ]
     private static let single: Set<String> = ["pill", "tablet", "goli", "capsule", "dose", "supplement"]
     private static let vague: Set<String> = [
@@ -409,7 +414,7 @@ struct SayPlan {
         var status = e.status
         // The sentence outranks what was read into it.
         if status == .done || status == .bought || status == .finished || status == .opened {
-            if doubt == .planned { status = .planned } else if doubt == .denied { status = .missed } else { status = .done }
+            status = doubt == .planned ? .planned : .done
         }
         if status == .planned { return .nothing("meds", title, "Not marked: it sounds like you still have to take it") }
         if doubt == .question { return .nothing("meds", title, answer(meds, w)) }
@@ -458,7 +463,12 @@ struct SayPlan {
             question = "You marked one taken at \(clock(recent)). Is this another dose?"
         }
         guard question.isEmpty else {
-            return .ask("meds", title, question, open.map { choice($0, w, .take, named: several || !sure) })
+            var choices = open.map { choice($0, w, .take, named: several || !sure) }
+            if doubt == .denied, open.count == 1 {
+                choices[0].title = "Yes, \(moment(open[0].time))"
+                choices.append(choice(open[0], w, .skip, title: "No, skipped"))
+            }
+            return .ask("meds", title, question, choices)
         }
         let s = open[0], c = choice(s, w, .take)
         claimed.insert(DoseSlot(med: s.med.id, time: s.time))
@@ -793,9 +803,9 @@ struct SayPlan {
 
     /// The exercise, or the few it can be.
     private func exercises(_ e: SayEntry) -> (found: [SayFacts.Exercise], sure: Bool) {
-        let words = Set(SayMatch.spoken(e.name, in: f.sentence))
+        let said = SayMatch.spoken(e.name, in: f.sentence), words = Set(said)
         for m in Self.machines where !m.words.isDisjoint(with: words) {
-            let own = f.exercises.filter { $0.id.hasPrefix(ExerciseLibrary.customPrefix) && $0.measure == .minutes && SayMatch.fit(Array(words), $0.name) == .words }
+            let own = f.exercises.filter { $0.id.hasPrefix(ExerciseLibrary.customPrefix) && $0.measure == .minutes && SayMatch.fit(said, $0.name) == .words }
             if own.count == 1 { return (own, true) }
             let all = m.ids.compactMap { id in f.exercises.first { $0.id == id } }
             let used = all.filter(\.yours)
@@ -809,7 +819,7 @@ struct SayPlan {
         plain.match = ""
         let any = SayMatch.find(plain, sentence: f.sentence, in: f.exercises, names: names)
         // The library has a dozen squats: its shortest names are the plain ones.
-        let exact = any.items.filter { x in names(x).contains { Set(SayMatch.tokens($0).flatMap { NameMatch.forms($0) }).isSuperset(of: words) && SayMatch.tokens($0).count == words.count } }
+        let exact = any.items.filter { names($0).contains { SayMatch.isWhole(said, $0) } }
         if exact.count == 1 { return (exact, true) }
         return (any.items.sorted { $0.name.count < $1.name.count }, any.sure)
     }

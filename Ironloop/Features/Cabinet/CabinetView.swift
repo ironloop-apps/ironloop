@@ -238,17 +238,7 @@ private struct ItemRow: View {
 
     @Environment(\.modelContext) private var context
 
-    private func change(_ by: Int) {
-        let before = item.quantity
-        item.quantity = max(0, item.quantity + by)
-        item.updatedAt = .now
-        if ShoppingLogic.justWentLow(before: before, after: item.quantity, lowAt: item.lowAt) {
-            Shopping.add(item.name, context: context)
-        } else if ShoppingLogic.justRestocked(before: before, after: item.quantity, lowAt: item.lowAt) {
-            Shopping.bought(item.name, context: context)
-        }
-        try? context.save()
-    }
+    private func change(_ by: Int) { CabinetActions.change(item, by: by, context: context) }
 }
 
 private struct StatusPill: View {

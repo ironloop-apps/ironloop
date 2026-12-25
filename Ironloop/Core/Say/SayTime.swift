@@ -155,6 +155,11 @@ enum SayTime {
                 else if let c = clock(w) {
                     guard hour == nil else { return nil }
                     hour = c.0; minute = c.1
+                    // "9 15", as dictation writes it.
+                    if !w.contains(":"), !w.contains("."), let m = next(), m.count == 2, let n = Int(m), (10...59).contains(n) {
+                        minute = n
+                        i += 1
+                    }
                     // "for 20 minutes" says how long, not when.
                     if let n = next(), minuteWords.contains(n) || hourWords.contains(n) || dayWords.contains(n) { return nil }
                 } else if !small.contains(w) { return nil }

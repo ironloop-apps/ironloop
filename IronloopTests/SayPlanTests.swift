@@ -212,6 +212,14 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(rows([dose("vitamin D", .skipped)], early)[0].state, .asking)
     }
 
+    /// Read as taken, though the sentence has a "not" in it.
+    func testANotNearbyIsAskedAbout() {
+        let f = facts("took vitamin D not omega") { $0.meds = [med("Vitamin D3"), med("Omega-3")] }
+        let r = rows([dose("vitamin D")], f)[0]
+        XCTAssertEqual(r.question, "Did you take it?")
+        XCTAssertEqual(r.choices.map(\.action), [.dose(med: f.meds[0].id, time: nine, at: f.said, .take), .dose(med: f.meds[0].id, time: nine, at: f.said, .skip)])
+    }
+
     func testMarkedTakenButYouSayYouDidnt() {
         let f = facts("didn't take my vitamin D") { $0.meds = [med("Vitamin D3", marks: [nine: .taken(at(26, 9, 1))])] }
         let r = rows([dose("vitamin D", .missed)], f)[0]
@@ -283,7 +291,7 @@ final class SayPlanTests: XCTestCase {
 
     func testAllOfThem() {
         let meds = [med("Vitamin D3"), med("Omega-3", [9, 21]), med("Cetirizine", [22])]
-        for words in ["my meds", "medicines", "sab dawaiyan", "all my pills"] {
+        for words in ["my meds", "medicines", "sab dawaiyan", "all my pills", "everything"] {
             let r = rows([dose(words)], facts("took \(words)") { $0.meds = meds })
             XCTAssertEqual(r.compactMap { marked($0)?.time }, [nine, nine], words)
         }
@@ -354,6 +362,7 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(meal("had dosa for breakfast", SayEntry(kind: .meal, name: "Dosa", slot: "breakfast"), at(26, 13)), .meal(title: "Dosa", slot: .breakfast, date: nine, eaten: true))
         XCTAssertEqual(meal("had pizza yesterday evening", SayEntry(kind: .meal, name: "Pizza", time_words: "yesterday evening"), at(26, 13)), .meal(title: "Pizza", slot: .snack, date: at(25, 18), eaten: true))
         XCTAssertEqual(meal("kal raat biryani khayi", SayEntry(kind: .meal, name: "Biryani", time_words: "kal raat"), at(26, 13)), .meal(title: "Biryani", slot: .dinner, date: at(25, 21), eaten: true))
+        XCTAssertEqual(meal("had poha", SayEntry(kind: .meal, name: "Poha", slot: "breakfast"), at(26, 20)), .meal(title: "Poha", slot: .dinner, date: at(26, 20), eaten: true), "breakfast was never said")
         XCTAssertEqual(meal("lunch at 2, rajma rice", SayEntry(kind: .meal, name: "Rajma rice", time_words: "at 2", slot: "lunch"), at(26, 16)), .meal(title: "Rajma rice", slot: .lunch, date: at(26, 14), eaten: true))
         XCTAssertEqual(meal("pasta for dinner tonight", SayEntry(kind: .meal, name: "Pasta", status: .planned, time_words: "tonight", slot: "dinner"), at(26, 13)), .meal(title: "Pasta", slot: .dinner, date: at(26, 20), eaten: false))
     }
@@ -444,6 +453,9 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(r.action, .workout(SayWorkout(exerciseID: "goblet-squat", reps: 10, sets: 3, weight: 16, end: at(26, 19), duration: 450)))
         XCTAssertEqual(move("squats 3x10 at 16 kg") { $0.name = "squats"; $0.sets = 3; $0.reps = 10; $0.load = 16; $0.load_unit = "kg" }.title, "Goblet Squat", "the one you do")
         XCTAssertEqual(move("10 pushups") { $0.name = "push ups"; $0.reps = 10 }.title, "Push-up")
+        XCTAssertEqual(move("10 pull ups", { $0.name = "pull ups"; $0.reps = 10 }) {
+            $0.exercises = [.init(id: "db.Weighted_Pull_Ups", name: "Weighted Pull Ups", measure: .weightReps), .init(id: "pull-up", name: "Pull-up", measure: .reps)]
+        }.title, "Pull-up")
         XCTAssertEqual(move("10 push ups") { $0.name = "push ups"; $0.reps = 10 }.state, .sure)
         XCTAssertEqual(move("plank for 1 minute") { $0.name = "plank"; $0.minutes = 1 }.detail, "60 sec")
         XCTAssertEqual(move("goblet squats 10 reps") { $0.name = "goblet squats"; $0.reps = 10 }.question, "With how much weight?")
@@ -617,6 +629,36 @@ final class SayPlanTests: XCTestCase {
         // What is on file must come back as it was: an answer may be acted on days later.
         let s = Saying(text: "x", at: nine, phase: .done, rows: rows([dose("omega")], facts("took omega") { $0.meds = [med("Omega-3")] }), doneAt: nine)
         XCTAssertEqual(try JSONDecoder().decode(Saying.self, from: JSONEncoder().encode(s)), s)
+    }
+
+    /// Written by another version: the card may be gone, a sentence nobody has read yet never is.
+    func testTheFileOutlivesAnUpdate() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SayStore(fileURL: folder.appendingPathComponent("Say/sayings.json"))
+        XCTAssertEqual(store.load(), [])
+        let all = [Saying(text: "had poha", at: nine, phase: .reading, answerID: "a"), Saying(text: "buy eggs", at: nine, phase: .waiting)]
+        XCTAssertTrue(store.save(all))
+        XCTAssertEqual(store.load(now: nine), all)
+        let text = try String(contentsOf: store.fileURL, encoding: .utf8).replacingOccurrences(of: #""late":false"#, with: #""late":"never""#)
+        try Data(text.utf8).write(to: store.fileURL)
+        XCTAssertEqual(store.load(now: nine).map(\.text), ["had poha", "buy eggs"])
+        XCTAssertEqual(store.load(now: nine).map(\.phase), [.waiting, .waiting])
+        XCTAssertTrue(store.save([]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
+    }
+
+    /// The sentence the UI tests type.
+    func testTheSample() throws {
+        let f = facts(SaySamples.sentence) {
+            $0.meds = [med("Magnesium"), med("Iron"), med("Iron with folic acid")]
+            $0.exercises = gym
+            $0.lastWeight = 73.1
+        }
+        let r = rows(try XCTUnwrap(SaySamples.read(SaySamples.sentence)).entries, f)
+        XCTAssertEqual(r.map(\.state), [.sure, .sure, .asking, .sure, .sure, .sure])
+        XCTAssertEqual(r[2].choices.count, 2)
+        XCTAssertNil(SaySamples.read("buy eggs"))
     }
 
     func testSentencesWithPointsAndCommas() {

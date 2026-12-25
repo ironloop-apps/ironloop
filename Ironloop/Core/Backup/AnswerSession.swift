@@ -1155,6 +1155,8 @@ final class AnswerCenter {
             } else {
                 // Non-restorable records are discarded when no screen is waiting; never notify.
                 store.remove(id: id)
+                // What was said is logged right here, at the time it was said, not hours later.
+                if record.kind == .say { SayEngine.shared.arrived(id: id, data: data) }
             }
             return false
         }

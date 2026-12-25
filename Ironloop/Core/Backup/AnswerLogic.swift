@@ -21,10 +21,15 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
     case dueScan
     case gymAdvice
     case captureSort
+    case say
 
-    var shouldNotify: Bool { self != .captureSort }
+    /// "Say it once" speaks for itself, and only when it has to ask something: see `SayNotifier`.
+    var shouldNotify: Bool { self != .captureSort && self != .say }
 
     var isRestorable: Bool { self == .ask || self == .mealPlan }
+
+    /// Wanted even when the app was closed meanwhile and no screen waits for it.
+    var isWantedLater: Bool { isRestorable || self == .say }
 
     var notificationBody: String {
         switch self {
@@ -39,7 +44,7 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
         case .productScan: "Product scan"
         case .dueScan: "Due scan"
         case .gymAdvice: "Gym coach"
-        case .captureSort: ""
+        case .captureSort, .say: ""
         }
     }
 
@@ -56,7 +61,7 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
         case .productScan: "homeCabinet"
         case .dueScan: "dues"
         case .gymAdvice: "gym"
-        case .captureSort: ""
+        case .captureSort, .say: ""
         }
     }
 }
@@ -269,7 +274,7 @@ enum AnswerLogic {
     /// A relaunched app with no screen waiting throws a finished lab, recipe or scan answer away,
     /// so it stops polling for one at once and tells the server, instead of waiting up to 30 minutes.
     static func unwaitedDecision(kind: AnswerKind, hasWaiter: Bool, statusCode: Int?) -> AnswerUnwaitedDecision {
-        guard !hasWaiter, !kind.isRestorable else { return .carryOn }
+        guard !hasWaiter, !kind.isWantedLater else { return .carryOn }
         return .discard(sendDelete: statusCode != 200)
     }
 

@@ -141,6 +141,10 @@ struct SayRow: Codable, Equatable, Identifiable {
     var choices: [Choice] = []
     var ref: SayRef?
 
+    /// Only waiting for your OK because it was said long ago.
+    var isHeldBack: Bool { state == .asking && question == Self.stillLog }
+    static let stillLog = "Still log this?"
+
     static func sure(_ area: String, _ title: String, _ detail: String, _ action: SayAction) -> SayRow {
         SayRow(area: area, title: title, detail: detail, action: action)
     }
@@ -164,7 +168,6 @@ struct Saying: Codable, Equatable, Identifiable {
         case done
     }
 
-    /// Also the answer's id on the server, so asking again after the app was closed finds the same one.
     var id = UUID()
     var text: String
     var at: Date
@@ -175,7 +178,11 @@ struct Saying: Codable, Equatable, Identifiable {
     var late = false
     /// It couldn't be read, so it became an ordinary note.
     var noteID: UUID?
+    /// The answer's id on the server while it is being read, so that after the app was closed the
+    /// same answer is found instead of a new one asked for.
+    var answerID: String?
+    /// The server was reached but busy, rather than out of reach.
+    var busy: Bool?
 
-    var answerID: String { id.uuidString.lowercased() }
     var asks: Bool { rows.contains { $0.state == .asking } }
 }

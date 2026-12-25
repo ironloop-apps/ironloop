@@ -7,7 +7,7 @@ import FoundationNetworking
 /// isn't set up or can't be reached.
 enum ServerAPI {
     enum Failure: LocalizedError {
-        case notConfigured, unreachable, busy, pageUnreadable, badToken, oddAnswer
+        case notConfigured, unreachable, busy, pageUnreadable, badToken, oddAnswer, notThere
 
         var errorDescription: String? {
             switch self {
@@ -15,6 +15,7 @@ enum ServerAPI {
             case .unreachable: "Couldn't reach your server. Check your connection and try again."
             case .badToken: "Your server didn't accept the access token. Check it in Settings."
             case .oddAnswer: "Something went wrong on your server. Try again in a moment."
+            case .notThere: "Your server doesn't know this yet. Update it to use this."
             case .busy: "Claude is busy. Try again in a moment."
             case .pageUnreadable: "Couldn't open that page. Try a screenshot of the recipe instead."
             }
@@ -37,6 +38,36 @@ enum ServerAPI {
         let now = AskStamp.time(written)
         let body: [String: Any] = ["text": text, "now": now, "lists": lists.map { ["key": $0.key, "name": $0.name] }]
         return try await post("v1/capture/sort", body, kind: .captureSort, notify: false, persist: false)
+    }
+
+    /// The names of your own things, and nothing else about them: the sentence can only mean what is
+    /// on these lists. Which dose or which bill it is, is worked out on the phone.
+    struct SayNames {
+        var medicines: [String] = []
+        var habits: [String] = []
+        var bills: [String] = []
+        var exercises: [String] = []
+        var lists: [ListInfo] = []
+
+        /// What the server takes.
+        static let most = 200, longest = 80
+    }
+
+    /// Splits one sentence into entries. `answerID` is the one an earlier try got, from before the
+    /// app was closed: the server then hands over the answer it already has.
+    static func say(_ text: String, said: Date, names: SayNames, answerID: String?,
+                    onAnswerID: @escaping @MainActor @Sendable (String) -> Void) async throws -> SayRead {
+        if testing {
+            try await Task.sleep(nanoseconds: 700_000_000)
+            guard let read = SaySamples.read(text) else { throw Failure.notThere }
+            return read
+        }
+        func short(_ all: [String]) -> [String] { all.prefix(SayNames.most).map { String($0.prefix(SayNames.longest)) } }
+        return try await post("v1/say", [
+            "text": text, "now": AskStamp.time(said),
+            "medicines": short(names.medicines), "habits": short(names.habits), "bills": short(names.bills), "exercises": short(names.exercises),
+            "lists": names.lists.map { ["key": $0.key, "name": $0.name] },
+        ] as [String: Any], timeout: 90, kind: .say, notify: false, answerID: answerID, onAnswerID: onAnswerID)
     }
 
     struct Advice: Decodable { let answer: String }
@@ -330,7 +361,9 @@ enum ServerAPI {
         question: String? = nil,
         notify: Bool = true,
         persist: Bool = true,
-        retryKeyBody: [String: Any]? = nil
+        retryKeyBody: [String: Any]? = nil,
+        answerID given: String? = nil,
+        onAnswerID: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
         let bodyData = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
@@ -343,7 +376,9 @@ enum ServerAPI {
         req.httpBody = bodyData
         let hasPhotos = !(body["images"] as? [String] ?? []).isEmpty
         #if canImport(UIKit)
-        let (answerID, retryStarted) = await AnswerCenter.shared.retryID(for: retryKey)
+        let kept = await AnswerCenter.shared.retryID(for: retryKey)
+        let answerID = given ?? kept.id, retryStarted = given == nil ? kept.started : Date()
+        await onAnswerID?(answerID)
         req.setValue(answerID, forHTTPHeaderField: "X-Answer-Id")
         let (data, status) = try await AnswerCenter.shared.performPost(
             request: req,
@@ -404,6 +439,8 @@ enum ServerAPI {
         case 401: throw Failure.badToken
         case 503: throw Failure.busy
         case 422: throw Failure.pageUnreadable
+        // An older server, without this path.
+        case 404, 405: throw Failure.notThere
         default: throw Failure.oddAnswer
         }
     }

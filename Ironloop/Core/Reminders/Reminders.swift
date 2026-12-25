@@ -27,6 +27,20 @@ enum MedActions {
         MedNotifier.reschedule(context: context)
         return true
     }
+
+    /// Whatever you added last time for this medicine; packs are usually the same size.
+    static func lastRefillKey(_ med: Medication) -> String { "refill.last.\(med.id.uuidString)" }
+
+    /// A new pack. Fewer than none takes one back that was added by mistake.
+    static func refill(_ med: Medication, by added: Int, context: ModelContext) {
+        DoseSync.refill(med, by: added, context: context)
+        if added > 0 {
+            UserDefaults.standard.set(added, forKey: lastRefillKey(med))
+            Shopping.bought(med.name, context: context)
+        }
+        try? context.save()
+        MedNotifier.reschedule(context: context)
+    }
 }
 
 /// Notification buttons, so most things can be done from the lock screen without opening the app.

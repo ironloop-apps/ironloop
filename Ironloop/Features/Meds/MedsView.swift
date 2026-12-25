@@ -385,8 +385,7 @@ private struct RestockView: View {
 
     private var hasChanges: Bool { added != initialAdded }
 
-    /// Whatever you added last time for this medicine; packs are usually the same size.
-    private var lastKey: String { "refill.last.\(med.id.uuidString)" }
+    private var lastKey: String { MedActions.lastRefillKey(med) }
     private var unitWord: String { med.form == .tablet || med.form == .capsule ? med.form.title.lowercased() + "s" : "units" }
     private var choices: [Int] {
         var list: [Int] = []
@@ -441,11 +440,7 @@ private struct RestockView: View {
     private func save() {
         guard !saving else { return }
         saving = true
-        DoseSync.refill(med, by: added, context: context)
-        UserDefaults.standard.set(added, forKey: lastKey)
-        Shopping.bought(med.name, context: context)
-        try? context.save()
-        MedNotifier.reschedule(context: context)
+        MedActions.refill(med, by: added, context: context)
         dismiss()
     }
 }

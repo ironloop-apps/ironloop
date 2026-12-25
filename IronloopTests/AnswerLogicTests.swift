@@ -279,6 +279,21 @@ final class AnswerLogicTests: XCTestCase {
         }
     }
 
+    /// What you said is still wanted when the app was closed on it, without a notice of its own.
+    func testWhatWasSaidIsWaitedForAfterARelaunch() {
+        for status in [200, 202, 503] {
+            XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: .say, hasWaiter: false, statusCode: status), .carryOn)
+        }
+        XCTAssertFalse(AnswerKind.say.shouldNotify)
+        XCTAssertFalse(AnswerKind.say.isRestorable)
+    }
+
+    func testAnOlderServerSaysItDoesntKnowThePath() {
+        for (status, want) in [(404, ServerAPI.Failure.notThere), (405, .notThere), (502, .oddAnswer), (503, .busy), (401, .badToken)] {
+            XCTAssertThrowsError(try ServerAPI.decodeResponse(data: Data(), statusCode: status) as SayRead) { XCTAssertEqual($0 as? ServerAPI.Failure, want) }
+        }
+    }
+
     func testOlderServer405KeepsPreviousBehaviour() {
         XCTAssertEqual(
             AnswerLogic.pollDecision(

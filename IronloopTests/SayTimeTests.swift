@@ -39,6 +39,7 @@ final class SayTimeTests: XCTestCase {
         check("at 14:05", at(26, 14, 5), said: at(26, 15))
         check("subah 8 baje", at(26, 8), said: at(26, 23))
         check("8 in the evening", at(26, 20), said: at(26, 23))
+        check("at 9 15", at(26, 9, 15), said: at(26, 10))
         check("half past 8", at(26, 8, 30), said: at(26, 10))
         check("quarter to 1", at(26, 12, 45), said: at(26, 13))
         check("yesterday at 2", at(25, 14), said: at(26, 10))
@@ -122,7 +123,7 @@ final class SayTimeTests: XCTestCase {
     }
 
     func testHalfUnderstoodIsNotUnderstood() {
-        for words in ["", "for 20 minutes", "on 12 March", "next week", "when Sam came", "two baje", "at 25", "at 9:75", "9 10", "the day the lights went out"] {
+        for words in ["", "for 20 minutes", "on 12 March", "next week", "when Sam came", "two baje", "at 25", "at 9:75", "9 5", "the day the lights went out"] {
             XCTAssertNil(read(words, said: at(26, 15)), words)
         }
     }

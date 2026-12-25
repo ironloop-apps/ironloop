@@ -52,3 +52,21 @@ final class DueItem {
 
     func current(now: Date = .now) -> (due: Date, status: DueStatus) { rule.current(now: now, paidFor: paidCycle) }
 }
+
+/// Marking a bill paid, and taking that back, from every place that can. The calendar is brought in
+/// line afterwards with `DueCalendar.sync`.
+@MainActor
+enum DueActions {
+    static func markPaid(_ item: DueItem, due: Date, at: Date = .now, context: ModelContext) {
+        item.paidCycle = due
+        item.paidAt = at
+        try? context.save()
+    }
+
+    /// Only this one is unpaid again, not the ones before it.
+    static func markUnpaid(_ item: DueItem, due: Date, context: ModelContext) {
+        item.paidCycle = item.repeatRule == .none ? nil : item.rule.occurrence(before: due)
+        item.paidAt = nil
+        try? context.save()
+    }
+}

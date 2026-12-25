@@ -50,6 +50,14 @@ enum SayMatch {
         return words.filter { !NameMatch.forms($0).isDisjoint(with: all) }
     }
 
+    /// The words are the name, all of it: "pull ups" for Pull-up, not for Weighted Pull Ups.
+    static func isWhole(_ words: [String], _ name: String) -> Bool {
+        let have = tokens(name)
+        if !NameMatch.forms(words.joined()).isDisjoint(with: NameMatch.forms(have.joined())) { return true }
+        let forms = Set(have.flatMap { NameMatch.forms($0) })
+        return have.count == words.count && words.allSatisfy { !NameMatch.forms($0).isDisjoint(with: forms) }
+    }
+
     static func fit(_ words: [String], _ name: String) -> Fit? {
         let have = tokens(name)
         guard !words.isEmpty else { return nil }

@@ -25,6 +25,18 @@ enum CountdownLogic {
         return ["birthday", "bday", "anniversary", "diwali", "holi", "christmas", "new year"].contains { t.contains($0) }
     }
 
+    /// An icon that fits, out of those the form offers.
+    static func symbol(for title: String) -> String {
+        let words = Set(title.lowercased().split { !$0.isLetter }.map(String.init))
+        let known: [(Set<String>, String)] = [
+            (["birthday", "bday"], "birthday.cake.fill"), (["wedding", "anniversary", "shaadi"], "heart.fill"),
+            (["trip", "flight", "holiday", "vacation", "travel"], "airplane"), (["exam", "exams", "graduation", "result", "results"], "graduationcap.fill"),
+            (["haircut", "hair"], "scissors"), (["gym", "marathon", "race"], "dumbbell.fill"), (["car", "bike", "service"], "car.fill"),
+            (["party", "diwali", "holi", "christmas"], "party.popper.fill"), (["home", "house", "filter", "bedsheet", "bedsheets"], "house.fill"),
+        ]
+        return known.first { !$0.0.isDisjoint(with: words) }?.1 ?? "star.fill"
+    }
+
     static func label(days: Int, since: Bool) -> String {
         if since { return days == 0 ? "Today" : "\(abs(days)) day\(abs(days) == 1 ? "" : "s") ago" }
         switch days {

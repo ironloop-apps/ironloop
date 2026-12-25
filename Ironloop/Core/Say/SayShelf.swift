@@ -54,8 +54,8 @@ enum SayShelf {
     /// One sentence: what is logged, what was already so, and what is left to settle.
     static func spoken(_ rows: [SayRow]) -> String {
         let logged = rows.filter { $0.state == .logged }.map { r in
-            // A medicine is always said with its dose, so a wrong one is heard.
-            ["meds", "body", "gym"].contains(r.area) ? "\(r.title) (\(r.detail.replacingOccurrences(of: " · ", with: ", ").lowercasedFirst))" : r.title
+            // A medicine is always said with its dose, a reminder with its time: so a wrong one is heard.
+            ["meds", "body", "gym", "countdowns"].contains(r.area) || r.detail.hasPrefix("Reminder ") ? "\(r.title) (\(r.detail.replacingOccurrences(of: " · ", with: ", ").lowercasedFirst))" : r.title
         }
         let nothing = rows.filter { $0.state == .nothing }.map { "\($0.title): \($0.detail.lowercasedFirst)" }
         let asks = rows.filter { $0.state == .asking }

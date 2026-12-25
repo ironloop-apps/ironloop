@@ -30,6 +30,22 @@ final class CabinetItem {
     var kind: CabinetKind { CabinetKind(rawValue: kindRaw) ?? .home }
 }
 
+@MainActor
+enum CabinetActions {
+    /// More or fewer of something. Running low puts it on the shopping list, restocking takes it off.
+    static func change(_ item: CabinetItem, by: Int, context: ModelContext) {
+        let before = item.quantity
+        item.quantity = max(0, item.quantity + by)
+        item.updatedAt = .now
+        if ShoppingLogic.justWentLow(before: before, after: item.quantity, lowAt: item.lowAt) {
+            Shopping.add(item.name, context: context)
+        } else if ShoppingLogic.justRestocked(before: before, after: item.quantity, lowAt: item.lowAt) {
+            Shopping.bought(item.name, context: context)
+        }
+        try? context.save()
+    }
+}
+
 /// Which cabinet an item lives in. The two never mix on screen.
 enum CabinetKind: String, Codable, CaseIterable {
     case medical, home

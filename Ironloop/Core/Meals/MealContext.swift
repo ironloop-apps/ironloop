@@ -81,6 +81,13 @@ enum MealActions {
         try? context.save()
     }
 
+    /// Back to how it was planned.
+    static func markNotEaten(_ meal: Meal, planned: Date, context: ModelContext) {
+        meal.eaten = false
+        meal.date = planned
+        try? context.save()
+    }
+
     static func meal(from read: ServerAPI.MealRead, slot: MealSlot, date: Date) -> Meal {
         let m = Meal(title: read.title, slot: slot, date: date)
         m.items = read.items.map { MealItem(name: $0.name, amount: $0.amount, kcal: $0.kcal, protein: $0.protein_g, carbs: $0.carbs_g, fat: $0.fat_g) }

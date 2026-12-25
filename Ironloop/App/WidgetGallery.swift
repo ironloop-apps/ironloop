@@ -55,7 +55,9 @@ struct WidgetGallery: View {
                     section("Meals") {
                         HStack(spacing: 16) {
                             tile(small) { MealsWidgetView(snapshot: s, date: now, family: .systemSmall) }
-                            accessory(CGSize(width: 172, height: 76)) { MealsWidgetView(snapshot: s, date: now, family: .accessoryRectangular) }
+                            accessory(CGSize(width: 162, height: 72)) { MealsWidgetView(snapshot: s, date: now, family: .accessoryRectangular) }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
                                 .background(.black, in: RoundedRectangle(cornerRadius: 14))
                         }
                         tile(medium) { MealsWidgetView(snapshot: s, date: now, family: .systemMedium) }

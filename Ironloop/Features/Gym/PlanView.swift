@@ -270,7 +270,9 @@ struct SlotEditSheet: View {
                     Stepper("Up to \(slot.high) \(unit)", value: Binding(get: { slot.high }, set: { slot.high = max($0, slot.low) }),
                             in: 1...600, step: step)
                 } footer: {
-                    Text("Ironloop adds \(unit) inside this range first, then raises the weight once you hit the top on every set.")
+                    Text(ex?.measure == .weightReps
+                         ? "Ironloop adds \(unit) inside this range first, then raises the weight once you hit the top on every set."
+                         : "Ironloop adds \(unit) inside this range as you get stronger.")
                 }
                 Section {
                     Picker("Rest after each set", selection: $slot.restSeconds) {

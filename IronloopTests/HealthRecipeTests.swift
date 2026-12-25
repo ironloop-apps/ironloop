@@ -61,7 +61,7 @@ final class LabLogicTests: XCTestCase {
 final class RecipeLogicTests: XCTestCase {
     func testScalingReadsLikeACook() {
         let rice = RecipeIngredient(name: "basmati rice", quantity: 1, unit: "cup", note: "")
-        XCTAssertEqual(RecipeLogic.amount(rice, base: 2, servings: 3), "1½ cup")
+        XCTAssertEqual(RecipeLogic.amount(rice, base: 2, servings: 3), "1½ cups")
         XCTAssertEqual(RecipeLogic.amount(rice, base: 4, servings: 1), "¼ cup")
         XCTAssertEqual(RecipeLogic.fraction(2.0), "2")
         XCTAssertEqual(RecipeLogic.fraction(0.34), "⅓")

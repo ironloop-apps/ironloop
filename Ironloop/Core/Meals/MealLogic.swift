@@ -242,7 +242,7 @@ enum MealLogic {
 
         /// "Paneer (400 g)". Spoons and cups aren't how anything is sold, so those are left off.
         var entry: String {
-            let kitchen = ["tsp", "tbsp", "cup", "cups", "teaspoon", "tablespoon", "pinch", "sprig"]
+            let kitchen = ["tsp", "tbsp", "cup", "cups", "teaspoon", "teaspoons", "tablespoon", "tablespoons", "pinch", "pinches", "sprig", "sprigs"]
             let words = amount.lowercased().split { !$0.isLetter }.map(String.init)
             return amount.isEmpty || words.contains(where: kitchen.contains) ? name : "\(name) (\(amount))"
         }
@@ -288,7 +288,7 @@ enum MealLogic {
             if ShoppingLogic.alreadyListed(n.name, in: listed) { return nil }
             let amount = n.amounts.map { u, q in
                 let f = RecipeLogic.fraction(q)
-                return u.isEmpty ? f : "\(f) \(u)"
+                return u.isEmpty ? f : "\(f) \(RecipeLogic.unit(u, for: q))"
             }.joined(separator: " + ")
             return ShopLine(name: n.name, amount: amount, meals: n.meals)
         }

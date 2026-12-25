@@ -357,7 +357,7 @@ struct GymWidgetView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Label(g.inProgress ? "In progress" : "Next workout", systemImage: "dumbbell.fill").font(.headline).widgetAccentable()
                 Text(g.title ?? "Empty workout").lineLimit(1)
-                Text(reason ?? line).foregroundStyle(.secondary).lineLimit(1)
+                Text(reason ?? line).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .widgetURL(WidgetLink.open("gym"))
@@ -420,7 +420,7 @@ struct MealsWidgetView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Label(s.next.map { s.nextIsTomorrow ? "Tomorrow, \($0.slot.lowercased())" : $0.slot } ?? "Meals", systemImage: "fork.knife").font(.headline).widgetAccentable()
                 Text(s.next?.title ?? (s.today.isEmpty ? "Nothing logged today" : "\(s.today.count) logged today")).lineLimit(1)
-                if let line = numbers(s) { Text(line).foregroundStyle(.secondary).lineLimit(1) }
+                if let line = numbers(s) { Text(line).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .widgetURL(WidgetLink.open("meals"))

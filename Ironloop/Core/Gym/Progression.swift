@@ -28,14 +28,38 @@ struct Target: Hashable {
     let reps: Int
     let reason: Reason
 
-    var note: String {
-        switch reason {
-        case .firstTime: "Pick a weight you can lift with clean form for the top of the range."
-        case .addWeight: "You hit every rep last time. Weight goes up."
-        case .addReps: "Same weight, aim for one more rep per set."
-        case .repeatWeight: "Same weight as last time. Own every rep."
-        case .deload: "Two tough sessions in a row. Lighter today, then build back."
-        case .returning: "First time in a while. A bit lighter today, then build back."
+    var note: String { note(for: .weightReps) }
+
+    /// Coaching note phrased for how the exercise is logged (weights, bodyweight reps, or time).
+    func note(for measure: Exercise.Measure) -> String {
+        switch measure {
+        case .weightReps:
+            switch reason {
+            case .firstTime: "Pick a weight you can lift with clean form for the top of the range."
+            case .addWeight: "You hit every rep last time. Weight goes up."
+            case .addReps: "Same weight, aim for one more rep per set."
+            case .repeatWeight: "Same weight as last time. Own every rep."
+            case .deload: "Two tough sessions in a row. Lighter today, then build back."
+            case .returning: "First time in a while. A bit lighter today, then build back."
+            }
+        case .reps:
+            switch reason {
+            case .firstTime: "Aim for clean reps near the top of the range."
+            case .addWeight: "You hit the top of the range on every set last time."
+            case .addReps: "Aim for one more rep per set than last time."
+            case .repeatWeight: "Same target as last time. Own every rep."
+            case .deload: "Two tough sessions in a row. Ease back slightly today, then build up."
+            case .returning: "First time in a while. Ease back today, then build back."
+            }
+        case .seconds, .minutes:
+            switch reason {
+            case .firstTime: "Hold or go for a time you can keep with clean form."
+            case .addWeight: "You hit the top of the range on every set last time."
+            case .addReps: "Aim for a little longer per set than last time."
+            case .repeatWeight: "Same time as last time. Keep steady form."
+            case .deload: "Two tough sessions in a row. Shorter sets today, then build back."
+            case .returning: "First time in a while. Shorter sets today, then build back."
+            }
         }
     }
 }

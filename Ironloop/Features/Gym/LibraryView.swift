@@ -58,6 +58,7 @@ struct LibraryView: View {
                         ForEach(Scope.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
                     .accessibilityIdentifier("library.scope")
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -67,6 +68,7 @@ struct LibraryView: View {
                             }
                         }
                     }
+                    .contentMargins(.horizontal, 16, for: .scrollContent)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             FilterChip(title: "Any equipment", selected: gear == nil) { gear = nil }
@@ -76,8 +78,9 @@ struct LibraryView: View {
                             }
                         }
                     }
+                    .contentMargins(.horizontal, 16, for: .scrollContent)
                 }
-                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                 .listRowBackground(Color.clear)
             }
             if items.isEmpty {

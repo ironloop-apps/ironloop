@@ -34,6 +34,14 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(t.reps, 12)
     }
 
+    func testNoteAdaptsToExerciseMeasure() {
+        let t = Target(weight: 20, reps: 10, reason: .firstTime)
+        XCTAssertTrue(t.note(for: .weightReps).contains("weight"))
+        XCTAssertFalse(t.note(for: .reps).lowercased().contains("weight"))
+        XCTAssertFalse(t.note(for: .seconds).lowercased().contains("weight"))
+        XCTAssertFalse(Target(weight: 0, reps: 45, reason: .addReps).note(for: .seconds).lowercased().contains("weight"))
+    }
+
     func testAllSetsAtTopAddsWeightAndResetsReps() {
         let t = Progression.next(for: p, increment: 2, last: sets(20, [12, 12, 12]), previousMissed: false)
         XCTAssertEqual(t.reason, .addWeight)

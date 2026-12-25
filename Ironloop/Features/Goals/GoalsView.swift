@@ -149,7 +149,8 @@ extension GoalProgress {
             }
             var section = Breakdown.Section(title: "Workouts", rows: rows)
             if rows.isEmpty { section.detail = "None finished yet." }
-            return Breakdown(title: g.shownTitle, total: "\(counted.count) of \(Int(g.target)) workouts", sections: [section],
+            let n = Int(g.target)
+            return Breakdown(title: g.shownTitle, total: "\(counted.count) of \(n) workout\(n == 1 ? "" : "s")", sections: [section],
                              notes: ["Counts workouts finished since you set this goal on \(day(g.createdAt))."])
         case .streak:
             guard let habit = habits.first(where: { $0.id.uuidString == g.ref }) else { return nil }
@@ -402,7 +403,9 @@ private struct GoalCard: View {
         case .lift:
             let u = WeightUnit.current
             s = "\(Self.fmt(u.shown(value))) of \(Self.fmt(u.shown(goal.target))) \(u.label)"
-        case .workouts: s = "\(v) of \(t) workouts"
+        case .workouts:
+            let n = Int(goal.target)
+            s = "\(v) of \(t) workout\(n == 1 ? "" : "s")"
         case .streak: s = "\(v) of \(t) days"
         case .weight: s = "\(v) kg now · target \(t) kg"
         case .manual:
@@ -516,7 +519,8 @@ struct GoalEditView: View {
                         Stepper("Target: \(GoalCard.fmt(target)) \(liftUnit.label)", value: $target,
                                 in: liftUnit == .lb ? 5...700 : 1...300, step: liftUnit.defaultStep)
                     case .workouts:
-                        Stepper("Target: \(Int(target)) workouts", value: $target, in: 1...365, step: 1)
+                        let n = Int(target)
+                        Stepper("Target: \(n) workout\(n == 1 ? "" : "s")", value: $target, in: 1...365, step: 1)
                     case .streak:
                         Picker("Habit", selection: $habitID) {
                             Text("Choose…").tag("")
@@ -642,7 +646,8 @@ struct GoalEditView: View {
             if edits.changed(\.exerciseID) { target.ref = exerciseID }
             target.title = "\(ExerciseLibrary.exercise(target.ref)?.name ?? "Lift") \(liftUnit.format(target.target))"
         case .workouts:
-            target.title = "\(Int(target.target)) workouts"
+            let n = Int(target.target)
+            target.title = "\(n) workout\(n == 1 ? "" : "s")"
         case .streak:
             if edits.changed(\.habitID) { target.ref = habitID }
             let name = habits.first { $0.id.uuidString == target.ref }?.name ?? "Habit"

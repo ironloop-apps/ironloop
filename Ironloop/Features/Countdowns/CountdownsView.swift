@@ -160,12 +160,13 @@ struct CountdownsView: View {
 
     private func tile(_ c: Countdown) -> some View {
         let days = CountdownLogic.days(to: c.date)
+        let d = abs(days)
         return VStack(alignment: .leading, spacing: 8) {
             IconBadge(symbol: c.symbol, tint: tint, size: 36)
-            Text(c.since ? "\(abs(days))" : (days == 0 ? "Today" : "\(abs(days))"))
+            Text(c.since ? "\(d)" : (days == 0 ? "Today" : "\(d)"))
                 .font(.system(size: 34, weight: .bold, design: .rounded))
             Text(c.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-            Text(c.since ? "days since \(c.date.formatted(.dateTime.day().month(.abbreviated)))"
+            Text(c.since ? "day\(d == 1 ? "" : "s") since \(c.date.formatted(.dateTime.day().month(.abbreviated)))"
                          : (days < 0 ? CountdownLogic.label(days: days, since: false) : c.date.formatted(.dateTime.day().month(.abbreviated).year())))
                 .font(.caption)
                 .foregroundStyle(.secondary)

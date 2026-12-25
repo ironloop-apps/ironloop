@@ -46,8 +46,15 @@ struct FocusWorkoutSheet: View {
         NavigationStack {
             List {
                 Section {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(FocusArea.allCases) { area in areaChip(area) }
+                    let areas = FocusArea.allCases
+                    Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                        ForEach(Array(stride(from: 0, to: areas.count, by: 3)), id: \.self) { start in
+                            GridRow {
+                                ForEach(Array(areas[start..<min(start + 3, areas.count)])) { area in
+                                    areaChip(area)
+                                }
+                            }
+                        }
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
@@ -149,8 +156,8 @@ struct FocusWorkoutSheet: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)),
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))

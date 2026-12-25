@@ -23,7 +23,28 @@ enum RecipeLogic {
     static func amount(_ i: RecipeIngredient, base: Int, servings: Int) -> String {
         guard let q = scaled(i.quantity, from: base, to: servings) else { return i.unit }
         let n = fraction(q)
-        return i.unit.isEmpty ? n : "\(n) \(i.unit)"
+        let u = i.unit.isEmpty ? "" : unit(i.unit, for: q)
+        return u.isEmpty ? n : "\(n) \(u)"
+    }
+
+    private static let countableUnits: [(singular: String, plural: String)] = [
+        ("cup", "cups"), ("tablespoon", "tablespoons"), ("teaspoon", "teaspoons"),
+        ("pinch", "pinches"), ("clove", "cloves"), ("inch", "inches"),
+        ("piece", "pieces"), ("can", "cans"), ("bunch", "bunches"),
+        ("handful", "handfuls"), ("sprig", "sprigs"), ("slice", "slices"),
+        ("packet", "packets"), ("pack", "packs"), ("bottle", "bottles"),
+        ("stalk", "stalks"), ("leaf", "leaves"), ("litre", "litres"), ("liter", "liters"),
+    ]
+
+    /// Picks the singular or plural form of a countable unit for `quantity`.
+    static func unit(_ raw: String, for quantity: Double) -> String {
+        let lower = raw.lowercased()
+        let plural = quantity > 1 && fraction(quantity) != "1"
+        for pair in countableUnits where lower == pair.singular || lower == pair.plural {
+            let word = plural ? pair.plural : pair.singular
+            return raw.first?.isUppercase == true ? word.prefix(1).uppercased() + word.dropFirst() : word
+        }
+        return raw
     }
 
     /// 0.5 → "½", 1.25 → "1¼", 2.0 → "2", 133.33 → "133".
@@ -74,9 +95,10 @@ enum RecipeLogic {
 }
 
 extension RecipeLogic {
-    private static let units: Set<String> = ["g", "gm", "gms", "kg", "ml", "l", "litre", "liter", "cup", "cups", "tbsp", "tsp",
-                                             "tablespoon", "tablespoons", "teaspoon", "teaspoons", "pinch", "clove", "cloves",
-                                             "inch", "piece", "pieces", "can", "cans", "bunch", "handful", "sprig", "sprigs"]
+    private static let units: Set<String> = ["g", "gm", "gms", "kg", "ml", "l", "litre", "litres", "liter", "liters",
+                                             "cup", "cups", "tbsp", "tsp", "tablespoon", "tablespoons", "teaspoon", "teaspoons",
+                                             "pinch", "pinches", "clove", "cloves", "inch", "inches", "piece", "pieces",
+                                             "can", "cans", "bunch", "bunches", "handful", "handfuls", "sprig", "sprigs"]
 
     /// A typed ingredient line: "2 cups basmati rice, washed" → 2, "cups", "basmati rice", "washed".
     /// Fractions like "1/2" and "1 1/2" are understood.

@@ -654,7 +654,7 @@ private struct ExerciseCard: View {
 
     /// Weights and reps have a target; a cardio machine has last time to go by.
     private var note: String {
-        guard CardioMachine.of(exercise) != nil else { return target.note }
+        guard CardioMachine.of(exercise) != nil else { return target.note(for: exercise.measure) }
         guard let last = lastCardio else { return "Set a pace you can keep up." }
         return "Last time " + CardioFormat.line(minutes: last.reps, km: last.km, incline: last.incline)
     }
@@ -1012,6 +1012,7 @@ private struct ValueEntrySheet: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .frame(maxHeight: .infinity, alignment: .top)
+            .moduleBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(hasChanges)

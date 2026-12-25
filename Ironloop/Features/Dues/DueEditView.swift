@@ -205,7 +205,10 @@ struct DueEditView: View {
     private func carryDate(from old: Repeat, to new: Repeat) {
         guard (old == .monthly) != (new == .monthly) else { return }
         if old == .monthly {
-            date = DueRule(kind: .bill, dueDay: dueDay, date: date, repeatRule: .monthly).currentDue(now: .now, paidFor: nil)
+            // For a brand-new bill, pick the next upcoming occurrence rather than an unpaid past day.
+            date = DueRule(kind: .bill, dueDay: dueDay, date: date, repeatRule: .monthly,
+                           autoPays: item == nil || autoPays, since: item?.createdAt)
+                .currentDue(now: .now, paidFor: item?.paidCycle)
         } else {
             dueDay = Calendar.current.component(.day, from: date)
         }

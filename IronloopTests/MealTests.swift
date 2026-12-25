@@ -130,6 +130,25 @@ final class MealTests: XCTestCase {
         XCTAssertTrue(MealLogic.shopping([a, b], recipes: [recipe], stock: ["Toor dal"], listed: ["Buy tomatoes (5)", "Buy ghee", "Buy eggs"]).isEmpty)
     }
 
+    func testRecipeAndShoppingPluralizeCountableUnits() {
+        let twoCups = RecipeIngredient(name: "oats", quantity: 2, unit: "cup", note: "")
+        let oneCup = RecipeIngredient(name: "oats", quantity: 1, unit: "cup", note: "")
+        let halfCup = RecipeIngredient(name: "milk", quantity: 0.5, unit: "cup", note: "")
+        XCTAssertEqual(RecipeLogic.amount(twoCups, base: 2, servings: 2), "2 cups")
+        XCTAssertEqual(RecipeLogic.amount(oneCup, base: 2, servings: 2), "1 cup")
+        XCTAssertEqual(RecipeLogic.amount(halfCup, base: 2, servings: 2), "½ cup")
+
+        let id = UUID()
+        let recipe = MealLogic.RecipeInfo(id: id, servings: 2, ingredients: [
+            .init(name: "coriander", quantity: 1, unit: "bunch", note: ""),
+        ])
+        var planned = meal("Sabzi", 23, .dinner, eaten: false)
+        planned.recipeID = id
+        planned.servings = 6
+        let lines = MealLogic.shopping([planned], recipes: [recipe], stock: [], listed: [])
+        XCTAssertEqual(lines.first?.amount, "3 bunches")
+    }
+
     func testTile() {
         XCTAssertEqual(MealLogic.tile([], now: at(22, 10), calendar: cal), "Log what you eat")
         XCTAssertEqual(MealLogic.tile([meal("Poha", 22, .breakfast, kcal: 310.4)], now: at(22, 10), calendar: cal), "1 meal today · 310 kcal")

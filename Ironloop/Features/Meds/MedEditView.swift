@@ -128,6 +128,8 @@ struct MedEditView: View {
                             }
                         }
                     }
+                    .contentMargins(.horizontal, 16, for: .scrollContent)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     TextField("e.g. after food, with water", text: $instructions, axis: .vertical)
                 }
 

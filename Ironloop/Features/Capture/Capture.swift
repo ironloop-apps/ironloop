@@ -135,25 +135,31 @@ struct CaptureView: View {
     var body: some View {
         let _ = DayClock.shared.now
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(lists) { l in
-                        let count = items.filter { listKey(of: $0) == l.key && !$0.done }.count
-                        Button { selected = l.key } label: {
-                            Label("\(l.name)\(count > 0 ? " \(count)" : "")", systemImage: l.symbol)
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(selected == l.key ? tint : Color(.secondarySystemGroupedBackground), in: Capsule())
-                                .foregroundStyle(selected == l.key ? .white : .primary)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(lists) { l in
+                            let count = items.filter { listKey(of: $0) == l.key && !$0.done }.count
+                            Button { selected = l.key } label: {
+                                Label("\(l.name)\(count > 0 ? " \(count)" : "")", systemImage: l.symbol)
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(selected == l.key ? tint : Color(.secondarySystemGroupedBackground), in: Capsule())
+                                    .foregroundStyle(selected == l.key ? .white : .primary)
+                            }
+                            .buttonStyle(.plain)
+                            .id(l.key)
+                            .accessibilityAddTraits(selected == l.key ? .isSelected : [])
+                            .accessibilityIdentifier("capture.list.\(l.key)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected == l.key ? .isSelected : [])
-                        .accessibilityIdentifier("capture.list.\(l.key)")
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
+                .onChange(of: selected, initial: true) { _, key in
+                    withAnimation { proxy.scrollTo(key, anchor: .center) }
+                }
             }
             List {
                 RemindersOffNote(plain: true)

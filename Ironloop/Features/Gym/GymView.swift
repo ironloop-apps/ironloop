@@ -364,8 +364,10 @@ struct GymView: View {
     private var tips: [GymCoach.Tip] {
         let done = history.done
         let up = (todayDay?.slots ?? []).compactMap { slot -> String? in
-            guard history.target(for: slot).reason == .addWeight else { return nil }
-            return ExerciseLibrary.exercise(slot.exerciseID)?.name
+            guard let ex = ExerciseLibrary.exercise(slot.exerciseID),
+                  ex.measure == .weightReps,
+                  history.target(for: slot).reason == .addWeight else { return nil }
+            return ex.name
         }
         return GymCoach.tips(done, status: GymCoach.status(done, now: .now), weightUp: up, now: .now)
     }

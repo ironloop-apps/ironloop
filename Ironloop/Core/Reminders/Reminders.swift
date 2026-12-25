@@ -85,11 +85,12 @@ enum Reminders {
         MedNotifier.reschedule(context: context, rebalanceCapture: false)
         HabitNotifier.reschedule(context: context, rebalanceCapture: false)
         CabinetNotifier.reschedule(context: context, rebalanceCapture: false)
+        WeekNotifier.reschedule()
         CaptureNotifier.reschedule(context: context)
     }
 
     /// Reminder prefixes this engine owns. Rest and cooking timers are left alone.
-    static let scheduledPrefixes = ["med-", "medsnooze-", "habit-", "cab-", "cap-"]
+    static let scheduledPrefixes = ["med-", "medsnooze-", "habit-", "cab-", "cap-", WeekNotifier.prefix]
 
     /// Removes every planned reminder, for a device that has reminders turned off.
     static func clearScheduled() {

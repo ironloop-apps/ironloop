@@ -755,6 +755,34 @@ final class ScreenshotTests: XCTestCase {
         snap("97-meal-history")
     }
 
+    /// The Sunday check-in: the week in numbers, what to do next, earlier weeks and the reminder.
+    func testCheckInTour() {
+        tap("home.week")
+        XCTAssertNotNil(element("week.line.gym", timeout: 8), "no numbers for the week")
+        XCTAssertNotNil(element("week.sentences", timeout: 5), "no sentences")
+        snap("99l-check-in")
+        app.swipeUp()
+        snap("99m-check-in-below")
+        tap("week.reminder")
+        XCTAssertTrue(app.switches["week.remind"].waitForExistence(timeout: 4), "the reminder can't be switched off")
+        snap("99n-check-in-reminder")
+        tap("week.reminder.done")
+        app.swipeDown()
+        tap("week.earlier")
+        XCTAssertNotNil(element("week.line.meals", timeout: 5), "the week before is empty")
+        XCTAssertNil(element("week.reminder", timeout: 1), "an earlier week has no next steps or reminder")
+        snap("99o-check-in-earlier")
+        tap("week.later")
+        // What is worth doing leads to its place.
+        let step = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'week.step.'")).firstMatch
+        XCTAssertTrue(step.waitForExistence(timeout: 5), "nothing to do next")
+        for _ in 0..<4 where !step.isHittable { app.swipeUp() }
+        let area = step.identifier.replacingOccurrences(of: "week.step.", with: "")
+        step.tap()
+        XCTAssertTrue(app.navigationBars.buttons["BackButton"].waitForExistence(timeout: 5), "\(area) did not open")
+        snap("99p-check-in-next-step")
+    }
+
     func testAskTour() {
         tap("home.ask")
         snap("98-ask")

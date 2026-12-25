@@ -91,6 +91,18 @@ final class IPadTests: XCTestCase {
         }
     }
 
+    func testCheckIn() {
+        sidebar("sidebar.week")
+        XCTAssertNotNil(element("week.line.gym", timeout: 8), "no numbers for the week")
+        XCTAssertNotNil(element("week.sentences", timeout: 5), "no sentences")
+        snap("ipad-32-check-in")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-33-check-in-portrait")
+        element("week.earlier")?.tap()
+        XCTAssertNotNil(element("week.line.meals", timeout: 5), "the week before is empty")
+        snap("ipad-34-check-in-earlier")
+    }
+
     /// The week's proposals over the Gym screen, wide and upright.
     func testGymWeek() {
         app.terminate()

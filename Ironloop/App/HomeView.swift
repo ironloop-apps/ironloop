@@ -213,6 +213,7 @@ struct ModuleScreen: View {
         case .body: BodyView()
         case .recipes: RecipesView()
         case .meals: MealsView()
+        case .week: WeekView()
         }
     }
 }
@@ -407,6 +408,10 @@ struct HomeDashboard: View {
         case .meals:
             let today = meals.filter { Calendar.current.isDateInToday($0.date) }
             return TileStatus(stringLiteral: MealLogic.tile((today.isEmpty ? Array(meals.prefix(1)) : today).map(\.facts)))
+        case .week:
+            if sessions.isEmpty, meals.isEmpty, bodyReadings.isEmpty, meds.isEmpty, habits.isEmpty { return "Once a week, on Sunday" }
+            let last = WeekLogic.reported(.now)
+            return WeekNotifier.seen == WeekClock.key(last) ? "Seen: \(WeekLogic.span(last))" : "Your week is ready"
         case .recipes:
             return recipes.isEmpty ? "Save from a link or photo" : "\(recipes.count) recipe\(recipes.count == 1 ? "" : "s")"
         default:

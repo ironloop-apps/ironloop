@@ -40,7 +40,7 @@ targets:
         NSSpeechRecognitionUsageDescription: Turn quick-capture dictation into text.
         NSLocationWhenInUseUsageDescription: Show air quality and weather for your area. Your location is rounded to about 10 km before it is used.
         NSHealthUpdateUsageDescription: Save your finished gym workouts, the distance you cover on the treadmill, bike or rower, the meals you log and your weight to Apple Health.
-        NSHealthShareUsageDescription: Ironloop reads your weight to show it in Body, and the workouts it saved, so it never adds one twice.
+        NSHealthShareUsageDescription: Ironloop reads your weight to show it in Body, how long you slept for the Sunday check-in, and the workouts it saved, so it never adds one twice.
         NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: app.ironloop.links

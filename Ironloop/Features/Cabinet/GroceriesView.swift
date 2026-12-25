@@ -153,7 +153,8 @@ struct GroceriesView: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        } else {
+        }
+        if done != nil {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }
                     .fontWeight(.semibold)

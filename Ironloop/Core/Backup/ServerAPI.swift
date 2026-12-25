@@ -79,6 +79,15 @@ enum ServerAPI {
         return try await post("v1/gym/advice", ["question": question, "history": history] as [String: Any], kind: .gymAdvice, notify: notify)
     }
 
+    /// The week's numbers as a few plain sentences; "" when none of them held to the numbers.
+    static func weekWords(_ facts: [String]) async throws -> String {
+        if testing { return WeekSamples.words }
+        struct Words: Decodable { let text: String }
+        let words: Words = try await post("v1/week/words", ["facts": facts.prefix(20).map { String($0.prefix(400)) }] as [String: Any],
+                                          kind: .weekWords, notify: false, persist: false)
+        return words.text
+    }
+
     struct AirStation: Codable, Equatable, Hashable {
         let station: String
         let city: String

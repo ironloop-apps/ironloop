@@ -54,7 +54,9 @@ let logic = [
     "Ironloop/Core/Say/SayStore.swift",
     "Ironloop/Core/Say/SayTime.swift",
     "Ironloop/Core/ShoppingLogic.swift",
-    "Ironloop/Core/Week.swift",
+    "Ironloop/Core/Week/WeekClock.swift",
+    "Ironloop/Core/Week/WeekLogic.swift",
+    "Ironloop/Core/Week/WeekSamples.swift",
     "Ironloop/Shared/WidgetData.swift",
     "LinuxShims/ServerConfig.swift",
 ]
@@ -89,6 +91,7 @@ let tests = [
     "RestoreSwapTests.swift",
     "SayPlanTests.swift",
     "SayTimeTests.swift",
+    "WeekTests.swift",
     "WidgetDataTests.swift",
 ]
 

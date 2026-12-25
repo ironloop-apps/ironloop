@@ -23,9 +23,10 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
     case gymAdvice
     case captureSort
     case say
+    case weekWords
 
     /// "Say it once" speaks for itself, and only when it has to ask something: see `SayNotifier`.
-    var shouldNotify: Bool { self != .captureSort && self != .say }
+    var shouldNotify: Bool { self != .captureSort && self != .say && self != .weekWords }
 
     var isRestorable: Bool { self == .ask || self == .mealPlan }
 
@@ -46,7 +47,7 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
         case .groceryScan: "Your shopping, ready to put away"
         case .dueScan: "Due scan"
         case .gymAdvice: "Gym coach"
-        case .captureSort, .say: ""
+        case .captureSort, .say, .weekWords: ""
         }
     }
 
@@ -63,6 +64,7 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
         case .productScan, .groceryScan: "homeCabinet"
         case .dueScan: "dues"
         case .gymAdvice: "gym"
+        case .weekWords: "week"
         case .captureSort, .say: ""
         }
     }

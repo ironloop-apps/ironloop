@@ -343,6 +343,47 @@ final class DoseRecordsTests: XCTestCase {
         XCTAssertFalse(changed.notesStock)
     }
 
+    /// Undone, and that taken back: the old time is the last word again, whichever of the two records
+    /// reaches the other device first.
+    func testTakenAgainArrivesInAnyOrder() {
+        for skip in [false, true] {
+            var phone = Device(), pad = Device()
+            phone.tap(.take, 0)
+            Self.sync(&phone, &pad, last: phone)
+            phone.tap(skip ? .skip : .undo, 5)
+            Self.sync(&phone, &pad, last: phone)
+            XCTAssertEqual(pad.stock.left, 10)
+            let before = phone.records, again = before.takenAgain(Self.at(0), now: Self.at(6))
+            phone.stock = phone.stock.moved(at: Self.slot, from: before, to: again, others: [:], units: 1, since: Self.since)
+            phone.write(again)
+            XCTAssertEqual(phone.records.current?.takenAt, Self.at(0))
+            XCTAssertEqual(phone.stock.left, 9)
+
+            // The dose first: the undo still there may not clear it away.
+            var early = pad
+            early.logs.formUnion(phone.logs)
+            XCTAssertEqual(early.state, "taken")
+            early.settle()
+            XCTAssertEqual(early.state, "taken")
+            XCTAssertTrue(early.goneLogs.isDisjoint(with: phone.logs), "it would be deleted everywhere")
+            // The deletion first: open for that moment, and nothing of it is lost.
+            var late = pad
+            late.logs.subtract(phone.goneLogs)
+            late.undos.subtract(phone.goneUndos)
+            late.settle()
+            XCTAssertTrue(late.goneLogs.isDisjoint(with: phone.logs))
+            for var other in [early, late] {
+                Self.sync(&phone, &other, last: phone)
+                XCTAssertEqual(other.records.current?.takenAt, Self.at(0))
+                XCTAssertEqual(other.stock.left, 9)
+                // And it can be undone once more.
+                other.tap(.undo, 8)
+                XCTAssertEqual(other.state, "open")
+                XCTAssertEqual(other.stock.left, 10)
+            }
+        }
+    }
+
     // MARK: Taps
 
     func testAWidgetTapHandledLateDoesNotBeatALaterUndo() {

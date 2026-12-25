@@ -28,7 +28,8 @@ enum MedActions {
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
         let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
         let before = DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at))
-        write(.takenAgain(at), from: before, logs, undos, med: med, scheduled: scheduled, now: .now, context: context)
+        let now = Date()
+        write(before.takenAgain(at, now: now), from: before, logs, undos, med: med, scheduled: scheduled, now: now, context: context)
     }
 
     private static func write(_ after: DoseRecords, from before: DoseRecords, _ logs: [DoseLog], _ undos: [DoseUndo], med: Medication, scheduled: Date, now: Date, context: ModelContext) {

@@ -10,16 +10,17 @@ struct DoseSlot: Hashable {
 struct DoseMark: Hashable {
     var takenAt: Date?
     var skipped = false
-    /// When it was logged. Nil, or not the time it was taken, when an older version of the app wrote it.
+    /// When it was logged. Nil, or before the time it was taken, when an older version of the app wrote
+    /// it. After it, when what came later was taken back: see `DoseRecords.takenAgain`.
     var loggedAt: Date?
 
     var isLogged: Bool { takenAt != nil || skipped }
-    var saidAt: Date? { takenAt ?? loggedAt }
+    var saidAt: Date? { takenAt.map { max($0, loggedAt ?? $0) } ?? loggedAt }
 
     /// An older version takes a dose off the stock without noting which one, so that is never done again.
     var notesStock: Bool {
         guard let takenAt, let loggedAt else { return false }
-        return abs(takenAt.timeIntervalSince(loggedAt)) < 1
+        return takenAt.timeIntervalSince(loggedAt) < 1
     }
 
     /// An undo covers everything logged before it, also a copy that arrives from another device
@@ -67,9 +68,13 @@ struct DoseRecords: Hashable {
         }
     }
 
-    /// Taken at `at` again, after a later skip or undo was itself taken back. The undo goes, or it
-    /// would cover this one, being older.
-    static func takenAgain(_ at: Date) -> DoseRecords { DoseRecords(marks: [DoseMark(takenAt: at, loggedAt: at)]) }
+    /// Taken at `at` again, after a later skip or undo was itself taken back. Logged as of now, so it is
+    /// the last word wherever it arrives first: the other device may still have the undo, and would
+    /// clear away what is older than that.
+    func takenAgain(_ at: Date, now: Date) -> DoseRecords {
+        let last = (undos + marks.compactMap(\.saidAt)).max()
+        return DoseRecords(marks: [DoseMark(takenAt: at, loggedAt: SyncLogic.tapTime(now, now: now, last: last) ?? now)])
+    }
 
     /// Without what an undo covers, and without undos that no longer matter. The same on every
     /// device, so all of them may do it: the last word is never what goes.

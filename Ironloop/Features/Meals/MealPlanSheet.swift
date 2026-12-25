@@ -28,6 +28,7 @@ struct MealPlanSheet: View {
     @State private var error: String?
     /// Why "Another idea" didn't work, shown where the person is looking.
     @State private var anotherError: String?
+    @State private var saving = false
 
     private let tint = Module.meals.tint
     private let cal = Calendar.current
@@ -78,6 +79,7 @@ struct MealPlanSheet: View {
                 Text(anotherError ?? "")
             }
         }
+        .unsavedFormGuard(!drafts.isEmpty, canAsk: anotherError == nil) { task?.cancel(); dismiss() }
     }
 
     // MARK: Before
@@ -269,6 +271,8 @@ struct MealPlanSheet: View {
     }
 
     private func add() {
+        guard !saving else { return }
+        saving = true
         let people = profiles.first?.people ?? 1
         for d in drafts where d.keep {
             if let m = MealActions.meal(from: d.planned, places: [d.place], people: people, recipes: recipes) { context.insert(m) }

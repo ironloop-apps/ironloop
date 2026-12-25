@@ -456,6 +456,7 @@ struct GoalEditView: View {
     @State private var deadline = Calendar.current.date(byAdding: .month, value: 3, to: .now) ?? .now
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     @State private var initial: Snapshot?
     private let liftUnit = WeightUnit.current
@@ -608,13 +609,18 @@ struct GoalEditView: View {
                     if goal.kind == .streak { habitID = goal.ref }
                     hasDeadline = goal.deadline != nil
                     deadline = goal.deadline ?? deadline
+                } else {
+                    target = liftUnit == .lb ? 95 : 40
                 }
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDelete && !confirmDiscard) { dismiss() }
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let live = context.still(goal)
         // Deleted on another device, and nothing changed here: it stays deleted.
         if goal != nil, live == nil, !hasChanges { return dismiss() }

@@ -567,6 +567,7 @@ struct RecipeEditView: View {
     @State private var steps = ""
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     @State private var initial: Snapshot?
 
@@ -641,9 +642,12 @@ struct RecipeEditView: View {
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDelete && !confirmDiscard) { dismiss() }
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let live = context.still(recipe)
         // Deleted on another device, and nothing changed here: it stays deleted.
         if recipe != nil, live == nil, !hasChanges { return dismiss() }

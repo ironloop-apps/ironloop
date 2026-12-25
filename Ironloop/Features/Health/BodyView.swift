@@ -153,6 +153,7 @@ struct BodyEntrySheet: View {
     @State private var value2: Double = 80
     @State private var date = Date()
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     @State private var initial: Snapshot?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -160,11 +161,15 @@ struct BodyEntrySheet: View {
     private struct Snapshot: Equatable {
         let value: Double
         let value2: Double
-        let date: Date
+        let minute: DateComponents
     }
 
     private var currentSnapshot: Snapshot {
-        Snapshot(value: value, value2: value2, date: date)
+        Snapshot(
+            value: (value * 1000).rounded() / 1000,
+            value2: (value2 * 1000).rounded() / 1000,
+            minute: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        )
     }
 
     private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
@@ -192,11 +197,7 @@ struct BodyEntrySheet: View {
                     EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        context.insert(BodyReading(kind: kind, value: value, value2: kind == .bloodPressure ? value2 : nil, date: date))
-                        try? context.save()
-                        dismiss()
-                    }
+                    Button("Save") { save() }
                     .fontWeight(.semibold)
                     .disabled(value <= 0 || (kind == .bloodPressure && value2 <= 0))
                     .shortcut(.save, when: !confirmDiscard)
@@ -211,6 +212,15 @@ struct BodyEntrySheet: View {
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        context.insert(BodyReading(kind: kind, value: value, value2: kind == .bloodPressure ? value2 : nil, date: date))
+        try? context.save()
+        dismiss()
     }
 
     private func numberRow(_ title: String, value: Binding<Double>, step: Double) -> some View {

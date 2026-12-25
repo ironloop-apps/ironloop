@@ -333,6 +333,7 @@ struct CaptureListsEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \CaptureList.order) private var lists: [CaptureList]
     @Query private var items: [CaptureItem]
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
@@ -357,16 +358,20 @@ struct CaptureListsEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        try? context.save()
-                        dismiss()
-                    }
+                    Button("Done") { save() }
                     .fontWeight(.semibold)
                     .keyboardShortcut(.save)
                 }
             }
         }
         .tint(.pink)
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        try? context.save()
+        dismiss()
     }
 
     private struct ListRow: View {

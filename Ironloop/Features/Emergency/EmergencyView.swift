@@ -220,6 +220,7 @@ struct EmergencyEditView: View {
     @State private var contacts: [EmergencyContact] = []
     @State private var extraFields: [EmergencyField] = []
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     /// The card as it was when this opened.
     @State private var opened = EmergencyCard()
@@ -344,9 +345,12 @@ struct EmergencyEditView: View {
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let typed = EmergencyCard(fullName: fullName, bloodGroup: bloodGroup, allergies: allergies, conditions: conditions,
                                   doctor: doctor, insurance: insurance, notes: notes, contacts: contacts, extraFields: extraFields)
         // As they are now: the card may have arrived, changed or been merged since this opened.

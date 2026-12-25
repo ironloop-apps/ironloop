@@ -528,6 +528,7 @@ struct VaultEditView: View {
     @State private var problem: String?
     @State private var loaded = false
     @State private var confirmDiscard = false
+    @State private var saving = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var isPadMultitasking: Bool {
@@ -615,11 +616,7 @@ struct VaultEditView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorCancelButton(hasChanges: isChanged, confirming: $confirmDiscard, shortcutActive: !scanning && problem == nil) {
-                        // scans are written as they are taken
-                        store.removeFiles(files.filter { !(entry?.files ?? []).contains($0) }, tier: tier)
-                        dismiss()
-                    }
+                    EditorCancelButton(hasChanges: isChanged, confirming: $confirmDiscard, shortcutActive: !scanning && problem == nil, onDiscard: discard)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
@@ -670,6 +667,13 @@ struct VaultEditView: View {
                 files = entry.files
             }
         }
+        .unsavedFormGuard(isChanged, canAsk: !scanning && problem == nil && !confirmDiscard, onDiscard: discard)
+    }
+
+    private func discard() {
+        // scans are written as they are taken
+        store.removeFiles(files.filter { !(entry?.files ?? []).contains($0) }, tier: tier)
+        dismiss()
     }
 
     private var isChanged: Bool {
@@ -686,12 +690,15 @@ struct VaultEditView: View {
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         var e = entry ?? VaultEntry(kind: kind, title: title)
         e.kind = kind
         e.title = title.trimmingCharacters(in: .whitespaces)
         e.fields = fields.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
         e.files = files
         guard store.save(e, tier: tier) else {
+            saving = false
             problem = "Your \(Hardware.deviceWord) couldn't write it. What you typed is still here; check the free space and try again."
             return
         }

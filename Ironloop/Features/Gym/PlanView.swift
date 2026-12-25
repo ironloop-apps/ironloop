@@ -246,6 +246,7 @@ struct SlotEditSheet: View {
     private var unit: String { ex?.measure.unit ?? "reps" }
     private var step: Int { ex?.measure == .seconds ? 5 : 1 }
     @State private var showGuide = false
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
@@ -287,16 +288,20 @@ struct SlotEditSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        try? context.save()
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .shortcut(.save, when: !showGuide)
+                    Button("Done") { save() }
+                        .fontWeight(.semibold)
+                        .shortcut(.save, when: !showGuide)
                 }
             }
         }
         .tint(Module.gym.tint)
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        try? context.save()
+        dismiss()
     }
 }
 

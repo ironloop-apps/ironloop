@@ -271,14 +271,14 @@ struct SettingsView: View {
                     }
                 }
                     .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.running || asking)
-                    .confirmationDialog("Replace everything with the backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                    .confirmationDialog(SyncLogic.restoreConfirmTitle(syncAvailable: CloudSync.isAvailable), isPresented: $confirmRestore, titleVisibility: .visible) {
                         Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
                     } message: {
-                        if let backupMade {
-                            Text("The backup is from \(backupMade.formatted(date: .complete, time: .shortened)). Anything added on this \(Hardware.deviceWord) since then is lost.\(SyncLogic.restoreNote(syncAvailable: CloudSync.isAvailable))")
-                        } else {
-                            Text("Everything on this \(Hardware.deviceWord) is replaced with the latest backup.\(SyncLogic.restoreNote(syncAvailable: CloudSync.isAvailable))")
-                        }
+                        Text(SyncLogic.restoreConfirmMessage(
+                            syncAvailable: CloudSync.isAvailable,
+                            deviceWord: Hardware.deviceWord,
+                            backupDateText: backupMade?.formatted(date: .complete, time: .shortened)
+                        ))
                     }
                 if backup.restoreWaiting {
                     Button("Cancel the waiting restore", role: .destructive) { confirmCancelRestore = true }
@@ -295,7 +295,7 @@ struct SettingsView: View {
             } header: {
                 Text("Restore on a new \(Hardware.deviceWord)")
             } footer: {
-                Text("Replaces everything on this \(Hardware.deviceWord) with the latest backup, with your choices for weights, the Home screen and Apple Health. Reminders on this device stays as it is here.")
+                Text(SyncLogic.restoreFooter(syncAvailable: CloudSync.isAvailable, deviceWord: Hardware.deviceWord))
             }
 
             Section {

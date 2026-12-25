@@ -301,23 +301,72 @@ extension FocusedValues {
 final class ModalState: ObservableObject {
     static let shared = ModalState()
     @Published fileprivate(set) var openCount = 0
+    @Published fileprivate(set) var unsavedCount = 0
 }
 
 private struct CountsAsModal: ViewModifier {
+    let active: Bool
     @State private var counted = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear {
-                guard !counted else { return }
-                counted = true
-                ModalState.shared.openCount += 1
-            }
+            .onAppear { sync(active) }
+            .onChange(of: active) { _, now in sync(now) }
+            .onDisappear { sync(false) }
+    }
+
+    private func sync(_ now: Bool) {
+        guard now != counted else { return }
+        counted = now
+        ModalState.shared.openCount += now ? 1 : -1
+    }
+}
+
+/// Tracks whether an edited form has unsaved changes and asks before a deep link tears it down.
+private struct UnsavedFormGuard: ViewModifier {
+    let hasChanges: Bool
+    let canAsk: Bool
+    let onDiscard: () -> Void
+    @State private var counted = false
+
+    private var asksToLeave: Bool {
+        hasChanges && canAsk && DeepLink.shared.confirmDuringForm != nil
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { sync(hasChanges) }
+            .onChange(of: hasChanges) { _, dirty in sync(dirty) }
             .onDisappear {
-                guard counted else { return }
-                counted = false
-                ModalState.shared.openCount -= 1
+                sync(false)
+                DeepLink.shared.flushAfterForm()
             }
+            .confirmationDialog(
+                "Discard Changes?",
+                isPresented: Binding(
+                    get: { asksToLeave },
+                    // After the button's own action, in whichever order SwiftUI calls the two.
+                    set: { if !$0 && canAsk { Task { @MainActor in DeepLink.shared.dialogDismissedDuringForm() } } }
+                ),
+                titleVisibility: .visible,
+                presenting: DeepLink.shared.confirmDuringForm
+            ) { _ in
+                Button("Discard Changes", role: .destructive) {
+                    DeepLink.shared.confirmLeaveDuringForm()
+                    onDiscard()
+                }
+                Button("Keep Editing", role: .cancel) {
+                    DeepLink.shared.cancelFormSwitch()
+                }
+            } message: { target in
+                Text("Opening \(DeepLink.title(for: target)) will close this form without saving.")
+            }
+    }
+
+    private func sync(_ dirty: Bool) {
+        guard dirty != counted else { return }
+        counted = dirty
+        ModalState.shared.unsavedCount += dirty ? 1 : -1
     }
 }
 
@@ -333,7 +382,7 @@ struct IronloopCommands: Commands {
     @ObservedObject private var backup = BackupManager.shared
     @ObservedObject private var modals = ModalState.shared
 
-    private var blocked: Bool { backup.restoreReady || modals.openCount > 0 }
+    private var blocked: Bool { backup.restoreReady || modals.openCount > 0 || Front.asksSomething }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -356,8 +405,13 @@ extension View {
         keyboardShortcut(active ? shortcut : nil)
     }
 
-    /// For a sheet opened from a row or a button inside a screen: see `ModalState`.
-    func countsAsModal() -> some View { modifier(CountsAsModal()) }
+    /// For a sheet or alert opened from a row or a button inside a screen: see `ModalState`.
+    func countsAsModal(when active: Bool = true) -> some View { modifier(CountsAsModal(active: active)) }
+
+    /// Keeps track of an edited form's unsaved changes and asks before a deep link closes it.
+    func unsavedFormGuard(_ hasChanges: Bool, canAsk: Bool = true, onDiscard: @escaping () -> Void) -> some View {
+        modifier(UnsavedFormGuard(hasChanges: hasChanges, canAsk: canAsk, onDiscard: onDiscard))
+    }
 
     /// Submits a multi-line field on Return from a hardware keyboard while keeping Shift-Return
     /// for a new line and leaving the iPhone on-screen keyboard unchanged.

@@ -12,6 +12,7 @@ struct DueImportView: View {
     @Environment(\.modelContext) private var context
     @Query private var items: [DueItem]
     let drafts: [DueDraft]
+    @State private var saving = false
 
     private var fresh: [DueDraft] { DueDraft.new(drafts, existing: items.map(\.name)) }
 
@@ -60,6 +61,8 @@ struct DueImportView: View {
     }
 
     private func add() {
+        guard !saving else { return }
+        saving = true
         for d in fresh {
             guard let day = d.day() else { continue }
             let item = DueItem(kind: .renewal, name: d.name.trimmingCharacters(in: .whitespaces))

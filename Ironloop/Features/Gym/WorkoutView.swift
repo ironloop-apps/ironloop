@@ -36,6 +36,7 @@ struct WorkoutView: View {
     @State private var confirmDeleteEmpty = false
     @State private var adding = false
     @State private var swapping: String?
+    @State private var saving = false
     /// What Health had when a finished workout was opened to edit.
     @State private var healthBefore: HealthWorkouts.Item?
 
@@ -538,6 +539,8 @@ struct WorkoutView: View {
     }
 
     private func finish() {
+        guard !saving else { return }
+        saving = true
         // Sets never ticked off are dropped so they do not count as history.
         for set in session.sets where !set.done {
             context.delete(set)
@@ -611,6 +614,8 @@ struct WorkoutView: View {
     /// Leaves a finished workout: unticked sets go, newly ticked ones are dated inside it.
     private func doneEditing() {
         guard doneCount > 0 else { confirmDeleteEmpty = true; return }
+        guard !saving else { return }
+        saving = true
         for set in session.sets where !set.done { context.delete(set) }
         if let end = session.finishedAt {
             for set in session.sets where set.done && (set.loggedAt == nil || set.loggedAt! > end || set.loggedAt! < session.startedAt) {
@@ -964,6 +969,7 @@ private struct ValueEntrySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var committed = false
+    @State private var confirmDiscard = false
     @FocusState private var focused: Bool
 
     private var entryResult: NumberText.ValueEntryResult { NumberText.valueEntry(text) }
@@ -1018,19 +1024,19 @@ private struct ValueEntrySheet: View {
             .interactiveDismissDisabled(hasChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { commit() }
                         .fontWeight(.semibold)
                         .disabled(entryResult == .invalid)
-                        .keyboardShortcut(.save)
+                        .shortcut(.save, when: !confirmDiscard)
                         .accessibilityIdentifier("entry.done")
                 }
             }
             .onAppear { focused = true }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
         .tint(Module.gym.tint)
         .presentationDetents([.medium])
         .countsAsModal()
@@ -1173,16 +1179,24 @@ private struct WorkoutDateSheet: View {
     @State private var start = Date()
     @State private var minutes = 60
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     @State private var initial: Snapshot?
 
     private struct Snapshot: Equatable {
-        let start: Date
+        let startMinute: DateComponents
         let minutes: Int
     }
 
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            startMinute: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: start),
+            minutes: minutes
+        )
+    }
+
     private var hasChanges: Bool {
-        initial.map { Snapshot(start: start, minutes: minutes) != $0 } ?? false
+        initial.map { currentSnapshot != $0 } ?? false
     }
 
     var body: some View {
@@ -1210,15 +1224,18 @@ private struct WorkoutDateSheet: View {
                 start = session.startedAt
                 let length = (session.finishedAt ?? session.startedAt).timeIntervalSince(session.startedAt)
                 minutes = max(5, min(300, Int((length / 60 / 5).rounded()) * 5))
-                initial = Snapshot(start: start, minutes: minutes)
+                initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
         .tint(Module.gym.tint)
         .presentationDetents([.medium])
     }
 
     /// Moves the workout, keeping each set at the same point inside it.
     private func save() {
+        guard !saving else { return }
+        saving = true
         let oldLength = max(1, (session.finishedAt ?? session.startedAt).timeIntervalSince(session.startedAt))
         let newLength = TimeInterval(minutes * 60)
         let oldStart = session.startedAt

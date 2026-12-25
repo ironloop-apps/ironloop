@@ -491,6 +491,7 @@ private struct LogPastWorkoutSheet: View {
     @State private var date = Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now
     @State private var dayID: String = GymPlan.freeDayID
     @State private var minutes = 60
+    @State private var saving = false
 
     private var day: ProgramDay? { plan.first { $0.id == dayID } }
 
@@ -517,7 +518,11 @@ private struct LogPastWorkoutSheet: View {
                         .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Next") { onStart(day, date, TimeInterval(minutes * 60)) }
+                    Button("Next") {
+                        guard !saving else { return }
+                        saving = true
+                        onStart(day, date, TimeInterval(minutes * 60))
+                    }
                         .fontWeight(.semibold)
                         .keyboardShortcut(.save)
                         .accessibilityIdentifier("past.next")

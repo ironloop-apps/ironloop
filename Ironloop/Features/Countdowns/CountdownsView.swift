@@ -191,6 +191,7 @@ struct CountdownEditView: View {
     @State private var symbol = "airplane"
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     @State private var initial: Snapshot?
 
@@ -303,9 +304,12 @@ struct CountdownEditView: View {
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDelete && !confirmDiscard) { dismiss() }
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let live = context.still(item)
         // Deleted on another device, and nothing changed here: it stays deleted.
         if item != nil, live == nil, !hasChanges { return dismiss() }

@@ -231,6 +231,7 @@ struct MealProfileSheet: View {
     @State private var kcal: Int?
     @State private var protein: Int?
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     @State private var initial: Snapshot?
 
@@ -292,6 +293,7 @@ struct MealProfileSheet: View {
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
         .tint(Module.meals.tint)
     }
 
@@ -306,6 +308,8 @@ struct MealProfileSheet: View {
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let p = MealProfile.current(context)
         // Also when yours only arrived from the other device after this opened empty.
         let edits = FormEdits(was: initial, now: currentSnapshot)

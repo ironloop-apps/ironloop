@@ -16,6 +16,7 @@ struct DueEditView: View {
     @State private var autoPays = false
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var scanning = false
     @State private var scanned = false
     @State private var loaded = false
@@ -137,6 +138,7 @@ struct DueEditView: View {
             }
             .onAppear(perform: load)
         }
+        .unsavedFormGuard(hasChanges, canAsk: !scanning && !confirmDelete && !confirmDiscard) { dismiss() }
     }
 
     private var scanTitle: String {
@@ -232,6 +234,8 @@ struct DueEditView: View {
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let live = context.still(item)
         // Deleted on another device, and nothing changed here: it stays deleted.
         if item != nil, live == nil, !hasChanges { return dismiss() }

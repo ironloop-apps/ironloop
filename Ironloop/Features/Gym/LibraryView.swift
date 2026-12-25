@@ -371,6 +371,7 @@ struct CustomExerciseEditView: View {
     @State private var openedID: String?
     @State private var loaded = false
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var initial: Snapshot?
 
     private struct Snapshot: Equatable {
@@ -464,10 +465,13 @@ struct CustomExerciseEditView: View {
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
         .tint(Module.gym.tint)
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let live = context.still(existing)
         // Deleted on another device, and nothing changed here: it stays deleted.
         if existing != nil, live == nil, !hasChanges { return dismiss() }

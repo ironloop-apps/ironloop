@@ -19,6 +19,7 @@ struct FocusWorkoutSheet: View {
     @State private var seed: UInt64?
     @State private var day: ProgramDay?
     @State private var saved = false
+    @State private var saving = false
     @State private var guide: Exercise?
     /// When each muscle was last trained, worked out once when the sheet opens.
     @State private var status: [FocusArea: GymCoach.AreaStatus]
@@ -121,7 +122,8 @@ struct FocusWorkoutSheet: View {
                             .accessibilityIdentifier("focus.save")
                     } else {
                         Button("Start") {
-                            guard let day else { return }
+                            guard let day, !saving else { return }
+                            saving = true
                             onStart(day)
                         }
                         .fontWeight(.semibold)
@@ -209,6 +211,10 @@ struct FocusWorkoutSheet: View {
 
     private func save(keepOpen: Bool = false) {
         guard let day else { return }
+        if !keepOpen {
+            guard !saving else { return }
+            saving = true
+        }
         onSave(day)
         saved = true
         if !keepOpen { dismiss() }

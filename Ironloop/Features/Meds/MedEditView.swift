@@ -25,6 +25,7 @@ struct MedEditView: View {
     @State private var isActive = true
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var scanning = false
     @State private var scanned = false
     @State private var loaded = false
@@ -182,6 +183,7 @@ struct MedEditView: View {
             }
             .onAppear(perform: load)
         }
+        .unsavedFormGuard(hasChanges, canAsk: !scanning && !confirmDelete && !confirmDiscard) { dismiss() }
     }
 
     /// Times your other medicines use, most common first.
@@ -227,6 +229,8 @@ struct MedEditView: View {
     }
 
     private func save() {
+        guard !saving else { return }
+        saving = true
         let live = context.still(med)
         // Deleted on another device, and nothing changed here: it stays deleted.
         if med != nil, live == nil, !hasChanges { return dismiss() }

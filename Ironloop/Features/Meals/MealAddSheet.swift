@@ -16,17 +16,22 @@ struct MealAddSheet: View {
     /// Your own answer to "had it or planning it", when it could be either.
     @State private var had: Bool?
     @State private var confirmDiscard = false
+    @State private var saving = false
     @FocusState private var focused: Bool
 
     private var hasChanges: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || slotPicked || had != nil
+        !typed.isEmpty || slot != initialSlot || planning != initialPlanning
     }
 
     private let day: Date
+    private let initialSlot: MealSlot
+    private let initialPlanning: Bool
     private let tint = Module.meals.tint
 
     init(place: MealLogic.Place) {
         day = place.day
+        initialSlot = place.slot
+        initialPlanning = MealLogic.intent(slot: place.slot, day: place.day).planned
         _slot = State(initialValue: place.slot)
         let from = Date.now.addingTimeInterval(-90 * 86400)
         _recent = Query(filter: #Predicate<Meal> { $0.eaten && $0.date >= from }, sort: \Meal.date, order: .reverse)
@@ -69,7 +74,6 @@ struct MealAddSheet: View {
                     TextField(planning ? "What will you have?" : "What did you have?", text: $text, axis: .vertical)
                         .lineLimit(1...4)
                         .focused($focused)
-                        .onReturnSubmit { save() }
                         .accessibilityIdentifier("meal.text")
                     Picker("Meal", selection: Binding(get: { slot }, set: { slot = $0; slotPicked = true })) {
                         ForEach(MealSlot.allCases) { Text($0.title).tag($0) }
@@ -129,6 +133,7 @@ struct MealAddSheet: View {
             }
             .onAppear { focused = true }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
     }
 
     private func row(_ title: String, _ sub: String, _ symbol: String) -> some View {
@@ -144,7 +149,8 @@ struct MealAddSheet: View {
     }
 
     private func save() {
-        guard !typed.isEmpty else { return }
+        guard !saving, !typed.isEmpty else { return }
+        saving = true
         let m = Meal(title: typed, slot: slot, date: date, eaten: !planning)
         m.servings = max(1, profiles.first?.people ?? 1)
         context.insert(m)
@@ -154,7 +160,8 @@ struct MealAddSheet: View {
     }
 
     private func repeatMeal(_ r: MealLogic.Repeat) {
-        guard let old = recent.first(where: { $0.id == r.latest.id }) else { return }
+        guard !saving, let old = recent.first(where: { $0.id == r.latest.id }) else { return }
+        saving = true
         let m = old.copy(slot: slot, date: date, eaten: !planning)
         context.insert(m)
         try? context.save()
@@ -163,6 +170,8 @@ struct MealAddSheet: View {
     }
 
     private func use(_ r: Recipe) {
+        guard !saving else { return }
+        saving = true
         // Numbers from the last time you had it, if there are any.
         let last = recent.first { $0.recipeID == r.id && $0.kcal != nil }
         let m = Meal(title: r.title, slot: slot, date: date, eaten: !planning)
@@ -187,6 +196,8 @@ struct PlanRecipeSheet: View {
     @State var servings: Int
     @State private var day = Date.now
     @State private var slot = MealSlot.dinner
+    @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
     @State private var initial: Snapshot?
 
@@ -216,22 +227,13 @@ struct PlanRecipeSheet: View {
             .interactiveDismissDisabled(hasChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Plan") {
-                        let m = Meal(title: recipe.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: false)
-                        m.recipeID = recipe.id
-                        m.servings = servings
-                        context.insert(m)
-                        try? context.save()
-                        if ServerConfig.isConfigured { MealEstimator.shared.estimate(m, context: context) }
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .keyboardShortcut(.save)
-                    .accessibilityIdentifier("recipe.plan.save")
+                    Button("Plan") { save() }
+                        .fontWeight(.semibold)
+                        .shortcut(.save, when: !confirmDiscard)
+                        .accessibilityIdentifier("recipe.plan.save")
                 }
             }
             .onAppear {
@@ -240,6 +242,19 @@ struct PlanRecipeSheet: View {
                 initial = currentSnapshot
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
         .tint(Module.meals.tint)
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        let m = Meal(title: recipe.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: false)
+        m.recipeID = recipe.id
+        m.servings = servings
+        context.insert(m)
+        try? context.save()
+        if ServerConfig.isConfigured { MealEstimator.shared.estimate(m, context: context) }
+        dismiss()
     }
 }

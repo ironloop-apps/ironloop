@@ -38,7 +38,12 @@ struct HomeView: View {
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
             guard let target else { return }
             DeepLink.shared.target = nil
-            DeepLink.route(target) { dest in
+            let wouldLeave: Bool = switch target {
+            case .module(let m): capturing || asking || path.first != m || (m == .dues && DeepLink.shared.dueImport != nil)
+            case .ask: !asking || capturing || !path.isEmpty
+            case .capture: !capturing || asking || !path.isEmpty
+            }
+            DeepLink.route(target, wouldLeave: wouldLeave) { dest in
                 switch dest {
                 case .module(let m):
                     capturing = false
@@ -136,7 +141,13 @@ struct SplitHomeView: View {
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
             guard let target else { return }
             DeepLink.shared.target = nil
-            DeepLink.route(target) { dest in
+            let destPane: Pane = switch target {
+            case .module(let m): .module(m)
+            case .ask: .ask
+            case .capture: .capture
+            }
+            let wouldLeave = pane != destPane || (target == .module(.dues) && DeepLink.shared.dueImport != nil)
+            DeepLink.route(target, wouldLeave: wouldLeave) { dest in
                 switch dest {
                 case .module(let m): if pane != .module(m) { pane = .module(m) }
                 case .ask: if pane != .ask { pane = .ask }

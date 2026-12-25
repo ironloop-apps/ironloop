@@ -141,7 +141,10 @@ private struct RestoreReadyView: View {
             Spacer()
             Image(systemName: "arrow.clockwise.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
             Text("One more step").font(.title.bold())
-            Text("Close Ironloop, then open it again\(backup.restoreDate.map { " to get the backup from \($0.formatted(date: .long, time: .shortened))" } ?? " to finish the restore").")
+            Text(SyncLogic.restoreReadyMessage(
+                syncAvailable: CloudSync.isAvailable,
+                dateText: backup.restoreDate?.formatted(date: .long, time: .shortened)
+            ))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Spacer()

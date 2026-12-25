@@ -310,6 +310,7 @@ private struct DueRow: View {
                 }
             }
         }
+        .countsAsModal(when: confirmUnpay)
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }

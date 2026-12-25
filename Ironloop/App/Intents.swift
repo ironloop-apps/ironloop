@@ -211,8 +211,12 @@ final class DeepLink {
     var target: Target?
     /// State for links arriving while a workout screen is open.
     private var linkSwitch = WorkoutLinkSwitch<Target>()
+    /// State for links arriving while a form with unsaved changes is open.
+    private var formLinkSwitch = WorkoutLinkSwitch<Target>()
     /// Link that arrived while a workout is on screen; `WorkoutView` asks before leaving.
     var confirmDuringWorkout: Target? { linkSwitch.confirming }
+    /// Link that arrived while an edited form is open; the form asks before discarding.
+    var confirmDuringForm: Target? { formLinkSwitch.confirming }
     /// The list Quick capture should open on (from a list widget); it clears it once shown.
     var captureList: String?
     /// Renewals a link brought, for Dues to show before adding any.
@@ -226,23 +230,36 @@ final class DeepLink {
         }
     }
 
-    static func route(_ target: Target, navigate: (Target) -> Void) {
+    static func route(_ target: Target, wouldLeave: Bool = true, navigate: (Target) -> Void) {
         let opensGym = target == .module(.gym)
-        switch WorkoutLinkPolicy.decide(
+        let workoutDecision = WorkoutLinkPolicy.decide(
             workoutOnScreen: StaleWorkout.onScreen != nil,
             isLiveWorkout: StaleWorkout.liveOnScreen,
             opensGym: opensGym
-        ) {
+        )
+        if workoutDecision == .stayInWorkout {
+            clearExtras(unlessFor: target)
+            return
+        }
+        if wouldLeave, ModalState.shared.unsavedCount > 0 {
+            clearExtras(unlessFor: target)
+            shared.formLinkSwitch.ask(target)
+            return
+        }
+        switch workoutDecision {
         case .openNow:
             navigate(target)
         case .stayInWorkout:
-            if target != .capture { shared.captureList = nil }
-            if target != .module(.dues) { shared.dueImport = nil }
+            clearExtras(unlessFor: target)
         case .askToLeave:
-            if target != .capture { shared.captureList = nil }
-            if target != .module(.dues) { shared.dueImport = nil }
+            clearExtras(unlessFor: target)
             shared.linkSwitch.ask(target)
         }
+    }
+
+    private static func clearExtras(unlessFor target: Target) {
+        if target != .capture { shared.captureList = nil }
+        if target != .module(.dues) { shared.dueImport = nil }
     }
 
     func confirmLeaveDuringWorkout(now: Date = .now) {
@@ -269,6 +286,34 @@ final class DeepLink {
 
     func cancelWorkoutSwitch() {
         _ = linkSwitch.cancel()
+        captureList = nil
+        dueImport = nil
+    }
+
+    func confirmLeaveDuringForm(now: Date = .now) {
+        _ = formLinkSwitch.confirmLeave(now: now)
+    }
+
+    func dialogDismissedDuringForm() {
+        if formLinkSwitch.dialogDismissed() {
+            captureList = nil
+            dueImport = nil
+        }
+    }
+
+    func flushAfterForm(now: Date = .now) {
+        let result = formLinkSwitch.flush(now: now)
+        if result.expired {
+            captureList = nil
+            dueImport = nil
+        }
+        if let next = result.target {
+            target = next
+        }
+    }
+
+    func cancelFormSwitch() {
+        _ = formLinkSwitch.cancel()
         captureList = nil
         dueImport = nil
     }

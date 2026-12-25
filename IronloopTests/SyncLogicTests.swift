@@ -138,6 +138,29 @@ final class SyncLogicTests: XCTestCase {
         XCTAssertEqual(SyncLogic.restoreNote(syncAvailable: false), "")
     }
 
+    func testRestoreWordingMatchesSyncState() {
+        let syncedNote = SyncLogic.restoreNote(syncAvailable: true)
+        XCTAssertTrue(syncedNote.contains("only what iCloud no longer has"))
+        XCTAssertTrue(syncedNote.contains("later edits and deletions made elsewhere come back"))
+        XCTAssertFalse(syncedNote.contains("reach your other devices"))
+
+        let confirmWithDate = SyncLogic.restoreConfirmMessage(syncAvailable: true, deviceWord: "iPad", backupDateText: "Yesterday")
+        XCTAssertTrue(confirmWithDate.contains("Yesterday"))
+        XCTAssertTrue(confirmWithDate.contains("only what iCloud no longer has"))
+        XCTAssertFalse(confirmWithDate.contains("is lost"))
+
+        let confirmNoDate = SyncLogic.restoreConfirmMessage(syncAvailable: true, deviceWord: "iPad", backupDateText: nil)
+        XCTAssertTrue(confirmNoDate.contains("only what iCloud no longer has"))
+        XCTAssertFalse(confirmNoDate.contains("Everything on this iPad is replaced"))
+
+        let localConfirm = SyncLogic.restoreConfirmMessage(syncAvailable: false, deviceWord: "iPad", backupDateText: "Yesterday")
+        XCTAssertTrue(localConfirm.contains("is lost"))
+
+        XCTAssertTrue(SyncLogic.restoreFooter(syncAvailable: true, deviceWord: "iPad").contains("only what iCloud no longer has"))
+        XCTAssertTrue(SyncLogic.restoreReadyMessage(syncAvailable: true, dateText: "Yesterday").contains("later edits and deletions made elsewhere come back"))
+        XCTAssertFalse(SyncLogic.restoreReadyMessage(syncAvailable: false, dateText: nil).contains("iCloud"))
+    }
+
     func testDeviceWords() {
         XCTAssertEqual(SyncLogic.deviceWord(isPad: false), "phone")
         XCTAssertEqual(SyncLogic.deviceWord(isPad: true), "iPad")

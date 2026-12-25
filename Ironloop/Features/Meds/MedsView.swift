@@ -378,6 +378,8 @@ private struct RestockView: View {
     @Bindable var med: Medication
     @State private var added = 30
     @State private var initialAdded = 30
+    @State private var confirmDiscard = false
+    @State private var saving = false
     @State private var loaded = false
 
     private var hasChanges: Bool { added != initialAdded }
@@ -424,21 +426,25 @@ private struct RestockView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        med.stock = (med.stock ?? 0) + added
-                        UserDefaults.standard.set(added, forKey: lastKey)
-                        Shopping.bought(med.name, context: context)
-                        try? context.save()
-                        MedNotifier.reschedule(context: context)
-                        dismiss()
-                    }
-                    .keyboardShortcut(.save)
+                    Button("Save") { save() }
+                        .shortcut(.save, when: !confirmDiscard)
                 }
             }
         }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        med.stock = (med.stock ?? 0) + added
+        UserDefaults.standard.set(added, forKey: lastKey)
+        Shopping.bought(med.name, context: context)
+        try? context.save()
+        MedNotifier.reschedule(context: context)
+        dismiss()
     }
 }

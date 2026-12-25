@@ -113,9 +113,40 @@ enum SyncLogic {
         return remindersHere ? what.prefix(1).uppercased() + what.dropFirst() : "Off on this device: " + what
     }
 
-    /// What a restore can't promise while iCloud brings changes in both directions.
+    /// What a restore does when iCloud is on: mirroring isn't reset, so iCloud brings back
+    /// later edits and deletions made elsewhere.
     static func restoreNote(syncAvailable: Bool) -> String {
-        syncAvailable ? " iCloud may bring newer changes back, and what is restored can reach your other devices." : ""
+        syncAvailable
+            ? " With iCloud on, Restore brings back only what iCloud no longer has; later edits and deletions made elsewhere come back."
+            : ""
+    }
+
+    static func restoreConfirmTitle(syncAvailable: Bool) -> String {
+        syncAvailable ? "Restore from the backup?" : "Replace everything with the backup?"
+    }
+
+    static func restoreConfirmMessage(syncAvailable: Bool, deviceWord: String, backupDateText: String?) -> String {
+        if syncAvailable {
+            let lead = backupDateText.map { "The backup is from \($0)." } ?? ""
+            let note = "With iCloud on, Restore brings back only what iCloud no longer has; later edits and deletions made elsewhere come back. Your vault on this \(deviceWord) is replaced."
+            return lead.isEmpty ? note : "\(lead) \(note)"
+        }
+        if let backupDateText {
+            return "The backup is from \(backupDateText). Anything added on this \(deviceWord) since then is lost."
+        }
+        return "Everything on this \(deviceWord) is replaced with the latest backup."
+    }
+
+    static func restoreFooter(syncAvailable: Bool, deviceWord: String) -> String {
+        if syncAvailable {
+            return "Replaces the vault and settings on this \(deviceWord) with the latest backup, keeping Reminders on this device as it is here. With iCloud on, Restore brings back only what iCloud no longer has; later edits and deletions made elsewhere come back."
+        }
+        return "Replaces everything on this \(deviceWord) with the latest backup, with your choices for weights, the Home screen and Apple Health. Reminders on this device stays as it is here."
+    }
+
+    static func restoreReadyMessage(syncAvailable: Bool, dateText: String?) -> String {
+        let base = "Close Ironloop, then open it again\(dateText.map { " to get the backup from \($0)" } ?? " to finish the restore")."
+        return base + restoreNote(syncAvailable: syncAvailable)
     }
 
     static func deviceWord(isPad: Bool) -> String { isPad ? "iPad" : "phone" }

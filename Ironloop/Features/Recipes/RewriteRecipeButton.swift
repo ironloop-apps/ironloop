@@ -38,6 +38,7 @@ struct RewriteRecipeButton: View {
             } message: {
                 Text("Claude writes a fresh recipe. Replacing loses the ingredients and method you have now.")
             }
+            if writing { CarryOnNote() }
             if let error { Text(error).font(.footnote).foregroundStyle(.orange) }
         }
     }
@@ -48,7 +49,7 @@ struct RewriteRecipeButton: View {
         error = nil
         defer { writing = false }
         do {
-            let r = try await ServerAPI.rewriteRecipe(dish: dish, people: people, ingredients: recipe.ingredients, steps: recipe.steps, context: MealContext.build(context))
+            let r = try await ServerAPI.rewriteRecipe(dish: dish, people: people, ingredients: recipe.ingredients, steps: recipe.steps, context: MealContext.build(context), fromMeal: self.dish != nil)
             guard recipe.modelContext != nil, !recipe.isDeleted else { return }
             guard !r.unreadable, !r.ingredients.isEmpty, !r.steps.isEmpty else { error = "Couldn't write a recipe for that."; return }
             let title = r.title.isEmpty ? dish : r.title

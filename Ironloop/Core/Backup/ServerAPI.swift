@@ -36,13 +36,13 @@ enum ServerAPI {
         // "Tomorrow" means the day after it was written, however late it is sorted.
         let now = AskStamp.time(written)
         let body: [String: Any] = ["text": text, "now": now, "lists": lists.map { ["key": $0.key, "name": $0.name] }]
-        return try await post("v1/capture/sort", body)
+        return try await post("v1/capture/sort", body, kind: .captureSort)
     }
 
     struct Advice: Decodable { let answer: String }
 
     static func gymAdvice(question: String, history: [[String: String]]) async throws -> Advice {
-        try await post("v1/gym/advice", ["question": question, "history": history] as [String: Any])
+        try await post("v1/gym/advice", ["question": question, "history": history] as [String: Any], kind: .gymAdvice)
     }
 
     struct AirStation: Codable, Equatable, Hashable {
@@ -94,12 +94,12 @@ enum ServerAPI {
 
     /// Sends up to three JPEG photos of a pack to the server, where Claude reads them.
     /// Reads a medicine pack, or a household product when `home` is true (same reply shape).
-    static func scanMedicine(jpegs: [Data], categories: [String], home: Bool = false) async throws -> MedScan {
+    static func scanMedicine(jpegs: [Data], categories: [String], home: Bool = false, kind: AnswerKind? = nil) async throws -> MedScan {
         try await post("v1/scan/medicine", [
             "images": jpegs.prefix(3).map { $0.base64EncodedString() },
             "categories": categories,
             "kind": home ? "home" : "medicine",
-        ] as [String: Any], timeout: 90)
+        ] as [String: Any], timeout: 90, kind: kind ?? (home ? .productScan : .medicineScan))
     }
 
     /// What Claude read off a bill, policy, receipt or invoice.
@@ -120,7 +120,7 @@ enum ServerAPI {
             "images": jpegs.prefix(3).map { $0.base64EncodedString() },
             "kind": kind,
             "today": today,
-        ] as [String: Any], timeout: 90)
+        ] as [String: Any], timeout: 90, kind: .dueScan)
     }
 
     struct LabScan: Decodable {
@@ -145,7 +145,7 @@ enum ServerAPI {
 
     /// One part of a report; a long one is sent as several, see `LabLogic.parts`.
     static func scanLab(jpegs: [Data]) async throws -> LabScan {
-        try await post("v1/scan/lab", ["images": jpegs.prefix(6).map { $0.base64EncodedString() }] as [String: Any], timeout: 180)
+        try await post("v1/scan/lab", ["images": jpegs.prefix(6).map { $0.base64EncodedString() }] as [String: Any], timeout: 180, kind: .labReport)
     }
 
     struct BodyScan: Decodable {
@@ -160,7 +160,7 @@ enum ServerAPI {
     }
 
     static func scanBody(jpegs: [Data]) async throws -> BodyScan {
-        try await post("v1/scan/body", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 90)
+        try await post("v1/scan/body", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 90, kind: .bodyReading)
     }
 
     struct RecipeScan: Decodable {
@@ -173,11 +173,11 @@ enum ServerAPI {
     }
 
     static func recipe(url: String) async throws -> RecipeScan {
-        try await post("v1/recipe", ["url": url] as [String: Any], timeout: 120)
+        try await post("v1/recipe", ["url": url] as [String: Any], timeout: 120, kind: .recipe)
     }
 
     static func recipe(jpegs: [Data]) async throws -> RecipeScan {
-        try await post("v1/recipe", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 120)
+        try await post("v1/recipe", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 120, kind: .recipe)
     }
 
     // MARK: Meals
@@ -204,7 +204,7 @@ enum ServerAPI {
     /// Turns "2 parathas and curd", photos of the plate, or both into foods with estimates.
     static func readMeal(text: String, jpegs: [Data] = []) async throws -> MealRead {
         if testing { return MealSamples.read }
-        return try await post("v1/meal/read", meal(text, jpegs, [:]), timeout: 95)
+        return try await post("v1/meal/read", meal(text, jpegs, [:]), timeout: 95, kind: .mealRead)
     }
 
     struct MealPick: Decodable, Equatable, Hashable {
@@ -225,7 +225,7 @@ enum ServerAPI {
     /// Picks between options you typed, or from photos of a menu or the fridge.
     static func chooseMeal(text: String, jpegs: [Data] = [], context: [String: Any]) async throws -> MealChoice {
         if testing { return MealSamples.choice }
-        return try await post("v1/meal/choose", meal(text, jpegs, context), timeout: 95)
+        return try await post("v1/meal/choose", meal(text, jpegs, context), timeout: 95, kind: .mealChoice)
     }
 
     struct PlannedMeal: Decodable, Equatable {
@@ -250,9 +250,9 @@ enum ServerAPI {
         var meals: [PlannedMeal]
     }
 
-    static func planMeals(request: String, context: [String: Any]) async throws -> MealPlanDraft {
+    static func planMeals(request: String, context: [String: Any], restorable: Bool = true) async throws -> MealPlanDraft {
         if testing { return MealSamples.plan(context) }
-        return try await post("v1/meal/plan", meal(request, [], context), timeout: 95)
+        return try await post("v1/meal/plan", meal(request, [], context), timeout: 95, kind: restorable ? .mealPlan : .mealPlanSlot)
     }
 
     /// A recipe for a dish that isn't saved yet, for your headcount and without your allergens.
@@ -261,7 +261,7 @@ enum ServerAPI {
         if testing { return MealSamples.recipe }
         var ctx = context
         ctx["people"] = people
-        return try await post("v1/meal/recipe", meal(dish, [], ctx), timeout: 95)
+        return try await post("v1/meal/recipe", meal(dish, [], ctx), timeout: 95, kind: .mealRecipe)
     }
 
     /// A saved recipe rewritten with a change. Nothing is saved here.
@@ -275,23 +275,23 @@ enum ServerAPI {
             "ingredients": ingredients.map(RecipeLogic.line),
             "steps": steps.map(\.text),
         ] as [String: Any]
-        return try await post("v1/meal/recipe", meal(Alteration.recipePrompt(title: title, servings: servings, request: request), [], ctx), timeout: 95)
+        return try await post("v1/meal/recipe", meal(Alteration.recipePrompt(title: title, servings: servings, request: request), [], ctx), timeout: 95, kind: .recipe)
     }
 
     /// A fresh recipe for a dish that already has one, different from the last.
-    static func rewriteRecipe(dish: String, people: Int, ingredients: [RecipeIngredient], steps: [RecipeStep], context: [String: Any]) async throws -> RecipeScan {
+    static func rewriteRecipe(dish: String, people: Int, ingredients: [RecipeIngredient], steps: [RecipeStep], context: [String: Any], fromMeal: Bool = false) async throws -> RecipeScan {
         if testing { return MealSamples.altered(title: dish, servings: people, ingredients: ingredients, steps: steps) }
         var ctx = context
         ctx["people"] = people
         ctx["previous_version"] = ["ingredients": ingredients.map(RecipeLogic.line), "steps": steps.map(\.text)]
-        return try await post("v1/meal/recipe", meal(Alteration.rewritePrompt(dish: dish), [], ctx), timeout: 95)
+        return try await post("v1/meal/recipe", meal(Alteration.rewritePrompt(dish: dish), [], ctx), timeout: 95, kind: fromMeal ? .mealRecipe : .recipe)
     }
 
     /// One suggestion from "Help me choose", changed. Nil when no changed dish came back.
     static func alterPick(_ p: MealPick, question: String, request: String, context: [String: Any]) async throws -> MealPick? {
         if testing { return MealSamples.alteredPick }
         let prompt = Alteration.pickPrompt(title: p.title, why: p.why, question: question, request: request)
-        let r: MealChoice = try await post("v1/meal/choose", meal(prompt, [], context), timeout: 95)
+        let r: MealChoice = try await post("v1/meal/choose", meal(prompt, [], context), timeout: 95, kind: .mealChoice)
         guard !r.unreadable, var pick = r.picks.first else { return nil }
         // No longer the saved recipe as written.
         pick.recipe_id = ""
@@ -317,44 +317,59 @@ enum ServerAPI {
             "now": AskStamp.time(.now),
             "coverage": coverage,
             "entries": entries.map { ["id": $0.id, "area": $0.area, "date": $0.date.map(AskStamp.time) ?? "", "text": $0.text] },
-        ] as [String: Any], timeout: 95)
+        ] as [String: Any], timeout: 95, kind: .ask, question: String(question.prefix(1500)))
     }
 
-    private static func post<T: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60) async throws -> T {
+    private static func post<T: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60,
+                                           kind: AnswerKind = .ask, question: String? = nil) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
+        let answerID = UUID().uuidString.lowercased()
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(answerID, forHTTPHeaderField: "X-Answer-Id")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let hasPhotos = !(body["images"] as? [String] ?? []).isEmpty
         #if canImport(UIKit)
         // Claude takes a few seconds; leaving the app meanwhile doesn't throw the answer away.
         let hold = await BackgroundHold("Claude")
         defer { Task { @MainActor in hold.end() } }
-        #endif
+        let (data, status) = try await AnswerCenter.shared.performPost(
+            request: req,
+            answerID: answerID,
+            kind: kind,
+            question: question,
+            hasPhotos: hasPhotos,
+            started: Date(),
+            postTimeout: timeout
+        )
+        try Task.checkCancellation()
+        return try decodeResponse(data: data, statusCode: status)
+        #else
         let started = Date()
         let data: Data, resp: URLResponse
         do {
             do {
                 (data, resp) = try await URLSession.shared.data(for: req)
             } catch let e as URLError where e.code == .networkConnectionLost {
-                // iOS cut the connection while the app was away longer than that: ask once more, in
-                // the time that is left. Not with photos: reading those twice costs too much, and
-                // "Try again" is on the screen.
                 let left = timeout - Date().timeIntervalSince(started)
-                guard (body["images"] as? [String] ?? []).isEmpty, left > 10 else { throw e }
+                guard !hasPhotos, left > AnswerLogic.minimumRetryTimeLeft else { throw e }
                 req.timeoutInterval = left
-                try await Task.sleep(nanoseconds: 500_000_000)
+                try await Task.sleep(nanoseconds: AnswerLogic.retryDelayNanoseconds)
                 (data, resp) = try await URLSession.shared.data(for: req)
             }
         } catch let e as URLError where e.code == .timedOut {
-            // it was reached; Claude was slow
             throw Failure.busy
         } catch {
             try Task.checkCancellation()
             throw Failure.unreachable
         }
-        // closed while the answer was coming in: don't hand it over
         try Task.checkCancellation()
-        switch (resp as? HTTPURLResponse)?.statusCode {
+        return try decodeResponse(data: data, statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0)
+        #endif
+    }
+
+    static func decodeResponse<T: Decodable>(data: Data, statusCode: Int) throws -> T {
+        switch statusCode {
         case 200:
             guard let answer = try? JSONDecoder().decode(T.self, from: data) else { throw Failure.oddAnswer }
             return answer

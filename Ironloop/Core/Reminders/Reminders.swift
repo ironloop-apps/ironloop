@@ -136,6 +136,7 @@ enum Reminders {
 
         private static func target(thread: String, info: [AnyHashable: Any]) -> DeepLink.Target? {
             if info["capture"] != nil { return .capture }
+            if (info["open"] as? String) == "ask" { return .ask }
             if let m = (info["open"] as? String).flatMap(Module.init(rawValue:)) { return .module(m) }
             switch thread {
             case "meds": return .module(.meds)
@@ -253,5 +254,9 @@ final class ReminderDelegate: NSObject, UNUserNotificationCenterDelegate, UIAppl
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        AnswerBackgroundSession.shared.handleEvents(identifier: identifier, completionHandler: completionHandler)
     }
 }

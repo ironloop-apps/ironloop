@@ -8,6 +8,8 @@ struct MedScanSheet: View {
     var categories: [String] = []
     /// A household product for the home cabinet rather than a medicine.
     var home = false
+    /// Opened from the medical cabinet rather than scheduled medicines.
+    var inCabinet = false
     let onResult: (ServerAPI.MedScan) -> Void
 
     var body: some View {
@@ -18,7 +20,8 @@ struct MedScanSheet: View {
                 : "Take a photo of the front of the pack, then one of the side with the expiry date. Close-up and in focus works best.",
             tint: tint
         ) { jpegs in
-            let r = try await ServerAPI.scanMedicine(jpegs: jpegs, categories: categories, home: home)
+            let kind: AnswerKind = home ? .productScan : (inCabinet ? .medCabinetScan : .medicineScan)
+            let r = try await ServerAPI.scanMedicine(jpegs: jpegs, categories: categories, home: home, kind: kind)
             guard !r.unreadable, !r.name.isEmpty else { return false }
             onResult(r)
             return true
@@ -115,6 +118,11 @@ struct PhotoScanSheet: View {
                     }
                     .disabled(photos.isEmpty || reading)
                     .accessibilityIdentifier("scan.read")
+
+                    if reading {
+                        CarryOnNote()
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
 
                     Text("Photos go only to your own server, where Claude reads them. The server doesn't keep them.")
                         .font(.footnote)

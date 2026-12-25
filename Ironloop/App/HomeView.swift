@@ -7,13 +7,14 @@ struct HomeView: View {
     @State private var path: [Module] = []
     /// Quick capture opened from a widget or control.
     @State private var capturing = false
+    @State private var asking = false
 
     var body: some View {
         NavigationStack(path: $path) {
             HomeDashboard { path.append($0) }
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        NavigationLink { AskView() } label: { Image(systemName: "sparkles") }
+                        Button { asking = true } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Ask")
                             .accessibilityIdentifier("home.ask")
                     }
@@ -31,6 +32,7 @@ struct HomeView: View {
                         .padding(.bottom, 16)
                 }
                 .navigationDestination(for: Module.self) { ModuleScreen(module: $0) }
+                .navigationDestination(isPresented: $asking) { AskView() }
                 .navigationDestination(isPresented: $capturing) { CaptureView() }
         }
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
@@ -38,8 +40,18 @@ struct HomeView: View {
             DeepLink.shared.target = nil
             DeepLink.route(target) { dest in
                 switch dest {
-                case .module(let m): capturing = false; path = [m]
-                case .capture: path = []; capturing = true
+                case .module(let m):
+                    capturing = false
+                    asking = false
+                    if path.first != m { path = [m] }
+                case .ask:
+                    capturing = false
+                    path = []
+                    asking = true
+                case .capture:
+                    path = []
+                    asking = false
+                    capturing = true
                 }
             }
         }
@@ -126,8 +138,9 @@ struct SplitHomeView: View {
             DeepLink.shared.target = nil
             DeepLink.route(target) { dest in
                 switch dest {
-                case .module(let m): pane = .module(m)
-                case .capture: pane = .capture
+                case .module(let m): if pane != .module(m) { pane = .module(m) }
+                case .ask: if pane != .ask { pane = .ask }
+                case .capture: if pane != .capture { pane = .capture }
                 }
                 compact = .detail
             }

@@ -203,6 +203,7 @@ final class DeepLink {
 
     enum Target: Equatable {
         case module(Module)
+        case ask
         case capture
     }
 
@@ -220,6 +221,7 @@ final class DeepLink {
     static func title(for target: Target) -> String {
         switch target {
         case .module(let m): m.title
+        case .ask: "Ask"
         case .capture: "Quick capture"
         }
     }

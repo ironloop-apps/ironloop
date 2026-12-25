@@ -8,6 +8,7 @@ struct MealChooseSheet: View {
     @State private var text = ""
     @State private var choice: ServerAPI.MealChoice?
     @State private var working = false
+    @State private var task: Task<Void, Never>?
     @State private var scanning = false
     @State private var error: String?
     /// The suggestion being changed, by position.
@@ -37,7 +38,7 @@ struct MealChooseSheet: View {
                                     .disabled(working)
                                     .accessibilityIdentifier("choose.photo")
                                 Spacer()
-                                Button { Task { await ask() } } label: {
+                                Button { task = Task { await ask() } } label: {
                                     if working { ProgressView() } else { Text("Choose").fontWeight(.semibold) }
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -46,6 +47,9 @@ struct MealChooseSheet: View {
                                 .accessibilityIdentifier("choose.go")
                             }
                         }
+                    }
+                    if working {
+                        CarryOnNote().padding(.horizontal, 4)
                     }
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange).padding(.horizontal, 4)
@@ -63,7 +67,7 @@ struct MealChooseSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button("Close") { task?.cancel(); dismiss() }
                         .shortcut(.cancelAction, when: !scanning && altering == nil)
                 }
             }

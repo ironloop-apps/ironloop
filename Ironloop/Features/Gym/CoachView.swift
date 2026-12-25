@@ -42,6 +42,9 @@ struct CoachView: View {
                         }
                     }
                 }
+                if asking {
+                    CarryOnNote().padding(.horizontal, 4)
+                }
                 if answer == nil && error == nil {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Try").font(.headline).padding(.leading, 4)

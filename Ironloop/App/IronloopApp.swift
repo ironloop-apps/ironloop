@@ -37,6 +37,8 @@ struct IronloopApp: App {
             // Widgets: apply taps made while the app was away and refresh what they show.
             if now != .inactive { WidgetSync.refresh() }
             guard now == .active else { return }
+            AnswerNotifier.clear()
+            AnswerCenter.shared.pruneExpired()
             Reminders.refreshAll(context: container.mainContext)
             // Notes that never got their list: written offline, through Siri, or just before leaving.
             Task { await CaptureSorter.run(context: container.mainContext) }

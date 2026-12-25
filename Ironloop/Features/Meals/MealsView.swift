@@ -71,7 +71,10 @@ struct MealsView: View {
             case .profile: MealProfileSheet()
             }
         }
-        .onAppear { isFront = true }
+        .onAppear {
+            isFront = true
+            if tool == nil, AnswerCenter.shared.hasRestorableOrActiveMealPlan() { tool = .plan }
+        }
         .onDisappear { isFront = false }
         .focusedSceneValue(
             \.newItemAction,

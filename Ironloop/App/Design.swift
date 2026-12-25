@@ -411,3 +411,12 @@ struct CenteredLabel: View {
         }
     }
 }
+
+/// Small note under a long-wait progress indicator when the request continues in the background.
+struct CarryOnNote: View {
+    var body: some View {
+        Text("You can leave the app. It carries on.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+}

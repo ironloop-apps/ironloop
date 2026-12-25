@@ -1,0 +1,305 @@
+import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import Ironloop
+
+final class AnswerLogicTests: XCTestCase {
+    // MARK: - Initial POST error decisions
+
+    func testInitialErrorAfterRequestSentFetchesByIDForAllFourCodes() {
+        let codes: [AnswerErrorKind] = [.networkConnectionLost, .timedOut, .notConnectedToInternet, .cannotConnectToHost]
+        for code in codes {
+            let decision = AnswerLogic.initialDecision(
+                error: code,
+                requestWasSent: true,
+                hasPhotos: false,
+                elapsed: 12,
+                postTimeout: 95
+            )
+            XCTAssertEqual(decision, .fetchByID, "expected fetchByID for \(code)")
+
+            let withPhotos = AnswerLogic.initialDecision(
+                error: code,
+                requestWasSent: true,
+                hasPhotos: true,
+                elapsed: 12,
+                postTimeout: 95
+            )
+            XCTAssertEqual(withPhotos, .fetchByID, "photos must also fetch by id for \(code)")
+        }
+    }
+
+    func testInitialErrorAfterRequestSentPastFourMinutesFails() {
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .timedOut, requestWasSent: true, hasPhotos: false, elapsed: 1800, postTimeout: 95),
+            .fail(.busy)
+        )
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .networkConnectionLost, requestWasSent: true, hasPhotos: true, elapsed: 1805, postTimeout: 95),
+            .fail(.unreachable)
+        )
+    }
+
+    func testInitialErrorBeforeRequestSentDoesNotHangFourMinutes() {
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .notConnectedToInternet, requestWasSent: false, hasPhotos: false, elapsed: 0.1, postTimeout: 95),
+            .fail(.unreachable)
+        )
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .cannotConnectToHost, requestWasSent: false, hasPhotos: false, elapsed: 0.1, postTimeout: 95),
+            .fail(.unreachable)
+        )
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .timedOut, requestWasSent: false, hasPhotos: false, elapsed: 95, postTimeout: 95),
+            .fail(.busy)
+        )
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .networkConnectionLost, requestWasSent: false, hasPhotos: false, elapsed: 20, postTimeout: 95),
+            .retrySameID(timeoutLeft: 75)
+        )
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .networkConnectionLost, requestWasSent: false, hasPhotos: true, elapsed: 20, postTimeout: 95),
+            .fail(.unreachable)
+        )
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .cancelled, requestWasSent: true, hasPhotos: false, elapsed: 5, postTimeout: 95),
+            .fail(.cancelled)
+        )
+    }
+
+    // MARK: - Poll response decisions
+
+    func testPoll202Waits25sInForegroundAnd90sInBackgroundWithinFourMinutes() {
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 202, hasPhotos: false, initialError: .networkConnectionLost,
+                hasRetriedPost: false, elapsed: 30, postTimeout: 95, inBackground: false
+            ),
+            .waitAgain(waitSeconds: 25)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 202, hasPhotos: true, initialError: .timedOut,
+                hasRetriedPost: false, elapsed: 120, postTimeout: 180, inBackground: true
+            ),
+            .waitAgain(waitSeconds: 90)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 202, hasPhotos: true, initialError: .networkConnectionLost,
+                hasRetriedPost: false, elapsed: 240, postTimeout: 180, inBackground: false
+            ),
+            .fail(.busy)
+        )
+    }
+
+    func testPoll404RetriesOnceWithNoPhotosAndNeverWithPhotos() {
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 404, hasPhotos: false, initialError: .networkConnectionLost,
+                hasRetriedPost: false, elapsed: 35, postTimeout: 95, inBackground: false
+            ),
+            .retryPostSameID(timeoutLeft: 60)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 404, hasPhotos: false, initialError: .networkConnectionLost,
+                hasRetriedPost: true, elapsed: 35, postTimeout: 95, inBackground: false
+            ),
+            .fail(.unreachable)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 404, hasPhotos: true, initialError: .networkConnectionLost,
+                hasRetriedPost: false, elapsed: 35, postTimeout: 95, inBackground: false
+            ),
+            .fail(.unreachable)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 404, hasPhotos: false, initialError: .timedOut,
+                hasRetriedPost: false, elapsed: 95, postTimeout: 95, inBackground: false
+            ),
+            .fail(.busy)
+        )
+    }
+
+    func testOlderServer405KeepsPreviousBehaviour() {
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 405, hasPhotos: false, initialError: .timedOut,
+                hasRetriedPost: false, elapsed: 95, postTimeout: 95, inBackground: false
+            ),
+            .fail(.busy)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 405, hasPhotos: false, initialError: .networkConnectionLost,
+                hasRetriedPost: false, elapsed: 30, postTimeout: 95, inBackground: false
+            ),
+            .retryPostSameID(timeoutLeft: 65)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollDecision(
+                statusCode: 405, hasPhotos: false, initialError: .notConnectedToInternet,
+                hasRetriedPost: false, elapsed: 30, postTimeout: 95, inBackground: false
+            ),
+            .fail(.unreachable)
+        )
+    }
+
+    func testPollStoredTerminalStatusesReturnDone() {
+        for status in [200, 401, 422, 503, 500] {
+            XCTAssertEqual(
+                AnswerLogic.pollDecision(
+                    statusCode: status, hasPhotos: true, initialError: .networkConnectionLost,
+                    hasRetriedPost: false, elapsed: 50, postTimeout: 95, inBackground: false
+                ),
+                .done(statusCode: status)
+            )
+        }
+    }
+
+    func testPollTransportErrorsRetryWithinFourMinutes() {
+        XCTAssertEqual(
+            AnswerLogic.pollErrorDecision(error: .notConnectedToInternet, elapsed: 60, sawWorking202: false, initialError: .networkConnectionLost),
+            .retryPoll
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollErrorDecision(error: .timedOut, elapsed: 245, sawWorking202: true, initialError: .networkConnectionLost),
+            .fail(.busy)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollErrorDecision(error: .notConnectedToInternet, elapsed: 245, sawWorking202: false, initialError: .networkConnectionLost),
+            .fail(.unreachable)
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollErrorDecision(error: .cancelled, elapsed: 10, sawWorking202: false, initialError: .networkConnectionLost),
+            .fail(.cancelled)
+        )
+    }
+
+    // MARK: - Notifications
+
+    func testNotificationGating() {
+        XCTAssertTrue(AnswerLogic.shouldNotify(
+            kind: .ask, statusCode: 200, isAppInFront: false, isTesting: false, notificationsAllowed: true, alreadyNotified: false
+        ))
+        XCTAssertFalse(AnswerLogic.shouldNotify(
+            kind: .captureSort, statusCode: 200, isAppInFront: false, isTesting: false, notificationsAllowed: true, alreadyNotified: false
+        ))
+        XCTAssertFalse(AnswerLogic.shouldNotify(
+            kind: .mealPlan, statusCode: 200, isAppInFront: true, isTesting: false, notificationsAllowed: true, alreadyNotified: false
+        ))
+        XCTAssertFalse(AnswerLogic.shouldNotify(
+            kind: .mealPlan, statusCode: 200, isAppInFront: false, isTesting: true, notificationsAllowed: true, alreadyNotified: false
+        ))
+        XCTAssertFalse(AnswerLogic.shouldNotify(
+            kind: .mealPlan, statusCode: 200, isAppInFront: false, isTesting: false, notificationsAllowed: false, alreadyNotified: false
+        ))
+        XCTAssertFalse(AnswerLogic.shouldNotify(
+            kind: .mealPlan, statusCode: 200, isAppInFront: false, isTesting: false, notificationsAllowed: true, alreadyNotified: true
+        ))
+        XCTAssertFalse(AnswerLogic.shouldNotify(
+            kind: .labReport, statusCode: 503, isAppInFront: false, isTesting: false, notificationsAllowed: true, alreadyNotified: false
+        ))
+    }
+
+    func testNotificationLabelsCarryOnlyKindNeverContent() {
+        XCTAssertEqual(AnswerKind.ask.notificationBody, "Ask Ironloop")
+        XCTAssertEqual(AnswerKind.mealPlan.notificationBody, "Meal plan")
+        XCTAssertEqual(AnswerKind.labReport.notificationBody, "Lab report")
+        XCTAssertEqual(AnswerKind.ask.openTarget, "ask")
+        XCTAssertEqual(AnswerKind.mealPlan.openTarget, "meals")
+        XCTAssertEqual(AnswerKind.labReport.openTarget, "health")
+    }
+
+    // MARK: - URL Construction
+
+    func testAnswerURLRequestUsesQueryParameterAndPreservesAuth() {
+        var base = URLRequest(url: URL(string: "https://example.invalid/v1/answers/abc-123")!)
+        base.httpMethod = "POST"
+        base.httpBody = Data("{}".utf8)
+        base.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+
+        let req = AnswerLogic.answerURLRequest(baseRequest: base, id: "abc-123", wait: 90, timeout: 110)
+        XCTAssertEqual(req?.httpMethod, "GET")
+        XCTAssertNil(req?.httpBody)
+        XCTAssertEqual(req?.url?.absoluteString, "https://example.invalid/v1/answers/abc-123?wait=90")
+        XCTAssertEqual(req?.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+        XCTAssertEqual(req?.timeoutInterval, 110)
+    }
+
+    // MARK: - Records & 30-Minute Restoration
+
+    func testRecordStoresQuestionOnlyForAsk() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let ask = AnswerRecord(id: "1", kind: .ask, started: now, question: "How much protein?")
+        let plan = AnswerRecord(id: "2", kind: .mealPlan, started: now, question: "Should not be stored")
+        XCTAssertEqual(ask.question, "How much protein?")
+        XCTAssertNil(plan.question)
+    }
+
+    func testPrunesRecordsOlderThanThirtyMinutesAndRestoresOnlyAskAndMealPlan() {
+        let base = Date(timeIntervalSince1970: 1_000_000)
+        let old = AnswerRecord(id: "old", kind: .ask, started: base, question: "Old", completedAt: base, responseData: Data("{}".utf8))
+        let freshAsk = AnswerRecord(id: "ask", kind: .ask, started: base.addingTimeInterval(1500), question: "Fresh",
+                                    completedAt: base.addingTimeInterval(1510), responseData: Data("{}".utf8))
+        let freshPlan = AnswerRecord(id: "plan", kind: .mealPlan, started: base.addingTimeInterval(1600),
+                                     completedAt: base.addingTimeInterval(1620), responseData: Data("{}".utf8))
+        let freshLab = AnswerRecord(id: "lab", kind: .labReport, started: base.addingTimeInterval(1600),
+                                    completedAt: base.addingTimeInterval(1620), responseData: Data("{}".utf8))
+
+        let checkAt = base.addingTimeInterval(1900) // 1900s > 1800s for `old`, <= 1800s for others
+        let pruned = AnswerLogic.pruned([old, freshAsk, freshPlan, freshLab], now: checkAt)
+        XCTAssertEqual(pruned.map(\.id), ["ask", "plan", "lab"])
+        XCTAssertEqual(AnswerLogic.restorable(pruned, kind: .ask, now: checkAt)?.id, "ask")
+        XCTAssertEqual(AnswerLogic.restorable(pruned, kind: .mealPlan, now: checkAt)?.id, "plan")
+        XCTAssertNil(AnswerLogic.restorable(pruned, kind: .labReport, now: checkAt))
+    }
+
+    func testRecordStorePersistsConsumesAndCleansExpiredRecords() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AnswerRecordStoreTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AnswerRecordStore(fileURL: dir.appendingPathComponent("records.json"))
+        let t0 = Date(timeIntervalSince1970: 2_000_000)
+
+        store.save(AnswerRecord(id: "a1", kind: .ask, started: t0, question: "Q1"), now: t0)
+        store.save(AnswerRecord(id: "m1", kind: .mealPlan, started: t0), now: t0)
+        store.save(AnswerRecord(id: "l1", kind: .labReport, started: t0), now: t0)
+
+        store.markCompleted(id: "a1", data: Data("{\"answer\":\"yes\",\"used\":[]}".utf8), now: t0.addingTimeInterval(10))
+        store.markCompleted(id: "m1", data: Data("{\"summary\":\"ok\",\"meals\":[]}".utf8), now: t0.addingTimeInterval(10))
+        store.markCompleted(id: "l1", data: Data("{\"lab\":\"x\"}".utf8), now: t0.addingTimeInterval(10))
+
+        // Non-restorable kinds are removed once completed.
+        XCTAssertNil(store.record(id: "l1", now: t0.addingTimeInterval(20)))
+
+        // Restoring Ask consumes it once.
+        let takenAsk = store.takeFinished(kind: .ask, now: t0.addingTimeInterval(600))
+        XCTAssertEqual(takenAsk?.id, "a1")
+        XCTAssertEqual(takenAsk?.question, "Q1")
+        XCTAssertNil(store.takeFinished(kind: .ask, now: t0.addingTimeInterval(601)))
+
+        // Meal plan expires after 30 minutes.
+        XCTAssertNil(store.takeFinished(kind: .mealPlan, now: t0.addingTimeInterval(10 + 1801)))
+        XCTAssertTrue(store.load(now: t0.addingTimeInterval(10 + 1801)).isEmpty)
+    }
+
+    func testBackAfterALongTimeStillAsksTheServer() {
+        XCTAssertEqual(
+            AnswerLogic.initialDecision(error: .networkConnectionLost, requestWasSent: true, hasPhotos: true, elapsed: 900, postTimeout: 95),
+            .fetchByID
+        )
+        // the first tries after coming back may fail while the network wakes up
+        XCTAssertEqual(
+            AnswerLogic.pollErrorDecision(error: .networkConnectionLost, elapsed: 900, sawWorking202: false, initialError: .networkConnectionLost, errorsInARow: 1),
+            .retryPoll
+        )
+        XCTAssertEqual(
+            AnswerLogic.pollErrorDecision(error: .networkConnectionLost, elapsed: 900, sawWorking202: false, initialError: .networkConnectionLost, errorsInARow: 6),
+            .fail(.unreachable)
+        )
+    }
+}

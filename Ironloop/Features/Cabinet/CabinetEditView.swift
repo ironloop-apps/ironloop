@@ -167,7 +167,7 @@ struct CabinetEditView: View {
                 }
             }
             .sheet(isPresented: $scanning) {
-                MedScanSheet(tint: tint, categories: categoryOptions, home: kind == .home, onResult: apply)
+                MedScanSheet(tint: tint, categories: categoryOptions, home: kind == .home, inCabinet: kind == .medical, onResult: apply)
             }
             .onAppear(perform: load)
         }

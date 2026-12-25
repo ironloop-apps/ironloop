@@ -69,6 +69,7 @@ struct AlterRecipeSheet: View {
     @State private var picked: Set<String> = []
     @State private var typed = ""
     @State private var working = false
+    @State private var task: Task<Void, Never>?
     @State private var error: String?
     @State private var result: ServerAPI.RecipeScan?
     @State private var applied = ""
@@ -86,7 +87,7 @@ struct AlterRecipeSheet: View {
             .navigationTitle(result == nil ? "Change this recipe" : "Changed recipe")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(working || result != nil)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } } }
         }
     }
 
@@ -94,9 +95,13 @@ struct AlterRecipeSheet: View {
     private var setup: some View {
         AlterationFields(picked: $picked, typed: $typed, tint: tint)
         Section {
-            AlterButton(working: working, disabled: request.isEmpty) { Task { await alter() } }
+            AlterButton(working: working, disabled: request.isEmpty) { task = Task { await alter() } }
         } footer: {
-            if let error { Text(error).foregroundStyle(.orange) } else {
+            if working {
+                CarryOnNote()
+            } else if let error {
+                Text(error).foregroundStyle(.orange)
+            } else {
                 Text("Sends this recipe with your recent meals, targets, kitchen stock, medicines, allergies and conditions to Claude through your server. You see the result before anything is saved.")
             }
         }
@@ -243,6 +248,7 @@ struct AlterPickSheet: View {
     @State private var picked: Set<String> = []
     @State private var typed = ""
     @State private var working = false
+    @State private var task: Task<Void, Never>?
     @State private var error: String?
     @State private var task: Task<Void, Never>?
 
@@ -257,7 +263,11 @@ struct AlterPickSheet: View {
                 Section {
                     AlterButton(working: working, disabled: request.isEmpty) { task = Task { await alter() } }
                 } footer: {
-                    if let error { Text(error).foregroundStyle(.orange) }
+                    if working {
+                        CarryOnNote()
+                    } else if let error {
+                        Text(error).foregroundStyle(.orange)
+                    }
                 }
             }
             .tint(tint)

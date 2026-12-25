@@ -50,7 +50,11 @@ struct MealView: View {
                     .accessibilityIdentifier("meal.writeRecipe")
                 }
             } footer: {
-                if let recipeError { Text(recipeError).foregroundStyle(.orange) }
+                if writing {
+                    CarryOnNote()
+                } else if let recipeError {
+                    Text(recipeError).foregroundStyle(.orange)
+                }
             }
             if !meal.eaten {
                 Section {

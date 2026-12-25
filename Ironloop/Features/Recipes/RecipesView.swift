@@ -175,7 +175,11 @@ struct AddRecipeSheet: View {
                 } header: {
                     Text("From a link")
                 } footer: {
-                    Text("Your server opens the page and keeps only the recipe.")
+                    if reading {
+                        CarryOnNote()
+                    } else {
+                        Text("Your server opens the page and keeps only the recipe.")
+                    }
                 }
                 Section {
                     Button("Photo or screenshot", systemImage: "camera") { scanning = true }

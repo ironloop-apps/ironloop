@@ -24,6 +24,7 @@ struct MealPlanSheet: View {
     @State private var drafts: [Draft] = []
     @State private var summary = ""
     @State private var working = false
+    @State private var task: Task<Void, Never>?
     @State private var error: String?
     /// Why "Another idea" didn't work, shown where the person is looking.
     @State private var anotherError: String?
@@ -53,7 +54,7 @@ struct MealPlanSheet: View {
             .interactiveDismissDisabled(!drafts.isEmpty || working)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { task?.cancel(); dismiss() }
                         .shortcut(.cancelAction, when: anotherError == nil)
                 }
                 if !drafts.isEmpty {
@@ -67,7 +68,10 @@ struct MealPlanSheet: View {
                     }
                 }
             }
-            .onAppear { if let p = profiles.first { slots = Set(p.planSlots) } }
+            .onAppear {
+                if let p = profiles.first { slots = Set(p.planSlots) }
+                restoreOrResume()
+            }
             .alert("Couldn't find another idea", isPresented: Binding(get: { anotherError != nil }, set: { if !$0 { anotherError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -104,7 +108,7 @@ struct MealPlanSheet: View {
         }
         Section {
             Button {
-                Task { await draft() }
+                task = Task { await draft() }
             } label: {
                 HStack {
                     Spacer()
@@ -120,7 +124,11 @@ struct MealPlanSheet: View {
             .disabled(working || count == 0)
             .accessibilityIdentifier("plan.draft")
         } footer: {
-            if let error { Text(error).foregroundStyle(.orange) } else {
+            if working {
+                CarryOnNote()
+            } else if let error {
+                Text(error).foregroundStyle(.orange)
+            } else {
                 Text("Uses your recipes and kitchen stock first, and avoids what you've had in the last few days. Sends your meals, targets, medicines, allergies and conditions to Claude through your server.")
             }
         }
@@ -207,7 +215,8 @@ struct MealPlanSheet: View {
         do {
             let r = try await ServerAPI.planMeals(
                 request: "\(request.prefix(900))\nOne different idea for this slot. Already in the plan, don't repeat: \(others.prefix(500))",
-                context: MealContext.build(context, places: [place]))
+                context: MealContext.build(context, places: [place]),
+                restorable: false)
             if let p = find(place, r) {
                 if let i = drafts.firstIndex(where: { $0.id == id }) { drafts[i].planned = p; drafts[i].keep = true }
             } else {
@@ -217,6 +226,42 @@ struct MealPlanSheet: View {
             anotherError = error.localizedDescription
         }
         if let i = drafts.firstIndex(where: { $0.id == id }) { drafts[i].changing = false }
+    }
+
+    private func restoreOrResume() {
+        guard drafts.isEmpty, !working else { return }
+        if let record = AnswerCenter.shared.takeFinished(kind: .mealPlan),
+           let data = record.responseData,
+           let r = try? ServerAPI.decodeResponse(data: data, statusCode: 200) as ServerAPI.MealPlanDraft {
+            applyRestored(r)
+            return
+        }
+        guard let pending = AnswerCenter.shared.inProgress(kind: .mealPlan) else { return }
+        working = true
+        error = nil
+        task = Task {
+            defer { working = false }
+            do {
+                let data = try await AnswerCenter.shared.resume(record: pending)
+                let r: ServerAPI.MealPlanDraft = try ServerAPI.decodeResponse(data: data, statusCode: 200)
+                applyRestored(r)
+            } catch is CancellationError {
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func applyRestored(_ r: ServerAPI.MealPlanDraft) {
+        let made = r.meals.compactMap { p -> Draft? in
+            guard !p.title.isEmpty,
+                  let slot = MealSlot(rawValue: p.slot),
+                  let day = AskStamp.parse(day: p.date) else { return nil }
+            return Draft(place: MealLogic.Place(day: day, slot: slot), planned: p)
+        }
+        guard !made.isEmpty else { error = "No plan came back. Try again."; return }
+        summary = r.summary
+        withAnimation { drafts = made }
     }
 
     private func find(_ place: MealLogic.Place, _ r: ServerAPI.MealPlanDraft) -> ServerAPI.PlannedMeal? {

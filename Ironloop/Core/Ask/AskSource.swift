@@ -17,6 +17,12 @@ enum AskSource {
         return (a.answer, a.used.compactMap { id in sent.first { $0.id == id } })
     }
 
+    static func resolve(_ answer: ServerAPI.AskAnswer, context: ModelContext) -> (answer: String, used: [AskEntry]) {
+        let all = entries(context)
+        let sent = AskLogic.fit(all)
+        return (answer.answer, answer.used.compactMap { id in sent.first { $0.id == id } })
+    }
+
     static func entries(_ context: ModelContext, now: Date = .now) -> [AskEntry] {
         func all<T: PersistentModel>(_ d: FetchDescriptor<T>) -> [T] { (try? context.fetch(d)) ?? [] }
         let cal = Calendar.current

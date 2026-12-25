@@ -55,6 +55,9 @@ struct AskView: View {
                         }
                     }
                 }
+                if asking {
+                    CarryOnNote().padding(.horizontal, 4)
+                }
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange).padding(.horizontal, 4)
                 }
@@ -101,6 +104,7 @@ struct AskView: View {
             // Something may have changed on the screen you came back from.
             entries = question.isEmpty ? [] : AskSource.entries(context)
             found = AskLogic.search(question, in: entries)
+            restoreOrResume()
         }
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
@@ -139,6 +143,39 @@ struct AskView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private func restoreOrResume() {
+        guard !asking else { return }
+        if let record = AnswerCenter.shared.takeFinished(kind: .ask),
+           let data = record.responseData,
+           let decoded = try? ServerAPI.decodeResponse(data: data, statusCode: 200) as ServerAPI.AskAnswer {
+            let resolved = AskSource.resolve(decoded, context: context)
+            withAnimation {
+                replies.insert(Reply(question: record.question ?? "", answer: resolved.answer, used: Array(resolved.used.prefix(8))), at: 0)
+            }
+            return
+        }
+        guard let pending = AnswerCenter.shared.inProgress(kind: .ask) else { return }
+        let q = pending.question ?? ""
+        if question.isEmpty { question = q }
+        asking = true
+        error = nil
+        Task {
+            defer { asking = false }
+            do {
+                let data = try await AnswerCenter.shared.resume(record: pending)
+                let decoded: ServerAPI.AskAnswer = try ServerAPI.decodeResponse(data: data, statusCode: 200)
+                let resolved = AskSource.resolve(decoded, context: context)
+                withAnimation {
+                    replies.insert(Reply(question: q, answer: resolved.answer, used: Array(resolved.used.prefix(8))), at: 0)
+                }
+                if typed == q { question = "" }
+            } catch is CancellationError {
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     private func ask() async {

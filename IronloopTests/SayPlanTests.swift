@@ -212,6 +212,22 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(rows([dose("vitamin D", .skipped)], early)[0].state, .asking)
     }
 
+    /// The time belongs to the other one, or was overlooked: which dose it was is asked.
+    func testATimeFromElsewhereInTheSentenceAsks() {
+        let pair = [med("Vitamin D3", [9, 21]), med("Omega-3", [9, 21])]
+        func say(_ s: String, _ words: String?, said: Date) -> SayRow { rows([dose("vitamin D", words: words)], facts(s, said: said) { $0.meds = pair })[0] }
+        XCTAssertEqual(say("took vitamin D, took omega last night", "last night", said: at(26, 9, 10)).state, .asking)
+        XCTAssertEqual(say("took vitamin D last night", nil, said: at(26, 9, 10)).state, .asking)
+        XCTAssertEqual(say("took vitamin D at 9", nil, said: at(26, 9, 10)).state, .asking)
+        for s in ["This morning, took vitamin D", "this morning I took omega and vitamin D", "took vitamin D this morning"] {
+            XCTAssertEqual(marked(say(s, "this morning", said: at(26, 13)))?.time, nine, s)
+        }
+        XCTAssertNotNil(marked(say("took vitamin D, had poha this morning", nil, said: at(26, 9, 10))))
+        for s in ["mom skipped her vitamin D", "will skip vitamin D"] {
+            assertAsksOrRests(rows([dose("vitamin D", .skipped)], facts(s) { $0.meds = [med("Vitamin D3")] })[0], s)
+        }
+    }
+
     /// Read as taken, though the sentence has a "not" in it.
     func testANotNearbyIsAskedAbout() {
         let f = facts("took vitamin D not omega") { $0.meds = [med("Vitamin D3"), med("Omega-3")] }
@@ -365,6 +381,12 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(meal("had poha", SayEntry(kind: .meal, name: "Poha", slot: "breakfast"), at(26, 20)), .meal(title: "Poha", slot: .dinner, date: at(26, 20), eaten: true), "breakfast was never said")
         XCTAssertEqual(meal("lunch at 2, rajma rice", SayEntry(kind: .meal, name: "Rajma rice", time_words: "at 2", slot: "lunch"), at(26, 16)), .meal(title: "Rajma rice", slot: .lunch, date: at(26, 14), eaten: true))
         XCTAssertEqual(meal("pasta for dinner tonight", SayEntry(kind: .meal, name: "Pasta", status: .planned, time_words: "tonight", slot: "dinner"), at(26, 13)), .meal(title: "Pasta", slot: .dinner, date: at(26, 20), eaten: false))
+    }
+
+    /// A time nobody said doesn't move anything.
+    func testAnInventedTimeIsIgnored() {
+        let f = facts("had dosa", said: at(26, 13))
+        XCTAssertEqual(rows([SayEntry(kind: .meal, name: "Dosa", at: "2026-12-26T09:00")], f)[0].action, .meal(title: "Dosa", slot: .lunch, date: f.said, eaten: true))
     }
 
     func testMealsNotEatenAreNotLogged() {

@@ -322,7 +322,8 @@ enum SayTime {
             }
             return read
         }
-        if let server, given || abs(server.timeIntervalSince(said)) > 1800 { return .moment(.clock, server, loose: true) }
-        return .moment(.now, said, loose: given)
+        // Without any words for it, a time in the past is the server's invention.
+        if let server, ahead || !words.isEmpty { return .moment(.clock, server, loose: true) }
+        return .moment(.now, said, loose: !words.isEmpty || server.map { abs($0.timeIntervalSince(said)) > 1800 } ?? false)
     }
 }

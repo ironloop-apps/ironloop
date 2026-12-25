@@ -157,10 +157,12 @@ enum SayDoubt: Equatable {
         "gaya", "gayi", "gya", "kar", "kari", "kiya", "ली", "लिया", "खाई", "खा", "ले",
     ])
 
-    /// Looks at the part of the sentence that names the thing, and at its neighbours when that part
-    /// has no verb of its own: "didn't take vitamin D and omega" is about both.
-    static func about(_ words: [String], in sentence: String) -> SayDoubt? {
-        struct Piece { var words: [String]; var asks: Bool; var hard: Int }
+    private struct Piece { var words: [String]; var asks: Bool; var hard: Int }
+
+    /// The parts of the sentence about one thing: those that name it, and their neighbours when they
+    /// have no verb of their own. "Didn't take vitamin D and omega" is about both.
+    /// `lead`: the words before the first of them that hang on nothing else ("This morning, ...").
+    private static func parts(_ words: [String], in sentence: String) -> (mine: [Piece], lead: [String]) {
         var pieces: [Piece] = []
         var hard = 0, text = ""
         func close(asks: Bool) {
@@ -181,7 +183,7 @@ enum SayDoubt: Equatable {
             last = c
         }
         close(asks: false)
-        guard !pieces.isEmpty else { return nil }
+        guard !pieces.isEmpty else { return ([], []) }
         let keys = Set(words)
         var about = pieces.indices.filter { i in !words.isEmpty && !keys.isDisjoint(with: pieces[i].words.flatMap { NameMatch.forms($0) }) }
         if about.isEmpty { about = Array(pieces.indices) }
@@ -194,12 +196,37 @@ enum SayDoubt: Equatable {
             if let before { seen.insert(before) }
             if let f = pieces.indices.suffix(from: i + 1).first(where: hasVerb), before == nil || pieces[f].hard == pieces[i].hard { seen.insert(f) }
         }
-        let mine = seen.map { pieces[$0] }
+        let first = seen.min() ?? 0
+        return (seen.sorted().map { pieces[$0] }, first > 0 && !hasVerb(first - 1) ? pieces[first - 1].words : [])
+    }
+
+    /// Whether these time words belong to this thing, and not to another one in the same sentence.
+    static func isAbout(_ words: [String], time: String, in sentence: String) -> Bool {
+        let (mine, lead) = parts(words, in: sentence)
+        return Set(SayMatch.tokens(time)).isSubset(of: Set(mine.flatMap(\.words) + lead))
+    }
+
+    private static let times: Set<String> = spelled([
+        "yesterday", "kal", "parso", "last", "ago", "morning", "subah", "evening", "shaam", "sham", "night", "raat", "tonight", "afternoon", "dopahar", "am", "pm", "baje",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "कल", "सुबह", "शाम", "रात", "बजे",
+    ])
+
+    /// The sentence gives a time for this thing, though none was read from it.
+    static func hasTime(_ words: [String], in sentence: String) -> Bool {
+        let mine = parts(words, in: sentence).mine
+        return mine.contains { p in
+            !times.isDisjoint(with: p.words) || zip(p.words, p.words.dropFirst()).contains { $0 == "at" && Int($1) != nil }
+        }
+    }
+
+    static func about(_ words: [String], in sentence: String) -> SayDoubt? {
+        let mine = parts(words, in: sentence).mine
+        guard !mine.isEmpty else { return nil }
         let all = Set(mine.flatMap(\.words))
         if mine.contains(where: \.asks) || mine.contains(where: { ["did", "have", "should", "kya"].contains($0.words.first ?? "") && ["i", "maine", "mene"].contains($0.words.dropFirst().first ?? "") }) { return .question }
-        if !no.isDisjoint(with: all) { return .denied }
         if !others.isDisjoint(with: all) { return .someoneElse }
         if !will.isDisjoint(with: all) { return .planned }
+        if !no.isDisjoint(with: all) { return .denied }
         // "Take vitamin D at 9" is a wish; "took" is a fact.
         if all.contains("take"), all.isDisjoint(with: ["took", "taken", "did", "had"]) { return .planned }
         return all.isDisjoint(with: verbs) ? .bare : nil

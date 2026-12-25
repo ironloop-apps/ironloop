@@ -136,7 +136,7 @@ final class SayTimeTests: XCTestCase {
         // The words can be read here: they count, whatever came back.
         XCTAssertEqual(of("this morning", "2026-12-20T11:00", "Had poha this morning"), read("this morning", said: said))
         // Words that were never said don't.
-        XCTAssertEqual(of("this morning", nil, "Had poha"), .moment(.now, said))
+        XCTAssertEqual(of("this morning", nil, "Had poha"), .moment(.now, said, loose: true))
         // Not readable here: the server's, marked as its own.
         XCTAssertEqual(of("on 12 march", "2027-03-12T00:00", "Goa on 12 March", ahead: true), .moment(.clock, cal.date(from: DateComponents(year: 2027, month: 3, day: 12))!, loose: true))
         // Out of place: the future for something done, or far back.

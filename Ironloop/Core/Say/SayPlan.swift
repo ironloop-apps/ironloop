@@ -327,7 +327,12 @@ struct SayPlan {
     }
 
     private mutating func doses(_ e: SayEntry) -> [SayRow] {
-        let w = when(e), said = SayMatch.tokens(e.name.isEmpty ? e.said : e.name)
+        var w = when(e)
+        let said = SayMatch.tokens(e.name.isEmpty ? e.said : e.name)
+        // A time that was overlooked, or one that belongs to something else in the sentence: ask.
+        let about = said.filter { !Self.vague.contains($0) }
+        if (e.time_words ?? "").isEmpty { if SayDoubt.hasTime(about, in: f.sentence) { w.loose = true } }
+        else if !SayDoubt.isAbout(about, time: e.time_words ?? "", in: f.sentence) { w.loose = true }
         let content = said.filter { !Self.vague.contains($0) && !Self.everything.contains($0) && !Self.single.contains($0) }
         // "Took my meds", "morning medicines", "sab dawaiyan".
         if content.isEmpty, has(Self.everything.union(Self.single), in: said.joined(separator: " ")) {
@@ -424,7 +429,7 @@ struct SayPlan {
             .filter { o in !main.contains { $0.med.id == o.med.id && $0.time == o.time } }
         let open = (main + other).filter { isOpen($0.med, $0.time) }
 
-        if status != .done { return notTaken(status, title, meds, w, main: main, open: open, sure: sure) }
+        if status != .done { return notTaken(status, title, meds, w, main: main, open: open, sure: sure && doubt != .someoneElse && doubt != .planned) }
 
         let count = e.amount.map { Int($0) }
         var question = ""

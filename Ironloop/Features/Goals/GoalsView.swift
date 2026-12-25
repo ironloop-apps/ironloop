@@ -185,7 +185,7 @@ extension GoalProgress {
         guard !open.isEmpty else { return }
         let progress = GoalProgress(sessions: (try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? [],
                                     habits: (try? context.fetch(FetchDescriptor<Habit>())) ?? [],
-                                    checks: (try? context.fetch(FetchDescriptor<HabitCheck>())) ?? [],
+                                    checks: HabitCheck.standing(context: context),
                                     body: (try? context.fetch(FetchDescriptor<BodyReading>())) ?? [])
         let reached = open.filter { progress.fraction($0) >= 1 }
         guard !reached.isEmpty else { return }
@@ -200,6 +200,7 @@ struct GoalsView: View {
     @Query private var sessions: [WorkoutSession]
     @Query private var habits: [Habit]
     @Query private var checks: [HabitCheck]
+    @Query private var undos: [HabitUndo]
     @Query private var bodyReadings: [BodyReading]
     @State private var adding = false
     @State private var editing: Goal?
@@ -208,7 +209,7 @@ struct GoalsView: View {
     @State private var isFront = false
 
     private let tint = Module.goals.tint
-    private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks, body: bodyReadings) }
+    private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: HabitCheck.standing(checks, undos), body: bodyReadings) }
 
     var body: some View {
         let _ = DayClock.shared.now

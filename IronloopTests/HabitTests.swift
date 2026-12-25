@@ -40,3 +40,93 @@ final class HabitTests: XCTestCase {
         XCTAssertTrue(b.notes[1].hasPrefix("Last missed") && b.notes[1].contains("6"))
     }
 }
+
+/// One habit on one day, ticked and unticked on two devices. Times are minutes on one clock.
+final class HabitTicksTests: XCTestCase {
+    private static func at(_ minute: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + minute * 60) }
+
+    /// What iCloud does: a record added anywhere is everywhere, one deleted anywhere is gone.
+    private struct Device {
+        var day = HabitTicks()
+        var goneTicks: Set<Date?> = [], goneUndos: Set<Date> = []
+
+        mutating func write(_ new: HabitTicks) {
+            goneTicks.formUnion(Set(day.ticks).subtracting(new.ticks))
+            goneUndos.formUnion(Set(day.undos).subtracting(new.undos))
+            day = new
+        }
+        mutating func tap(_ done: Bool, _ minute: Double) {
+            let t = HabitTicksTests.at(minute)
+            if let new = day.after(done: done, when: t, now: t) { write(new) }
+        }
+        mutating func settle() { write(day.tidied()) }
+    }
+
+    private func sync(_ a: inout Device, _ b: inout Device) {
+        let goneTicks = a.goneTicks.union(b.goneTicks), goneUndos = a.goneUndos.union(b.goneUndos)
+        let day = HabitTicks(ticks: Array(Set(a.day.ticks).union(b.day.ticks).subtracting(goneTicks)),
+                             undos: Array(Set(a.day.undos).union(b.day.undos).subtracting(goneUndos)))
+        a = Device(day: day, goneTicks: goneTicks, goneUndos: goneUndos)
+        b = a
+    }
+
+    func testUntickCoversACopyTickedOfflineElsewhere() {
+        var phone = Device(), pad = Device()
+        phone.tap(true, 0)
+        pad.tap(true, 1)
+        pad.tap(false, 2)
+        sync(&phone, &pad)
+        XCTAssertFalse(phone.day.isDone, "as it arrives")
+        phone.settle()
+        pad.settle()
+        sync(&phone, &pad)
+        XCTAssertFalse(phone.day.isDone)
+        XCTAssertEqual(phone.day.ticks, [])
+        phone.tap(true, 5)
+        sync(&phone, &pad)
+        XCTAssertTrue(pad.day.isDone)
+        XCTAssertEqual(pad.day.undos, [])
+    }
+
+    /// Every run of four taps by either device, syncing or not after each: the last one that changed
+    /// something decides.
+    func testTheLastTapDecides() {
+        for code in 0..<(8 * 8 * 8 * 8) {
+            var phone = Device(), pad = Device()
+            var c = code, last = false, note = ""
+            for n in 1...4 {
+                let done = c % 2 == 0, onPhone = (c / 2) % 2 == 0, syncs = (c / 4) % 2 == 0
+                c /= 8
+                note += "\(onPhone ? "phone" : "pad") \(done ? "ticks" : "unticks")\(syncs ? ", sync; " : "; ")"
+                let before = onPhone ? phone.day : pad.day
+                if onPhone { phone.tap(done, Double(n)) } else { pad.tap(done, Double(n)) }
+                if (onPhone ? phone.day : pad.day) != before { last = done }
+                if syncs {
+                    sync(&phone, &pad)
+                    phone.settle()
+                    pad.settle()
+                }
+            }
+            sync(&phone, &pad)
+            XCTAssertEqual(phone.day.isDone, last, note)
+            phone.settle()
+            pad.settle()
+            sync(&phone, &pad)
+            XCTAssertEqual(phone.day.isDone, last, note)
+        }
+    }
+
+    /// An older version keeps no time: a tick of its own stands, one it knew of goes with the untick.
+    func testTicksFromAnOlderVersion() {
+        XCTAssertTrue(HabitTicks(ticks: [nil], undos: [Self.at(1)]).isDone)
+        let off = HabitTicks(ticks: [nil]).after(done: false, when: Self.at(1), now: Self.at(1))
+        XCTAssertEqual(off, HabitTicks(undos: [Self.at(1)]))
+    }
+
+    func testAWidgetTapHandledLateDoesNotBeatALaterUntick() {
+        let off = HabitTicks(undos: [Self.at(5)])
+        XCTAssertNil(off.after(done: true, when: Self.at(1), now: Self.at(60)))
+        XCTAssertEqual(off.after(done: true, when: Self.at(7), now: Self.at(60)), HabitTicks(ticks: [Self.at(7)]))
+        XCTAssertNil(off.after(done: false, when: Self.at(7), now: Self.at(7)))
+    }
+}

@@ -208,12 +208,7 @@ enum Reminders {
             // The reminder's own day (older reminders carry none): answering last night's
             // reminder after midnight ticks last night, not today.
             let now = Date()
-            let today = Calendar.current.startOfDay(for: min(tap.slot ?? now, now))
-            let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.habitID == habitID }))) ?? []
-            if !checks.contains(where: { $0.day == today }) {
-                context.insert(HabitCheck(habitID: habitID, day: today))
-                try? context.save()
-            }
+            HabitSync.set(habitID, day: min(tap.slot ?? now, now), done: true, context: context)
             HabitNotifier.reschedule(context: context)
         }
     }

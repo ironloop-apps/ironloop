@@ -120,13 +120,7 @@ struct HabitDoneIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let ctx = IntentStore.container.mainContext
-        let today = Calendar.current.startOfDay(for: .now)
-        let id = habit.id
-        let checks = try ctx.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.habitID == id }))
-        if !checks.contains(where: { $0.day == today }) {
-            ctx.insert(HabitCheck(habitID: id, day: today))
-            try ctx.save()
-        }
+        HabitSync.set(habit.id, day: .now, done: true, context: ctx)
         HabitNotifier.reschedule(context: ctx)
         WidgetSync.refresh()
         return .result(dialog: "\(habit.name): done for today.")

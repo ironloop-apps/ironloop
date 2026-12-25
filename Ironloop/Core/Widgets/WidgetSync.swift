@@ -91,7 +91,7 @@ enum WidgetSync {
 
         // Habits: the last week of ticks is plenty for "done today".
         let weekAgo = cal.date(byAdding: .day, value: -7, to: today) ?? today
-        let checks = (try? ctx.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day >= weekAgo }))) ?? []
+        let checks = HabitCheck.standing(from: weekAgo, context: ctx)
         let habits = ((try? ctx.fetch(FetchDescriptor<Habit>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []).filter { !$0.archived }
         s.habits = habits.map { h in
             .init(id: h.id, name: h.name, symbol: h.symbol, weekdays: h.weekdays,
@@ -146,7 +146,6 @@ enum WidgetSync {
     // MARK: Taps from widgets
 
     static func apply(_ action: WidgetAction, context ctx: ModelContext) {
-        let cal = Calendar.current
         switch action {
         case let .takeDose(medID, time, at):
             if let med = try? ctx.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == medID })).first {
@@ -155,12 +154,8 @@ enum WidgetSync {
         case let .takeDue(at):
             takeDue(at: at, context: ctx)
         case let .habit(id, day, done):
-            let d = cal.startOfDay(for: day)
-            let checks = (try? ctx.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.habitID == id }))) ?? []
-            let today = checks.filter { cal.isDate($0.day, inSameDayAs: d) }
-            if done, today.isEmpty { ctx.insert(HabitCheck(habitID: id, day: d)) }
-            if !done { for c in today { ctx.delete(c) } }
-            try? ctx.save()
+            // The widget sends the moment it was tapped.
+            HabitSync.set(id, day: day, done: done, when: day, context: ctx)
             HabitNotifier.reschedule(context: ctx)
         case let .itemDone(id):
             if let item = try? ctx.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { $0.id == id })).first {

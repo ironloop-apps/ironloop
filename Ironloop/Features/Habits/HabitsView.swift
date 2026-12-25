@@ -6,6 +6,7 @@ struct HabitsView: View {
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<Habit> { !$0.archived }, sort: \Habit.createdAt) private var habits: [Habit]
     @Query private var checks: [HabitCheck]
+    @Query private var undos: [HabitUndo]
     @State private var adding = false
     @State private var editing: Habit?
     @State private var isFront = false
@@ -14,7 +15,7 @@ struct HabitsView: View {
     private var today: Date { Calendar.current.startOfDay(for: .now) }
 
     private func done(_ habit: Habit) -> Set<Date> {
-        Set(checks.filter { $0.habitID == habit.id }.map(\.day))
+        Set(HabitCheck.standing(checks.filter { $0.habitID == habit.id }, undos).map(\.day))
     }
 
     private var dueToday: [Habit] { habits.filter { HabitLogic.isScheduled($0.weekdays, on: today) } }
@@ -115,14 +116,7 @@ struct HabitsView: View {
     private func toggle(_ habit: Habit, day: Date? = nil) {
         let day = day ?? today
         guard day <= today else { return }
-        // Two for a moment, when both devices ticked it offline: both go.
-        let existing = checks.filter { $0.habitID == habit.id && $0.day == day }
-        if !existing.isEmpty {
-            for c in existing { context.delete(c) }
-        } else {
-            context.insert(HabitCheck(habitID: habit.id, day: day))
-        }
-        try? context.save()
+        HabitSync.set(habit.id, day: day, done: !done(habit).contains(day), context: context)
         HabitNotifier.reschedule(context: context)
     }
 }
@@ -309,6 +303,7 @@ struct HabitEditView: View {
                                     if let habit {
                                         let id = habit.id
                                         try? context.delete(model: HabitCheck.self, where: #Predicate { $0.habitID == id })
+                                        try? context.delete(model: HabitUndo.self, where: #Predicate { $0.habitID == id })
                                         context.delete(habit)
                                     }
                                     try? context.save()
@@ -389,7 +384,7 @@ enum HabitNotifier {
         guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let habits = ((try? context.fetch(FetchDescriptor<Habit>())) ?? []).filter { !$0.archived && $0.reminder != nil }
         let today = Calendar.current.startOfDay(for: .now)
-        let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day >= today }))) ?? []
+        let checks = HabitCheck.standing(from: today, context: context)
         let byID = Dictionary(habits.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let plan = ReminderPlan.habits(
             habits.map { .init(id: $0.id, weekdays: $0.weekdays, reminder: $0.reminder ?? 0) },

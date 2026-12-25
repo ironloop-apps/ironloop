@@ -213,6 +213,7 @@ struct HomeDashboard: View {
     @Query private var dues: [DueItem]
     @Query private var habits: [Habit]
     @Query private var habitChecks: [HabitCheck]
+    @Query private var habitUndos: [HabitUndo]
     @Query(sort: \Countdown.date) private var countdowns: [Countdown]
     @Query private var emergency: [EmergencyInfo]
     @Query private var goals: [Goal]
@@ -350,7 +351,8 @@ struct HomeDashboard: View {
             let due = habits.filter { !$0.archived && HabitLogic.isScheduled($0.weekdays, on: today) }
             if habits.isEmpty { return "Start a habit" }
             if due.isEmpty { return "Nothing due today" }
-            let done = due.filter { h in habitChecks.contains { $0.habitID == h.id && $0.day == today } }.count
+            let ticks = HabitCheck.standing(habitChecks.filter { $0.day == today }, habitUndos)
+            let done = due.filter { h in ticks.contains { $0.habitID == h.id && $0.day == today } }.count
             return done == due.count ? "All done today" : "\(done) of \(due.count) done today"
         case .countdowns:
             if let next = countdowns.first(where: { !$0.since && CountdownLogic.days(to: $0.date) >= 0 }) {
@@ -363,7 +365,7 @@ struct HomeDashboard: View {
             return e.bloodGroup.isEmpty ? "Ready to show" : "Blood group \(e.bloodGroup)"
         case .goals:
             if goals.isEmpty { return "Set your first goal" }
-            let p = GoalProgress(sessions: sessions, habits: habits, checks: habitChecks, body: bodyReadings)
+            let p = GoalProgress(sessions: sessions, habits: habits, checks: HabitCheck.standing(habitChecks, habitUndos), body: bodyReadings)
             let done = goals.filter { $0.completedAt != nil || p.fraction($0) >= 1 }.count
             return TileStatus(stringLiteral: "\(goals.count - done) in progress" + (done > 0 ? " · \(done) done" : ""))
         case .air:

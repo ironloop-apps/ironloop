@@ -16,12 +16,13 @@ final class CloudSync: ObservableObject {
     private var observer: NSObjectProtocol?
     private var pending: Task<Void, Never>?
     private weak var container: ModelContainer?
+    private var mirrors = false
     private var imported = false
 
     /// Whether this device has what the others changed: iCloud's changes came in since you last left
     /// the app. What the app changes by itself waits for that. The last device to save a record
     /// wins all of it, so a day-old copy would take back what you did elsewhere.
-    static var caughtUp: Bool { !isAvailable || shared.imported }
+    static var caughtUp: Bool { !shared.mirrors || shared.imported }
 
     /// The app went to the background: by the time it comes back, other devices may have changed things.
     func left() { imported = false }
@@ -38,8 +39,10 @@ final class CloudSync: ObservableObject {
         return lastError == nil ? "On" : "Paused"
     }
 
-    func start(_ container: ModelContainer) {
+    /// `mirrors`: false when iCloud is off or couldn't open the store. Nothing comes in then.
+    func start(_ container: ModelContainer, mirrors: Bool) {
         guard observer == nil else { return }
+        self.mirrors = mirrors
         self.container = container
         observer = NotificationCenter.default.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: .main
@@ -87,6 +90,7 @@ enum SyncTidy {
     static func run(context: ModelContext) {
         // On every device, unlike the rest: it removes only what was undone, and before copies are compared.
         DoseSync.settle(context: context, imported: false)
+        HabitSync.settle(context: context)
         guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0
         func drop<T: PersistentModel>(_ extras: [T]) {
@@ -127,7 +131,9 @@ enum SyncTidy {
         drop(SyncLogic.extras(prefs, key: { $0.exerciseID }) { _ in 0 })
 
         let since = Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now
-        let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day >= since }))) ?? []
+        // The latest stays: an untick from between two, still on its way, must not cover the one that is left.
+        let checks = ((try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day >= since }))) ?? [])
+            .sorted { ($0.tickedAt ?? .distantPast) > ($1.tickedAt ?? .distantPast) }
         drop(SyncLogic.extras(checks, key: { "\($0.habitID.uuidString)|\(Calendar.current.startOfDay(for: $0.day).timeIntervalSince1970)" }) { _ in 0 })
 
         removed += DoseSync.oneCopy(since: since, context: context)
@@ -140,6 +146,7 @@ enum SyncTidy {
     /// one stays: on the restored phone that is what was restored. Runs after changes arrive.
     static func sameRecords(context: ModelContext) {
         DoseSync.settle(context: context, imported: true)
+        HabitSync.settle(context: context)
         guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0
         func tidy<T: PersistentModel, K: Hashable>(_ type: T.Type, _ id: (T) -> K, score: (T) -> Int = { _ in 0 }) {
@@ -154,6 +161,7 @@ enum SyncTidy {
         tidy(DueItem.self, { $0.id })
         tidy(Habit.self, { $0.id })
         tidy(HabitCheck.self, { $0.id })
+        tidy(HabitUndo.self, { $0.id })
         tidy(Countdown.self, { $0.id })
         tidy(Goal.self, { $0.id })
         tidy(CaptureItem.self, { $0.id })

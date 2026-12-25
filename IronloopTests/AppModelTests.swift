@@ -100,4 +100,27 @@ final class DoseSyncTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<DoseUndo>()), 0)
         XCTAssertEqual(med.stock, 9)
     }
+
+    /// Unticked here, ticked offline on the other device before that: its copy goes when it comes in,
+    /// and opening the app doesn't save the habit itself.
+    func testUntickClearsALateTick() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let habit = Habit(name: "Read"), today = Calendar.current.startOfDay(for: .now)
+        context.insert(habit)
+        try context.save()
+        HabitSync.set(habit.id, day: today, done: true, context: context)
+        XCTAssertEqual(HabitCheck.standing(context: context).count, 1)
+        HabitSync.set(habit.id, day: today, done: false, context: context)
+        context.insert(HabitCheck(habitID: habit.id, day: today, tickedAt: .now.addingTimeInterval(-60)))
+        try context.save()
+        XCTAssertTrue(HabitCheck.standing(context: context).isEmpty)
+        HabitSync.settle(context: context)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<HabitCheck>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<HabitUndo>()), 1)
+        HabitSync.settle(context: context)
+        XCTAssertFalse(context.hasChanges)
+        HabitSync.set(habit.id, day: today, done: true, context: context)
+        XCTAssertEqual(HabitCheck.standing(context: context).count, 1)
+    }
 }

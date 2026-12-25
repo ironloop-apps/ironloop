@@ -59,7 +59,8 @@ enum AskSource {
         }
 
         // Habits: one line per habit per month.
-        let checks = Dictionary(grouping: all(FetchDescriptor<HabitCheck>()), by: \.habitID)
+        let ticks = HabitCheck.standing(all(FetchDescriptor<HabitCheck>()), all(FetchDescriptor<HabitUndo>()))
+        let checks = Dictionary(grouping: ticks, by: \.habitID)
         for (i, h) in all(FetchDescriptor<Habit>()).enumerated() {
             let days = h.weekdays.isEmpty ? "every day" : "on " + h.weekdays.map { cal.shortWeekdaySymbols[max(0, min(6, $0 - 1))] }.joined(separator: ", ")
             add("habit\(i)", "habits", nil, "Habit \(h.name), \(days)\(h.archived ? ", archived" : ""), since \(AskStamp.day(h.createdAt))")
@@ -150,7 +151,7 @@ enum AskSource {
             add("count\(i)", "countdowns", c.date, c.since ? "Since \(c.title)" : c.title)
         }
         let progress = GoalProgress(sessions: all(FetchDescriptor<WorkoutSession>()), habits: all(FetchDescriptor<Habit>()),
-                                    checks: all(FetchDescriptor<HabitCheck>()), body: all(FetchDescriptor<BodyReading>()))
+                                    checks: ticks, body: all(FetchDescriptor<BodyReading>()))
         for (i, g) in all(FetchDescriptor<Goal>()).enumerated() {
             var t = "Goal \(g.shownTitle), \(Int((min(1, max(0, progress.fraction(g))) * 100).rounded()))% there"
             if let d = g.deadline { t += ", by \(AskStamp.day(d))" }

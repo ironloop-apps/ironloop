@@ -28,6 +28,7 @@ let logic = [
     "Ironloop/Core/Gym/Progression.swift",
     "Ironloop/Core/Gym/WeightFormat.swift",
     "Ironloop/Core/Habits/HabitLogic.swift",
+    "Ironloop/Core/Habits/HabitTicks.swift",
     "Ironloop/Core/Health/DoctorSummaryLogic.swift",
     "Ironloop/Core/Health/HealthLogic.swift",
     "Ironloop/Core/Ask/AskLogic.swift",

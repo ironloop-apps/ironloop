@@ -17,15 +17,12 @@ final class CloudSync: ObservableObject {
     private var pending: Task<Void, Never>?
     private weak var container: ModelContainer?
 
-    /// True when this install is built with iCloud sync and signed in to an iCloud account.
-    /// `project.yml` currently has no iCloud entitlement, so sync is off in this build.
-    static var isAvailable: Bool {
-        #if ICLOUD_SYNC
-        FileManager.default.ubiquityIdentityToken != nil
-        #else
-        false
-        #endif
-    }
+    /// True when this install can sync: signed with iCloud and signed in to an iCloud account.
+    ///
+    /// Sync is live, although `project.yml` names no iCloud entitlement: builds here are unsigned,
+    /// and the entitlement is added when the server signs the app. Don't take its absence from
+    /// the project as "no sync".
+    static var isAvailable: Bool { FileManager.default.ubiquityIdentityToken != nil }
 
     var status: String {
         guard Self.isAvailable else { return "Off" }
@@ -127,16 +124,14 @@ enum SyncTidy {
 enum DeviceSettings {
     static let remindersKey = "device.reminders"
 
-    /// Whether this device sends reminders and writes bill events to the calendar. On by
-    /// default unless iCloud sync is active on an iPad, so alerts don't come twice.
+    /// Whether this device sends reminders and writes bill events to the calendar. On for an
+    /// iPhone, off for an iPad, so alerts don't come twice.
     static var remindersHere: Bool {
         if let set = UserDefaults.standard.object(forKey: remindersKey) as? Bool { return set }
         return defaultRemindersHere
     }
 
-    static var defaultRemindersHere: Bool {
-        SyncLogic.defaultRemindersHere(isPad: Hardware.isPad, syncAvailable: CloudSync.isAvailable)
-    }
+    static var defaultRemindersHere: Bool { SyncLogic.defaultRemindersHere(isPad: Hardware.isPad) }
 }
 
 /// The real device, not how the app sees itself. The hardware model is right even for a

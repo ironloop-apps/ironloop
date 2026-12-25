@@ -37,26 +37,34 @@ enum SyncLogic {
         fields.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count + extra
     }
 
-    /// Whether this device sends reminders and calendar alarms when the user hasn't set a
-    /// preference in Settings. Only an iPad with iCloud sync active stays quiet by default.
-    static func defaultRemindersHere(isPad: Bool, syncAvailable: Bool) -> Bool {
-        !(isPad && syncAvailable)
+    /// Whether this device sends reminders when nothing is chosen in Settings. Your iPhone and iPad
+    /// share the same data, so the iPhone reminds and the iPad stays quiet.
+    static func defaultRemindersHere(isPad: Bool) -> Bool { !isPad }
+
+    /// Shown in Meds, Habits and Capture when reminders are off on this device.
+    static func remindersOffNote(syncAvailable: Bool) -> String {
+        syncAvailable
+            ? "Reminders come from your other device. Turn them on here too and both will alert you."
+            : "Reminders are off on this device."
     }
 
-    /// One-line explanation shown in Meds, Habits and Capture when reminders are off on this device.
-    static func remindersOffNote(syncAvailable: Bool) -> String {
-        syncAvailable ? "Reminders come from your other device." : "Reminders are off on this device."
-    }
+    static func remindersOnButton(syncAvailable: Bool) -> String { syncAvailable ? "Turn on here too" : "Turn on here" }
 
     /// Footer for the "This device" section in Settings.
     static func settingsDeviceFooter(syncAvailable: Bool, remindersHere: Bool) -> String {
         if syncAvailable {
-            return "Your data syncs with your other devices through your private iCloud. The vault stays on each device. Keep reminders on for one device so alerts and calendar entries don't come twice."
+            return "Your data syncs with your other devices through your private iCloud. The vault stays on each device. "
+                + (remindersHere
+                    ? "Keep reminders on for one device so alerts and calendar entries don't come twice."
+                    : "Reminders come from your other device. Turn them on here too and alerts and calendar entries come on both.")
         }
-        if remindersHere {
-            return "Medicine, habit, stock and capture reminders, plus bill dates in your calendar."
-        }
-        return "Reminders are off on this device. Turn them on to get medicine, habit, stock and capture alerts, and bill dates in your calendar."
+        let what = "medicine, habit, stock and capture reminders, plus bill dates in your calendar."
+        return remindersHere ? what.prefix(1).uppercased() + what.dropFirst() : "Off on this device: " + what
+    }
+
+    /// What a restore can't promise while iCloud brings changes in both directions.
+    static func restoreNote(syncAvailable: Bool) -> String {
+        syncAvailable ? " iCloud may bring newer changes back, and what is restored can reach your other devices." : ""
     }
 
     static func deviceWord(isPad: Bool) -> String { isPad ? "iPad" : "phone" }

@@ -47,19 +47,28 @@ final class SyncLogicTests: XCTestCase {
         XCTAssertEqual(SyncLogic.filledCount(["", ""]), 0)
     }
 
-    func testDefaultRemindersHereOnlyQuietsIPadWhenSyncIsAvailable() {
-        XCTAssertTrue(SyncLogic.defaultRemindersHere(isPad: false, syncAvailable: false))
-        XCTAssertTrue(SyncLogic.defaultRemindersHere(isPad: true, syncAvailable: false))
-        XCTAssertTrue(SyncLogic.defaultRemindersHere(isPad: false, syncAvailable: true))
-        XCTAssertFalse(SyncLogic.defaultRemindersHere(isPad: true, syncAvailable: true))
+    /// Both have the same data through iCloud: one of them reminds, not both and not neither.
+    func testIPadStaysQuietAndIPhoneReminds() {
+        XCTAssertTrue(SyncLogic.defaultRemindersHere(isPad: false))
+        XCTAssertFalse(SyncLogic.defaultRemindersHere(isPad: true))
     }
 
-    func testRemindersOffNoteAndSettingsFooter() {
-        XCTAssertEqual(SyncLogic.remindersOffNote(syncAvailable: true), "Reminders come from your other device.")
-        XCTAssertEqual(SyncLogic.remindersOffNote(syncAvailable: false), "Reminders are off on this device.")
-        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: true, remindersHere: false).contains("iCloud"))
-        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: false, remindersHere: true).contains("Medicine, habit"))
-        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: false, remindersHere: false).contains("off on this device"))
+    func testRemindersOffIsSaidPlainly() {
+        // With sync: the other device reminds, and turning them on here means both do.
+        let synced = SyncLogic.remindersOffNote(syncAvailable: true)
+        XCTAssertTrue(synced.contains("come from your other device") && synced.contains("both"))
+        XCTAssertEqual(SyncLogic.remindersOnButton(syncAvailable: true), "Turn on here too")
+        XCTAssertFalse(SyncLogic.remindersOffNote(syncAvailable: false).contains("other device"))
+        XCTAssertEqual(SyncLogic.remindersOnButton(syncAvailable: false), "Turn on here")
+    }
+
+    func testSettingsFooterMatchesTheSwitch() {
+        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: true, remindersHere: true).contains("for one device"))
+        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: true, remindersHere: false).contains("come on both"))
+        XCTAssertEqual(SyncLogic.settingsDeviceFooter(syncAvailable: false, remindersHere: true),
+                       "Medicine, habit, stock and capture reminders, plus bill dates in your calendar.")
+        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: false, remindersHere: false).hasPrefix("Off on this device"))
+        XCTAssertEqual(SyncLogic.restoreNote(syncAvailable: false), "")
     }
 
     func testDeviceWords() {

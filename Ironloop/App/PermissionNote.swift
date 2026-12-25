@@ -122,7 +122,7 @@ struct RemindersOffNote: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Turn on here") {
+            Button(SyncLogic.remindersOnButton(syncAvailable: CloudSync.isAvailable)) {
                 remindersHere = true
                 Reminders.refreshAll(context: context)
                 Task { await DueCalendar.sync(context: context, ask: false) }
@@ -131,6 +131,5 @@ struct RemindersOffNote: View {
             .buttonStyle(.borderless)
             .accessibilityIdentifier("reminders.turnOn")
         }
-        .accessibilityIdentifier("reminders.offNote")
     }
 }

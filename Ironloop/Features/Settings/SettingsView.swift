@@ -275,9 +275,9 @@ struct SettingsView: View {
                         Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
                     } message: {
                         if let backupMade {
-                            Text("The backup is from \(backupMade.formatted(date: .complete, time: .shortened)). Anything added on this \(Hardware.deviceWord) since then is lost.")
+                            Text("The backup is from \(backupMade.formatted(date: .complete, time: .shortened)). Anything added on this \(Hardware.deviceWord) since then is lost.\(SyncLogic.restoreNote(syncAvailable: CloudSync.isAvailable))")
                         } else {
-                            Text("Everything on this \(Hardware.deviceWord) is replaced with the latest backup.")
+                            Text("Everything on this \(Hardware.deviceWord) is replaced with the latest backup.\(SyncLogic.restoreNote(syncAvailable: CloudSync.isAvailable))")
                         }
                     }
                 if backup.restoreWaiting {

@@ -77,8 +77,8 @@ struct PermissionNote: View {
     private var text: String {
         if let message { return message }
         switch kind {
-        case .notifications: "Notifications are off for Ironloop, so no reminders will come."
-        case .calendar: status == .ask ? "Ironloop needs your calendar to remind you of bills and warranties."
+        case .notifications: return "Notifications are off for Ironloop, so no reminders will come."
+        case .calendar: return status == .ask ? "Ironloop needs your calendar to remind you of bills and warranties."
             : "Ironloop can't use your calendar, so bills and warranties have no reminders."
         }
     }

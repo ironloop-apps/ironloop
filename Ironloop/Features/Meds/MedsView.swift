@@ -20,6 +20,8 @@ struct MedsView: View {
     @State private var editing: Medication?
     @State private var adding = false
     @State private var restocking: Medication?
+    @State private var isFront = false
+    @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
 
     private let tint = Module.meds.tint
     private var active: [Medication] { meds.filter(\.isActive) }
@@ -48,6 +50,7 @@ struct MedsView: View {
         let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 18) {
+                RemindersOffNote()
                 if meds.isEmpty {
                     emptyState
                 } else {
@@ -89,6 +92,14 @@ struct MedsView: View {
             RestockView(med: med)
                 .presentationDetents([.height(260)])
         }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !adding && editing == nil && restocking == nil
+                ? CommandAction(title: "New medicine") { adding = true }
+                : nil
+        )
     }
 
     // MARK: Sections
@@ -97,7 +108,9 @@ struct MedsView: View {
         VStack(spacing: 16) {
             IconBadge(symbol: "pills.fill", tint: tint, size: 72)
             Text("No medicines yet").font(.title2.bold())
-            Text("Add what you take and when. You'll get a reminder at each time and can tick doses off here.")
+            Text(remindersHere
+                 ? "Add what you take and when. You'll get a reminder at each time and can tick doses off here."
+                 : "Add what you take and when to track and tick doses off here.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button { adding = true } label: {
@@ -364,6 +377,11 @@ private struct RestockView: View {
     @Environment(\.modelContext) private var context
     @Bindable var med: Medication
     @State private var added = 30
+    @State private var initialAdded = 30
+    @State private var loaded = false
+    @State private var confirmDiscard = false
+
+    private var hasChanges: Bool { added != initialAdded }
 
     /// Whatever you added last time for this medicine; packs are usually the same size.
     private var lastKey: String { "refill.last.\(med.id.uuidString)" }
@@ -396,13 +414,19 @@ private struct RestockView: View {
                 }
             }
             .onAppear {
+                guard !loaded else { return }
+                loaded = true
                 let last = UserDefaults.standard.integer(forKey: lastKey)
                 if last > 0 { added = last }
+                initialAdded = added
             }
+            .interactiveDismissDisabled(hasChanges)
             .navigationTitle("Refill \(med.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         med.stock = (med.stock ?? 0) + added
@@ -412,6 +436,7 @@ private struct RestockView: View {
                         MedNotifier.reschedule(context: context)
                         dismiss()
                     }
+                    .shortcut(.defaultAction, when: !confirmDiscard)
                 }
             }
         }

@@ -52,13 +52,17 @@ struct MealPlanSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(!drafts.isEmpty || working)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .shortcut(.cancelAction, when: anotherError == nil)
+                }
                 if !drafts.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {
                         let n = drafts.filter(\.keep).count
                         Button("Add \(n)") { add() }
                             .fontWeight(.semibold)
                             .disabled(n == 0 || drafts.contains(where: \.changing))
+                            .shortcut(.defaultAction, when: anotherError == nil)
                             .accessibilityIdentifier("plan.add")
                     }
                 }
@@ -299,7 +303,10 @@ struct MealShoppingSheet: View {
             .navigationTitle("Shopping")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(added == nil ? "Cancel" : "Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(added == nil ? "Cancel" : "Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
                 if added == nil, !lines.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {
                         let chosen = lines.filter { !skipped.contains($0.id) }
@@ -308,6 +315,7 @@ struct MealShoppingSheet: View {
                         }
                         .fontWeight(.semibold)
                         .disabled(chosen.isEmpty)
+                        .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("shopping.add")
                     }
                 }

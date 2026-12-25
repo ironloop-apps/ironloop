@@ -27,6 +27,7 @@ struct CountdownsView: View {
     @State private var adding = false
     @State private var editing: Countdown?
     @State private var deleting: Countdown?
+    @State private var isFront = false
 
     private let tint = Module.countdowns.tint
     private var upcoming: [Countdown] { items.filter { !$0.since && CountdownLogic.days(to: $0.date) >= 0 } }
@@ -54,15 +55,11 @@ struct CountdownsView: View {
         .navigationTitle("Countdowns")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
-        .onAppear { CountdownLogic.rollYearly(context: context) }
-        .confirmationDialog("Delete \(deleting?.title ?? "this countdown")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { c in
-            Button("Delete", role: .destructive) {
-                deleting = nil
-                context.delete(c)
-                try? context.save()
-            }
+        .onAppear {
+            CountdownLogic.rollYearly(context: context)
+            isFront = true
         }
+        .onDisappear { isFront = false }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { adding = true } label: { Image(systemName: "plus") }
@@ -72,6 +69,12 @@ struct CountdownsView: View {
         }
         .sheet(isPresented: $adding) { CountdownEditView(item: nil) }
         .sheet(item: $editing) { CountdownEditView(item: $0) }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !adding && editing == nil && deleting == nil
+                ? CommandAction(title: "New countdown") { adding = true }
+                : nil
+        )
     }
 
     private var emptyState: some View {
@@ -136,6 +139,20 @@ struct CountdownsView: View {
                             Button("Edit", systemImage: "pencil") { editing = c }
                             Button("Delete", systemImage: "trash", role: .destructive) { deleting = c }
                         }
+                        .confirmationDialog(
+                            "Delete \(c.title)?",
+                            isPresented: Binding(
+                                get: { deleting?.id == c.id },
+                                set: { if !$0 && deleting?.id == c.id { deleting = nil } }
+                            ),
+                            titleVisibility: .visible
+                        ) {
+                            Button("Delete", role: .destructive) {
+                                deleting = nil
+                                context.delete(c)
+                                try? context.save()
+                            }
+                        }
                 }
             }
         }
@@ -172,6 +189,29 @@ struct CountdownEditView: View {
     @State private var yearlyTouched = false
     @State private var symbol = "airplane"
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let title: String
+        let dateDay: Date
+        let since: Bool
+        let yearly: Bool
+        let symbol: String
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            title: title,
+            dateDay: Calendar.current.startOfDay(for: date),
+            since: since,
+            yearly: yearly,
+            symbol: symbol
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     private let symbols = ["airplane", "gift.fill", "birthday.cake.fill", "heart.fill", "star.fill", "graduationcap.fill",
                            "scissors", "dumbbell.fill", "car.fill", "house.fill", "party.popper.fill", "calendar"]
@@ -233,23 +273,33 @@ struct CountdownEditView: View {
             .tint(tint)
             .navigationTitle(item == nil ? "New countdown" : "Edit")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard, shortcutActive: !confirmDelete) {
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("countdown.save")
                 }
             }
             .onAppear {
-                guard let item else { return }
-                title = item.title
-                date = item.date
-                since = item.since
-                yearly = item.yearly
-                yearlyTouched = true
-                symbol = item.symbol
+                guard !loaded else { return }
+                loaded = true
+                if let item {
+                    title = item.title
+                    date = item.date
+                    since = item.since
+                    yearly = item.yearly
+                    yearlyTouched = true
+                    symbol = item.symbol
+                }
+                initial = currentSnapshot
             }
         }
     }

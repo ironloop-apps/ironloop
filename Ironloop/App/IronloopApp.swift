@@ -30,6 +30,7 @@ struct IronloopApp: App {
         WindowGroup {
             RootView()
         }
+        .commands { IronloopCommands() }
         .modelContainer(container)
         .onChange(of: phase) { _, now in
             // Re-plan reminders whenever the app comes forward, so they never run out.
@@ -153,7 +154,7 @@ private struct RestoreReadyView: View {
                     Button("Cancel the restore", role: .destructive) { backup.cancelRestore() }
                     Button("Keep it", role: .cancel) {}
                 } message: {
-                    Text("This phone keeps the data it has now. The backup on your server stays.")
+                    Text("This \(Hardware.deviceWord) keeps the data it has now. The backup on your server stays.")
                 }
             if let message = backup.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
         }

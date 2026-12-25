@@ -14,6 +14,8 @@ struct SwapExerciseSheet: View {
     let onLater: () -> Void
     let onCancel: () -> Void
 
+    @State private var isFront = false
+
     private var alternatives: FocusWorkout.Alternatives {
         let familiar = FocusWorkout.familiarity(history.sessions.map { $0.sets.filter(\.done).map(\.exerciseID) })
         return FocusWorkout.alternatives(for: exerciseID, excluding: used, familiar: familiar)
@@ -55,8 +57,13 @@ struct SwapExerciseSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .tint(Module.gym.tint)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", action: onCancel)
+                    .shortcut(.cancelAction, when: isFront)
+            }
         }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
     }
 
     @ViewBuilder

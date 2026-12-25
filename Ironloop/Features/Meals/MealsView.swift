@@ -16,6 +16,7 @@ struct MealsView: View {
     @State private var adding: MealLogic.Place?
     @State private var tool: Tool?
     @State private var opened: Meal?
+    @State private var isFront = false
 
     private let tint = Module.meals.tint
     private let cal = Calendar.current
@@ -70,6 +71,16 @@ struct MealsView: View {
             case .profile: MealProfileSheet()
             }
         }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && adding == nil && tool == nil && opened == nil
+                ? CommandAction(title: isFuture ? "Plan a meal" : "Log a meal") {
+                    adding = .init(day: day, slot: cal.isDateInToday(day) ? .at(.now) : .dinner)
+                }
+                : nil
+        )
     }
 
     // MARK: Week

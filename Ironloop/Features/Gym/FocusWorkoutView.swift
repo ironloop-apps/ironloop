@@ -101,12 +101,16 @@ struct FocusWorkoutSheet: View {
             .navigationTitle(saveOnly ? "New day" : "Build a workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .shortcut(.cancelAction, when: guide == nil)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if saveOnly {
                         Button("Add to plan") { save() }
                             .fontWeight(.semibold)
                             .disabled(day?.slots.isEmpty ?? true)
+                            .shortcut(.defaultAction, when: guide == nil)
                             .accessibilityIdentifier("focus.save")
                     } else {
                         Button("Start") {
@@ -115,6 +119,7 @@ struct FocusWorkoutSheet: View {
                         }
                         .fontWeight(.semibold)
                         .disabled(day?.slots.isEmpty ?? true)
+                        .shortcut(.defaultAction, when: guide == nil)
                         .accessibilityIdentifier("focus.start")
                     }
                 }

@@ -26,6 +26,7 @@ struct CoachView: View {
                         TextField("Ask about your training…", text: $question, axis: .vertical)
                             .lineLimit(2...5)
                             .focused($focused)
+                            .onReturnSubmit { Task { await ask() } }
                             .accessibilityIdentifier("coach.field")
                         HStack {
                             Text("Shares your last 6 workouts with your server.").font(.caption).foregroundStyle(.secondary)
@@ -83,11 +84,14 @@ struct CoachView: View {
     }
 
     private func ask() async {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !asking else { return }
+        focused = false
         asking = true
         error = nil
         defer { asking = false }
         do {
-            answer = try await ServerAPI.gymAdvice(question: question, history: summary()).answer
+            answer = try await ServerAPI.gymAdvice(question: q, history: summary()).answer
         } catch {
             self.error = error.localizedDescription
         }

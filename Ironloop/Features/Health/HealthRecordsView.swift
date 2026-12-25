@@ -517,7 +517,12 @@ struct LabReportView: View {
                         }
                     }
                 }
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { page = nil } } }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { page = nil }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                }
             }
         }
     }

@@ -7,7 +7,7 @@ struct DuesView: View {
     @State private var adding: DueKind?
     @State private var editing: DueItem?
     @State private var importing: DueImport?
-    @State private var unpaying: Row?
+    @State private var isFront = false
 
     private let tint = Module.dues.tint
 
@@ -75,14 +75,6 @@ struct DuesView: View {
                 .accessibilityIdentifier("dues.add")
             }
         }
-        // One stray tap on a paid bill must not bring its reminders back.
-        .confirmationDialog("Mark \(unpaying?.item.name ?? "this") as not paid?", isPresented: Binding(get: { unpaying != nil }, set: { if !$0 { unpaying = nil } }),
-                            titleVisibility: .visible, presenting: unpaying) { row in
-            Button("Not paid") {
-                unpaying = nil
-                markPaid(row)
-            }
-        }
         .sheet(item: $adding) { DueEditView(kind: $0, item: nil) }
         .sheet(item: $editing) { DueEditView(kind: $0.kind, item: $0) }
         .sheet(item: $importing) { DueImportView(drafts: $0.drafts) }
@@ -91,6 +83,14 @@ struct DuesView: View {
             DeepLink.shared.dueImport = nil
             importing = DueImport(drafts: drafts)
         }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && adding == nil && editing == nil && importing == nil
+                ? CommandAction(title: "New bill") { adding = .bill }
+                : nil
+        )
     }
 
     private var emptyState: some View {
@@ -173,7 +173,7 @@ struct DuesView: View {
             ForEach(list) { row in
                 DueRow(item: row.item, due: row.due, status: row.status, tint: tint,
                        onOpen: { editing = row.item },
-                       onPaid: { if row.status == .paid { unpaying = row } else { markPaid(row) } })
+                       onPaid: { markPaid(row) })
             }
         }
     }
@@ -242,6 +242,7 @@ private struct DueRow: View {
     let onOpen: () -> Void
     let onPaid: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var confirmUnpay = false
 
     var body: some View {
         let _ = DayClock.shared.now
@@ -290,7 +291,9 @@ private struct DueRow: View {
                     .accessibilityLabel("Paid automatically")
                     .accessibilityIdentifier("due.auto.\(item.name)")
             } else if item.kind != .warranty {
-                Button(action: onPaid) {
+                Button {
+                    if status == .paid { confirmUnpay = true } else { onPaid() }
+                } label: {
                     Text(status == .paid ? "Paid" : "Mark paid")
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 12)
@@ -301,6 +304,10 @@ private struct DueRow: View {
                 .buttonStyle(.plain)
                 .sensoryFeedback(.success, trigger: status == .paid)
                 .accessibilityIdentifier("due.paid.\(item.name)")
+                // One stray tap on a paid bill must not bring its reminders back.
+                .confirmationDialog("Mark \(item.name) as not paid?", isPresented: $confirmUnpay, titleVisibility: .visible) {
+                    Button("Not paid") { onPaid() }
+                }
             }
         }
         .padding(14)

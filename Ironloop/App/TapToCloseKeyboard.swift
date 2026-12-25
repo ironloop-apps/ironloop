@@ -61,7 +61,11 @@ final class TapToCloseKeyboard: NSObject, UIGestureRecognizerDelegate {
         // Other fields take the keyboard over themselves; Paste and friends need it to stay.
         var view = touch.view
         while let v = view {
-            if v is UITextInput || NSStringFromClass(type(of: v)).contains("Menu") { return false }
+            if v is UITextInput {
+                Keyboard.userDidInteract()
+                return false
+            }
+            if NSStringFromClass(type(of: v)).contains("Menu") { return false }
             view = v.superview
         }
         atTouch = field()

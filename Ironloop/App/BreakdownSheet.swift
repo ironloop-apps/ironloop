@@ -47,7 +47,9 @@ struct BreakdownSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("breakdown.done")
+                    Button("Done") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("breakdown.done")
                 }
             }
             .accessibilityIdentifier("breakdown.sheet")
@@ -56,6 +58,8 @@ struct BreakdownSheet: View {
         .presentationDetents([.medium, .large])
         // Solid, so buttons on the screen behind don't show through the numbers.
         .presentationBackground(Color(.systemGroupedBackground))
+        .onAppear { ModalState.shared.openCount += 1 }
+        .onDisappear { ModalState.shared.openCount = max(0, ModalState.shared.openCount - 1) }
     }
 }
 

@@ -20,8 +20,43 @@ struct CabinetEditView: View {
     @State private var usedFor = ""
     @State private var notes = ""
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
     @State private var scanning = false
     @State private var scanned = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let name: String
+        let category: String
+        let quantity: Int
+        let unit: String
+        let warnLow: Bool
+        let lowAt: Int?
+        let hasExpiry: Bool
+        let expiryDay: Date?
+        let location: String
+        let usedFor: String
+        let notes: String
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            name: name,
+            category: category,
+            quantity: quantity,
+            unit: unit,
+            warnLow: warnLow,
+            lowAt: warnLow ? lowAt : nil,
+            hasExpiry: hasExpiry,
+            expiryDay: hasExpiry ? Calendar.current.startOfDay(for: expiry) : nil,
+            location: location,
+            usedFor: usedFor,
+            notes: notes
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     @Query private var allItems: [CabinetItem]
 
@@ -116,12 +151,18 @@ struct CabinetEditView: View {
             .tint(tint)
             .navigationTitle(item == nil ? "New item" : "Edit item")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard, shortcutActive: !scanning && !confirmDelete) {
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .shortcut(.defaultAction, when: !scanning && !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("cabinet.save")
                 }
             }
@@ -133,19 +174,23 @@ struct CabinetEditView: View {
     }
 
     private func load() {
+        guard !loaded else { return }
+        loaded = true
         category = kind.categories.first ?? "Other"
-        guard let item else { return }
-        name = item.name
-        category = item.category
-        quantity = item.quantity
-        unit = item.unit
-        warnLow = item.lowAt != nil
-        lowAt = item.lowAt ?? 1
-        hasExpiry = item.expiry != nil
-        expiry = item.expiry ?? expiry
-        location = item.location
-        usedFor = item.usedFor
-        notes = item.notes
+        if let item {
+            name = item.name
+            category = item.category
+            quantity = item.quantity
+            unit = item.unit
+            warnLow = item.lowAt != nil
+            lowAt = item.lowAt ?? 1
+            hasExpiry = item.expiry != nil
+            expiry = item.expiry ?? expiry
+            location = item.location
+            usedFor = item.usedFor
+            notes = item.notes
+        }
+        initial = currentSnapshot
     }
 
     /// Fills the form from a scan. Blank scan fields leave what you typed alone.

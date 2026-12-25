@@ -9,9 +9,11 @@ struct CabinetView: View {
     @Query(sort: \CabinetItem.name) private var allItems: [CabinetItem]
     @Query(sort: \Medication.name) private var meds: [Medication]
     @State private var search = ""
+    @State private var searching = false
     @State private var editing: CabinetItem?
     @State private var adding = false
     @State private var throwing: CabinetItem?
+    @State private var isFront = false
 
     private var tint: Color { kind.module.tint }
     private var items: [CabinetItem] { allItems.filter { $0.kindRaw == kind.rawValue } }
@@ -56,7 +58,7 @@ struct CabinetView: View {
             .readableColumn()
         }
         .moduleBackground()
-        .searchable(text: $search, prompt: kind == .medical ? "Name or what it's for" : "Search")
+        .searchable(text: $search, isPresented: $searching, prompt: kind == .medical ? "Name or what it's for" : "Search")
         .searchKeyboardStaysDown()
         .navigationTitle(kind.module.title)
         .navigationBarTitleDisplayMode(.large)
@@ -70,10 +72,20 @@ struct CabinetView: View {
         }
         .sheet(isPresented: $adding) { CabinetEditView(kind: kind, item: nil) }
         .sheet(item: $editing) { CabinetEditView(kind: kind, item: $0) }
-        .confirmationDialog("Throw out \(throwing?.name ?? "this")?", isPresented: Binding(get: { throwing != nil }, set: { if !$0 { throwing = nil } }),
-                            titleVisibility: .visible, presenting: throwing) { item in
-            Button("Throw it out", role: .destructive) { throwOut(item) }
-        }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !adding && editing == nil && throwing == nil
+                ? CommandAction(title: "New item") { adding = true }
+                : nil
+        )
+        .focusedSceneValue(
+            \.findAction,
+            isFront && !adding && editing == nil && throwing == nil
+                ? CommandAction(title: "Search \(kind.module.title.lowercased())") { SearchFocus.focus(isPresented: $searching) }
+                : nil
+        )
     }
 
     private var categories: [String] {
@@ -125,6 +137,16 @@ struct CabinetView: View {
                                 .frame(width: 34, height: 34)
                         }
                         .accessibilityLabel("Actions for \(item.name)")
+                        .confirmationDialog(
+                            "Throw out \(item.name)?",
+                            isPresented: Binding(
+                                get: { throwing?.id == item.id },
+                                set: { if !$0 && throwing?.id == item.id { throwing = nil } }
+                            ),
+                            titleVisibility: .visible
+                        ) {
+                            Button("Throw it out", role: .destructive) { throwOut(item) }
+                        }
                     }
                 }
             }

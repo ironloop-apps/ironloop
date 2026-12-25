@@ -46,4 +46,26 @@ final class SyncLogicTests: XCTestCase {
         XCTAssertEqual(SyncLogic.filledCount(["", "  ", "O+"], extra: 2), 3)
         XCTAssertEqual(SyncLogic.filledCount(["", ""]), 0)
     }
+
+    func testDefaultRemindersHereOnlyQuietsIPadWhenSyncIsAvailable() {
+        XCTAssertTrue(SyncLogic.defaultRemindersHere(isPad: false, syncAvailable: false))
+        XCTAssertTrue(SyncLogic.defaultRemindersHere(isPad: true, syncAvailable: false))
+        XCTAssertTrue(SyncLogic.defaultRemindersHere(isPad: false, syncAvailable: true))
+        XCTAssertFalse(SyncLogic.defaultRemindersHere(isPad: true, syncAvailable: true))
+    }
+
+    func testRemindersOffNoteAndSettingsFooter() {
+        XCTAssertEqual(SyncLogic.remindersOffNote(syncAvailable: true), "Reminders come from your other device.")
+        XCTAssertEqual(SyncLogic.remindersOffNote(syncAvailable: false), "Reminders are off on this device.")
+        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: true, remindersHere: false).contains("iCloud"))
+        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: false, remindersHere: true).contains("Medicine, habit"))
+        XCTAssertTrue(SyncLogic.settingsDeviceFooter(syncAvailable: false, remindersHere: false).contains("off on this device"))
+    }
+
+    func testDeviceWords() {
+        XCTAssertEqual(SyncLogic.deviceWord(isPad: false), "phone")
+        XCTAssertEqual(SyncLogic.deviceWord(isPad: true), "iPad")
+        XCTAssertEqual(SyncLogic.appleDeviceWord(isPad: false), "iPhone")
+        XCTAssertEqual(SyncLogic.appleDeviceWord(isPad: true), "iPad")
+    }
 }

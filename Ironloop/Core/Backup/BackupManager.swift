@@ -69,7 +69,7 @@ final class BackupManager: ObservableObject {
     @Published private(set) var lastBackup: Date? = UserDefaults.standard.object(forKey: "backup.last") as? Date
     @Published private(set) var running = false
     @Published var message: String? = UserDefaults.standard.bool(forKey: "restore.failed")
-        ? "The restore couldn't be put in place. This phone still has its old data, and backups are paused. Restore again to retry, or cancel it." : nil
+        ? "The restore couldn't be put in place. This \(Hardware.deviceWord) still has its old data, and backups are paused. Restore again to retry, or cancel it." : nil
     /// A restore was just made ready: nothing entered from here on would be kept.
     @Published private(set) var restoreReady = false
     /// Also true for one that couldn't be put in place at launch.
@@ -334,7 +334,7 @@ final class BackupManager: ObservableObject {
             message = "Restore failed: couldn't reach the server."
             return false
         } catch {
-            message = "Restore failed: the backup couldn't be saved on this phone. Check the free space and try again."
+            message = "Restore failed: the backup couldn't be saved on this \(Hardware.deviceWord). Check the free space and try again."
             return false
         }
     }

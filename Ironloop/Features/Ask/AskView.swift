@@ -40,6 +40,7 @@ struct AskView: View {
                         TextField("Search or ask about anything you've logged…", text: $question, axis: .vertical)
                             .lineLimit(2...5)
                             .focused($focused)
+                            .onReturnSubmit { Task { await ask() } }
                             .accessibilityIdentifier("ask.field")
                         HStack {
                             Text("Vault is never included.").font(.caption).foregroundStyle(.secondary)

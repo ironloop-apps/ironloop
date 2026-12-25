@@ -37,23 +37,30 @@ struct WorkoutHistoryView: View {
                             .swipeActions {
                                 Button("Delete", systemImage: "trash") { deleting = s }.tint(.red)
                             }
+                            .confirmationDialog(
+                                "Delete this workout?",
+                                isPresented: Binding(
+                                    get: { deleting?.id == s.id },
+                                    set: { if !$0 && deleting?.id == s.id { deleting = nil } }
+                                ),
+                                titleVisibility: .visible
+                            ) {
+                                Button("Delete workout", role: .destructive) {
+                                    deleting = nil
+                                    HealthWorkouts.remove(id: s.id)
+                                    context.delete(s)
+                                    try? context.save()
+                                }
+                                Button("Keep it", role: .cancel) {}
+                            } message: {
+                                Text("It leaves your history and progress charts.")
+                            }
                     }
                 }
             }
         }
         .navigationTitle("Workouts")
         .tint(Module.gym.tint)
-        .confirmationDialog("Delete this workout?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { s in
-            Button("Delete workout", role: .destructive) {
-                HealthWorkouts.remove(id: s.id)
-                context.delete(s)
-                try? context.save()
-            }
-            Button("Keep it", role: .cancel) {}
-        } message: { _ in
-            Text("It leaves your history and progress charts.")
-        }
         .fullScreenCover(item: $open) { s in
             WorkoutView(session: s, history: GymHistory(sessions))
         }

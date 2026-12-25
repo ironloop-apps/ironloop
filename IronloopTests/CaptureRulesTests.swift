@@ -87,4 +87,33 @@ final class CaptureRulesTests: XCTestCase {
         XCTAssertTrue(RemindChoice.spoken(later).hasPrefix("on "))
         XCTAssertTrue(RemindChoice.spoken(Date().addingTimeInterval(2 * 86_400 - 1)).contains(" at "))
     }
+
+    func testCaptureDialogRespectsRemindersHere() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let at = cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 18))!
+        XCTAssertEqual(
+            RemindChoice.captureDialog(listName: "Reminders", remindAt: nil, remindersHere: false, syncAvailable: false, calendar: cal),
+            "Saved to Reminders."
+        )
+        XCTAssertTrue(
+            RemindChoice.captureDialog(listName: "Reminders", remindAt: at, remindersHere: true, syncAvailable: false, calendar: cal)
+                .contains("I'll remind you")
+        )
+        XCTAssertTrue(
+            RemindChoice.captureDialog(listName: "Reminders", remindAt: at, remindersHere: false, syncAvailable: true, calendar: cal)
+                .contains("Reminders come from your other device.")
+        )
+        XCTAssertTrue(
+            RemindChoice.captureDialog(listName: "Reminders", remindAt: at, remindersHere: false, syncAvailable: false, calendar: cal)
+                .contains("Reminders are off on this device.")
+        )
+    }
+
+    func testReturnSubmitRule() {
+        XCTAssertTrue(CaptureRules.shouldSubmitOnReturn(isReturn: true, hasShift: false, hasOtherModifiers: false))
+        XCTAssertFalse(CaptureRules.shouldSubmitOnReturn(isReturn: true, hasShift: true, hasOtherModifiers: false))
+        XCTAssertFalse(CaptureRules.shouldSubmitOnReturn(isReturn: true, hasShift: false, hasOtherModifiers: true))
+        XCTAssertFalse(CaptureRules.shouldSubmitOnReturn(isReturn: false, hasShift: false, hasOtherModifiers: false))
+    }
 }

@@ -24,8 +24,47 @@ struct MedEditView: View {
     @State private var unitsPerDose = 1
     @State private var isActive = true
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
     @State private var scanning = false
     @State private var scanned = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let name: String
+        let dose: String
+        let form: MedForm
+        let instructions: String
+        let times: [Int]
+        let everyDay: Bool
+        let weekdays: Set<Int>
+        let hasEnd: Bool
+        let endDay: Date?
+        let trackStock: Bool
+        let stock: Int?
+        let unitsPerDose: Int?
+        let isActive: Bool
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            name: name,
+            dose: dose,
+            form: form,
+            instructions: instructions,
+            times: times.map(MedEditView.minutes(of:)),
+            everyDay: everyDay,
+            weekdays: weekdays,
+            hasEnd: hasEnd,
+            endDay: hasEnd ? Calendar.current.startOfDay(for: endDate) : nil,
+            trackStock: trackStock,
+            stock: trackStock ? stock : nil,
+            unitsPerDose: trackStock ? unitsPerDose : nil,
+            isActive: isActive
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     private var tint: Color { Module.meds.tint }
 
@@ -121,12 +160,18 @@ struct MedEditView: View {
             .tint(tint)
             .navigationTitle(med == nil ? "New medicine" : "Edit medicine")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard, shortcutActive: !scanning && !confirmDelete) {
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (!everyDay && weekdays.isEmpty))
+                        .shortcut(.defaultAction, when: !scanning && !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("med.save")
                 }
             }
@@ -143,25 +188,28 @@ struct MedEditView: View {
     }
 
     private func load() {
-        guard let med else {
+        guard !loaded else { return }
+        loaded = true
+        if let med {
+            name = med.name
+            dose = med.dose
+            form = med.form
+            instructions = med.instructions
+            times = med.times.map(MedEditView.date(minutes:))
+            everyDay = med.weekdays.isEmpty
+            weekdays = Set(med.weekdays)
+            hasEnd = med.endDate != nil
+            endDate = med.endDate ?? endDate
+            trackStock = med.stock != nil
+            stock = med.stock ?? 30
+            loadedStock = med.stock
+            unitsPerDose = med.unitsPerDose
+            isActive = med.isActive
+        } else {
             // New medicine: start on the time most of your others use.
             if let t = usualTimes.first { times = [MedEditView.date(minutes: t)] }
-            return
         }
-        name = med.name
-        dose = med.dose
-        form = med.form
-        instructions = med.instructions
-        times = med.times.map(MedEditView.date(minutes:))
-        everyDay = med.weekdays.isEmpty
-        weekdays = Set(med.weekdays)
-        hasEnd = med.endDate != nil
-        endDate = med.endDate ?? endDate
-        trackStock = med.stock != nil
-        stock = med.stock ?? 30
-        loadedStock = med.stock
-        unitsPerDose = med.unitsPerDose
-        isActive = med.isActive
+        initial = currentSnapshot
     }
 
     /// Fills the form from a scan. Blank scan fields leave what you typed alone.

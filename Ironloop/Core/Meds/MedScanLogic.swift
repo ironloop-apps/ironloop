@@ -36,4 +36,25 @@ enum MedScanLogic {
 
     /// Shrinks a photo so the label stays readable but the upload is small.
     static let maxPhotoSide: CGFloat = 1600
+
+    /// True on an iPad when the window is in Split View, Slide Over, or narrower than the screen.
+    static func isPadMultitasking(isPad: Bool, isCompactWidth: Bool, windowWidth: Double?, screenWidth: Double?) -> Bool {
+        guard isPad else { return false }
+        if isCompactWidth { return true }
+        if let w = windowWidth, let s = screenWidth, abs(w - s) > 1 { return true }
+        return false
+    }
+
+    /// Avoids opening the camera automatically in iPad multitasking where the camera is often unavailable.
+    static func shouldAutoOpenCamera(
+        cameraAvailable: Bool,
+        hasPhotos: Bool,
+        isPad: Bool,
+        isCompactWidth: Bool,
+        windowWidth: Double?,
+        screenWidth: Double?
+    ) -> Bool {
+        guard cameraAvailable, !hasPhotos else { return false }
+        return !isPadMultitasking(isPad: isPad, isCompactWidth: isCompactWidth, windowWidth: windowWidth, screenWidth: screenWidth)
+    }
 }

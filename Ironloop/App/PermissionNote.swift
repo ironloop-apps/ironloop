@@ -94,3 +94,43 @@ struct PermissionNote: View {
         }
     }
 }
+
+/// Shown in Meds, Habits and Capture when reminders are turned off on this device.
+struct RemindersOffNote: View {
+    var plain = false
+
+    @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
+    @Environment(\.modelContext) private var context
+
+    var body: some View {
+        if !remindersHere {
+            if plain {
+                row
+            } else {
+                row
+                    .padding(16)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bell.slash.fill").foregroundStyle(.secondary)
+            Text(SyncLogic.remindersOffNote(syncAvailable: CloudSync.isAvailable))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Turn on here") {
+                remindersHere = true
+                Reminders.refreshAll(context: context)
+                Task { await DueCalendar.sync(context: context, ask: false) }
+            }
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("reminders.turnOn")
+        }
+        .accessibilityIdentifier("reminders.offNote")
+    }
+}

@@ -29,6 +29,7 @@ struct MealChooseSheet: View {
                             TextField("Paneer wrap, dosa or pasta? Something light…", text: $text, axis: .vertical)
                                 .lineLimit(2...5)
                                 .focused($focused)
+                                .onReturnSubmit { Task { await ask() } }
                                 .accessibilityIdentifier("choose.text")
                             HStack {
                                 Button("Menu or fridge", systemImage: "camera") { focused = false; scanning = true }
@@ -60,7 +61,12 @@ struct MealChooseSheet: View {
             .tint(tint)
             .navigationTitle("Help me choose")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .shortcut(.cancelAction, when: !scanning && altering == nil)
+                }
+            }
             .sheet(isPresented: $scanning) {
                 PhotoScanSheet(title: "Menu or fridge", hint: "Photograph the menu, or what's in the fridge. Up to three photos, sharp enough to read.",
                                tint: tint, maxSide: 2000) { jpegs in
@@ -134,6 +140,7 @@ struct MealChooseSheet: View {
 
     private func ask() async {
         let q = typed
+        guard !q.isEmpty, !working else { return }
         focused = false
         working = true
         error = nil

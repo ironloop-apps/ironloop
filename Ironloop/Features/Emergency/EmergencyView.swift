@@ -126,7 +126,9 @@ struct EmergencyView: View {
                 Label(title, systemImage: symbol)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(highlight ? tint : .secondary)
-                Text(value).font(highlight ? .title3.weight(.semibold) : .body)
+                Text(value)
+                    .font(highlight ? .title3.weight(.semibold) : .body)
+                    .textSelection(.enabled)
             }
         }
     }
@@ -161,10 +163,20 @@ struct EmergencyView: View {
                 ForEach(contacts) { c in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.name).font(.body.weight(.semibold))
-                            Text([c.relation, c.phone].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                            Text(c.name)
+                                .font(.body.weight(.semibold))
+                                .textSelection(.enabled)
+                            HStack(spacing: 0) {
+                                if !c.relation.isEmpty {
+                                    Text(c.phone.isEmpty ? c.relation : "\(c.relation) · ")
+                                }
+                                if !c.phone.isEmpty {
+                                    Text(c.phone)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                         }
                         Spacer()
                         if let url = URL(string: "tel:\(c.phone.filter { $0.isNumber || $0 == "+" })"), !c.phone.isEmpty {
@@ -174,6 +186,14 @@ struct EmergencyView: View {
                                     .background(Color.green, in: Circle())
                                     .foregroundStyle(.white)
                             }
+                            .contextMenu {
+                                Button("Copy number", systemImage: "doc.on.doc") { UIPasteboard.general.string = c.phone }
+                            }
+                        }
+                    }
+                    .contextMenu {
+                        if !c.phone.isEmpty {
+                            Button("Copy number", systemImage: "doc.on.doc") { UIPasteboard.general.string = c.phone }
                         }
                     }
                 }
@@ -196,6 +216,37 @@ struct EmergencyEditView: View {
     @State private var notes = ""
     @State private var contacts: [EmergencyContact] = []
     @State private var extraFields: [EmergencyField] = []
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let fullName: String
+        let bloodGroup: String
+        let allergies: String
+        let conditions: String
+        let doctor: String
+        let insurance: String
+        let notes: String
+        let contacts: [EmergencyContact]
+        let extraFields: [EmergencyField]
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            fullName: fullName,
+            bloodGroup: bloodGroup,
+            allergies: allergies,
+            conditions: conditions,
+            doctor: doctor,
+            insurance: insurance,
+            notes: notes,
+            contacts: contacts,
+            extraFields: extraFields
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     private let groups = ["", "A+", "A−", "B+", "B−", "AB+", "AB−", "O+", "O−"]
 
@@ -259,23 +310,32 @@ struct EmergencyEditView: View {
             .tint(Module.emergency.tint)
             .navigationTitle("Emergency card")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.fontWeight(.semibold)
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .shortcut(.defaultAction, when: !confirmDiscard)
                 }
             }
             .onAppear {
-                guard let info else { return }
-                fullName = info.fullName
-                bloodGroup = info.bloodGroup
-                allergies = info.allergies
-                conditions = info.conditions
-                doctor = info.doctor
-                insurance = info.insurance
-                notes = info.notes
-                contacts = info.contacts
-                extraFields = info.extraFields
+                guard !loaded else { return }
+                loaded = true
+                if let info {
+                    fullName = info.fullName
+                    bloodGroup = info.bloodGroup
+                    allergies = info.allergies
+                    conditions = info.conditions
+                    doctor = info.doctor
+                    insurance = info.insurance
+                    notes = info.notes
+                    contacts = info.contacts
+                    extraFields = info.extraFields
+                }
+                initial = currentSnapshot
             }
         }
     }

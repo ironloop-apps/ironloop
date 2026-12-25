@@ -17,14 +17,17 @@ struct LibraryView: View {
     }
 
     var onPick: ((Exercise) -> Void)?
+    var onCancel: (() -> Void)? = nil
 
     @Query(sort: \CustomExercise.createdAt) private var customs: [CustomExercise]
     @State private var search = ""
+    @State private var searching = false
     @State private var scope: Scope = .all
     @State private var category: Exercise.Category?
     @State private var gear: Exercise.Gear?
     @State private var creating = false
     @State private var guide: Exercise?
+    @State private var isFront = false
 
     private var pool: [Exercise] {
         let mine = customs.map(\.exercise)
@@ -89,10 +92,16 @@ struct LibraryView: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Exercise, muscle or equipment")
+        .searchable(text: $search, isPresented: $searching, prompt: "Exercise, muscle or equipment")
         .searchKeyboardStaysDown()
         .navigationTitle(onPick == nil ? "Exercises" : "Add exercise")
         .toolbar {
+            if let onCancel {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                        .shortcut(.cancelAction, when: isFront && !creating && guide == nil)
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { creating = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("New exercise")
@@ -106,6 +115,20 @@ struct LibraryView: View {
             }
         }
         .tint(Module.gym.tint)
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !creating && guide == nil
+                ? CommandAction(title: "New exercise") { creating = true }
+                : nil
+        )
+        .focusedSceneValue(
+            \.findAction,
+            isFront && !creating && guide == nil
+                ? CommandAction(title: "Search exercises") { SearchFocus.focus(isPresented: $searching) }
+                : nil
+        )
     }
 
     @ViewBuilder
@@ -344,6 +367,30 @@ struct CustomExerciseEditView: View {
     @State private var photo: Data?
     @State private var pickerItem: PhotosPickerItem?
     @State private var loaded = false
+    @State private var confirmDiscard = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let name: String
+        let category: Exercise.Category
+        let measure: Exercise.Measure
+        let equipment: String
+        let notes: String
+        let photo: Data?
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            name: name,
+            category: category,
+            measure: measure,
+            equipment: equipment,
+            notes: notes,
+            photo: photo
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -379,12 +426,16 @@ struct CustomExerciseEditView: View {
             }
             .navigationTitle(existing == nil ? "New exercise" : "Edit exercise")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .shortcut(.defaultAction, when: !confirmDiscard)
                         .accessibilityIdentifier("custom.save")
                 }
             }
@@ -396,14 +447,17 @@ struct CustomExerciseEditView: View {
                 }
             }
             .onAppear {
-                guard !loaded, let e = existing else { return }
+                guard !loaded else { return }
                 loaded = true
-                name = e.name
-                category = e.category
-                measure = e.measure
-                equipment = e.equipment
-                notes = e.notes
-                photo = e.photo
+                if let e = existing {
+                    name = e.name
+                    category = e.category
+                    measure = e.measure
+                    equipment = e.equipment
+                    notes = e.notes
+                    photo = e.photo
+                }
+                initial = currentSnapshot
             }
         }
         .tint(Module.gym.tint)

@@ -8,9 +8,11 @@ struct MealHistoryView: View {
     @Query(filter: #Predicate<Meal> { $0.eaten }, sort: \Meal.date, order: .reverse) private var meals: [Meal]
     @Query private var profiles: [MealProfile]
     @State private var search = ""
+    @State private var searching = false
     @State private var days = 30
     @State private var protein = false
     @State private var opened: Meal?
+    @State private var isFront = false
 
     private let tint = Module.meals.tint
 
@@ -70,12 +72,20 @@ struct MealHistoryView: View {
                 }
             }
         }
-        .searchable(text: $search, prompt: "Dish or food")
+        .searchable(text: $search, isPresented: $searching, prompt: "Dish or food")
         .searchKeyboardStaysDown()
         .navigationTitle("Meal history")
         .navigationBarTitleDisplayMode(.inline)
         .tint(tint)
         .navigationDestination(item: $opened) { MealView(meal: $0) }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.findAction,
+            isFront && opened == nil
+                ? CommandAction(title: "Search meal history") { SearchFocus.focus(isPresented: $searching) }
+                : nil
+        )
     }
 
     @ViewBuilder

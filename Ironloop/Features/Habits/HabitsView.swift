@@ -8,6 +8,7 @@ struct HabitsView: View {
     @Query private var checks: [HabitCheck]
     @State private var adding = false
     @State private var editing: Habit?
+    @State private var isFront = false
 
     private let tint = Module.habits.tint
     private var today: Date { Calendar.current.startOfDay(for: .now) }
@@ -22,6 +23,7 @@ struct HabitsView: View {
         let _ = DayClock.shared.now
         ScrollView {
             VStack(spacing: 18) {
+                RemindersOffNote()
                 if habits.isEmpty {
                     emptyState
                 } else {
@@ -53,6 +55,14 @@ struct HabitsView: View {
         }
         .sheet(isPresented: $adding) { HabitEditView(habit: nil) }
         .sheet(item: $editing) { HabitEditView(habit: $0) }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !adding && editing == nil
+                ? CommandAction(title: "New habit") { adding = true }
+                : nil
+        )
     }
 
     private var emptyState: some View {
@@ -230,6 +240,31 @@ struct HabitEditView: View {
     @State private var remind = false
     @State private var reminder = MedEditView.date(minutes: 20 * 60)
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let name: String
+        let symbol: String
+        let everyDay: Bool
+        let weekdays: Set<Int>
+        let remind: Bool
+        let reminderMinutes: Int?
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            name: name,
+            symbol: symbol,
+            everyDay: everyDay,
+            weekdays: weekdays,
+            remind: remind,
+            reminderMinutes: remind ? MedEditView.minutes(of: reminder) : nil
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     private let symbols = ["drop.fill", "figure.walk", "figure.cooldown", "book.fill", "bed.double.fill", "leaf.fill",
                            "sun.max.fill", "brain.head.profile", "iphone.slash", "fork.knife", "pencil", "music.note"]
@@ -284,23 +319,33 @@ struct HabitEditView: View {
             .tint(tint)
             .navigationTitle(habit == nil ? "New habit" : "Edit habit")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard, shortcutActive: !confirmDelete) {
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (!everyDay && weekdays.isEmpty))
+                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("habit.save")
                 }
             }
             .onAppear {
-                guard let habit else { return }
-                name = habit.name
-                symbol = habit.symbol
-                everyDay = habit.weekdays.isEmpty
-                weekdays = Set(habit.weekdays)
-                remind = habit.reminder != nil
-                if let r = habit.reminder { reminder = MedEditView.date(minutes: r) }
+                guard !loaded else { return }
+                loaded = true
+                if let habit {
+                    name = habit.name
+                    symbol = habit.symbol
+                    everyDay = habit.weekdays.isEmpty
+                    weekdays = Set(habit.weekdays)
+                    remind = habit.reminder != nil
+                    if let r = habit.reminder { reminder = MedEditView.date(minutes: r) }
+                }
+                initial = currentSnapshot
             }
         }
     }

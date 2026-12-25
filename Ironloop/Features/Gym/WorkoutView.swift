@@ -27,7 +27,8 @@ struct WorkoutView: View {
     @State private var restEnds: Date?
     private static let restKey = "gym.rest"
     @State private var guide: Exercise?
-    @State private var confirmFinish = false
+    @State private var confirmFinishToolbar = false
+    @State private var alertFinish = false
     @State private var confirmReset = false
     @State private var confirmDiscard = false
     @State private var editingDate = false
@@ -132,7 +133,7 @@ struct WorkoutView: View {
                                     // Last set of the workout: no rest needed, offer to finish.
                                     restEnds = nil
                                     RestNotifier.cancel()
-                                    confirmFinish = true
+                                    alertFinish = true
                                 } else {
                                     startRest(slot.restSeconds)
                                 }
@@ -170,6 +171,11 @@ struct WorkoutView: View {
         }
     }
 
+    private var hasModalOpen: Bool {
+        confirmFinishToolbar || alertFinish || confirmReset || confirmDiscard || confirmDeleteEmpty
+            || editingDate || guide != nil || adding || swapping != nil || DeepLink.shared.confirmDuringWorkout != nil
+    }
+
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
         if isEditing {
@@ -186,26 +192,48 @@ struct WorkoutView: View {
                 }
                 .accessibilityLabel("More")
                 .accessibilityIdentifier("workout.more")
+                .confirmationDialog("Delete this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Delete workout", role: .destructive) { discard() }
+                    Button("Keep it", role: .cancel) {}
+                } message: {
+                    Text("It leaves your history and progress charts.")
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { doneEditing() }
                     .fontWeight(.semibold)
+                    .shortcut(.defaultAction, when: !hasModalOpen)
                     .accessibilityIdentifier("workout.doneEditing")
+                    .confirmationDialog("No sets ticked", isPresented: $confirmDeleteEmpty, titleVisibility: .visible) {
+                        Button("Delete workout", role: .destructive) { discard() }
+                        Button("Keep editing", role: .cancel) {}
+                    } message: {
+                        Text("A workout with no ticked sets can't stay in your history.")
+                    }
             }
         } else if isPast {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { if doneCount > 0 { confirmDiscard = true } else { discard() } }
+                    .shortcut(.cancelAction, when: !hasModalOpen)
                     .accessibilityIdentifier("workout.cancelPast")
+                    .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                        Button("Discard workout", role: .destructive) { discard() }
+                        Button("Keep going", role: .cancel) {}
+                    } message: {
+                        Text("Nothing from it is saved.")
+                    }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { finish() }
                     .fontWeight(.semibold)
                     .disabled(doneCount == 0)
+                    .shortcut(.defaultAction, when: !hasModalOpen)
                     .accessibilityIdentifier("workout.save")
             }
         } else {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Close") { close() }
+                    .shortcut(.cancelAction, when: !hasModalOpen)
                     .accessibilityIdentifier("workout.close")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -223,13 +251,43 @@ struct WorkoutView: View {
                 }
                 .accessibilityLabel("More")
                 .accessibilityIdentifier("workout.more")
+                .confirmationDialog("Start this workout over?", isPresented: $confirmReset, titleVisibility: .visible) {
+                    Button("Start over", role: .destructive) { reset() }
+                        .accessibilityIdentifier("workout.resetConfirm")
+                    Button("Keep going", role: .cancel) {}
+                } message: {
+                    Text(planDay == nil
+                         ? "Ticked sets are cleared, the exercises stay and the timer restarts."
+                         : "Ticked sets and changes are cleared, the plan's exercises come back and the timer restarts.")
+                }
+                .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Discard workout", role: .destructive) { discard() }
+                    Button("Keep going", role: .cancel) {}
+                } message: {
+                    Text("Nothing from it is saved.")
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Finish") { confirmFinish = true }
+                Button("Finish") { confirmFinishToolbar = true }
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("workout.finish")
+                    .confirmationDialog("Finish workout?", isPresented: $confirmFinishToolbar, titleVisibility: .visible) {
+                        if doneCount > 0 {
+                            Button("Finish and save") { finish() }
+                        }
+                        Button("Discard workout", role: .destructive) { discard() }
+                        Button("Keep going", role: .cancel) {}
+                    } message: {
+                        Text(finishMessage)
+                    }
             }
         }
+    }
+
+    private var finishMessage: String {
+        doneCount > 0
+            ? "\(doneCount) of \(session.sets.count) sets done." + (session.distanceKm > 0 ? " \(CardioFormat.distance(session.distanceKm)) covered." : "")
+            : "No sets ticked off yet, so there's nothing to save."
     }
 
     private func withSheets<V: View>(_ content: V) -> some View {
@@ -239,18 +297,21 @@ struct WorkoutView: View {
                 ExerciseDetailView(exercise: ex)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { guide = nil }.fontWeight(.semibold)
+                            Button("Done") { guide = nil }
+                                .fontWeight(.semibold)
+                                .keyboardShortcut(.cancelAction)
                         }
                     }
             }
         }
         .sheet(isPresented: $adding) {
             NavigationStack {
-                LibraryView { ex in
+                LibraryView(onPick: { ex in
                     addExercise(ex.id)
                     adding = false
-                }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { adding = false } } }
+                }, onCancel: {
+                    adding = false
+                })
             }
         }
         .sheet(item: Binding(get: { swapping.map(SwapTarget.init) }, set: { swapping = $0?.id })) { target in
@@ -276,35 +337,14 @@ struct WorkoutView: View {
 
     private func withDialogs<V: View>(_ content: V) -> some View {
         content
-        .confirmationDialog("Finish workout?", isPresented: $confirmFinish, titleVisibility: .visible) {
+        .alert("Finish workout?", isPresented: $alertFinish) {
             if doneCount > 0 {
                 Button("Finish and save") { finish() }
             }
             Button("Discard workout", role: .destructive) { discard() }
             Button("Keep going", role: .cancel) {}
         } message: {
-            Text(doneCount > 0 ? "\(doneCount) of \(session.sets.count) sets done." + (session.distanceKm > 0 ? " \(CardioFormat.distance(session.distanceKm)) covered." : "") : "No sets ticked off yet, so there's nothing to save.")
-        }
-        .confirmationDialog("Start this workout over?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Start over", role: .destructive) { reset() }
-                .accessibilityIdentifier("workout.resetConfirm")
-            Button("Keep going", role: .cancel) {}
-        } message: {
-            Text(planDay == nil
-                 ? "Ticked sets are cleared, the exercises stay and the timer restarts."
-                 : "Ticked sets and changes are cleared, the plan's exercises come back and the timer restarts.")
-        }
-        .confirmationDialog(isEditing ? "Delete this workout?" : "Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-            Button(isEditing ? "Delete workout" : "Discard workout", role: .destructive) { discard() }
-            Button(isEditing ? "Keep it" : "Keep going", role: .cancel) {}
-        } message: {
-            Text(isEditing ? "It leaves your history and progress charts." : "Nothing from it is saved.")
-        }
-        .confirmationDialog("No sets ticked", isPresented: $confirmDeleteEmpty, titleVisibility: .visible) {
-            Button("Delete workout", role: .destructive) { discard() }
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text("A workout with no ticked sets can't stay in your history.")
+            Text(finishMessage)
         }
         .confirmationDialog(
             "Leave this workout?",
@@ -922,10 +962,14 @@ private struct ValueEntrySheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var confirmDiscard = false
+    @State private var committed = false
     @FocusState private var focused: Bool
 
-    private var typed: Double? { Double(text.replacingOccurrences(of: ",", with: ".")) }
+    private var entryResult: NumberText.ValueEntryResult { NumberText.valueEntry(text) }
+    private var typed: Double? { if case .apply(let v) = entryResult { return v }; return nil }
     private var result: Double { max(0, typed ?? current ?? last ?? 0) }
+    private var hasChanges: Bool { entryResult != .keepExisting }
 
     var body: some View {
         NavigationStack {
@@ -937,8 +981,12 @@ private struct ValueEntrySheet: View {
                         .keyboardType(decimals ? .decimalPad : .numberPad)
                         .focused($focused)
                         .frame(maxWidth: 200)
+                        .onSubmit(commit)
                         .accessibilityIdentifier("entry.field")
                     Text(unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                if entryResult == .invalid {
+                    Text("Enter a number").font(.footnote).foregroundStyle(.orange)
                 }
                 HStack(spacing: 8) {
                     ForEach(nudges, id: \.self) { n in
@@ -966,22 +1014,38 @@ private struct ValueEntrySheet: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        // Nothing typed: a value stays as it was, and an empty one stays empty.
-                        if typed != nil { onDone(result) }
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .accessibilityIdentifier("entry.done")
+                    Button("Done") { commit() }
+                        .fontWeight(.semibold)
+                        .disabled(entryResult == .invalid)
+                        .shortcut(.defaultAction, when: !confirmDiscard)
+                        .accessibilityIdentifier("entry.done")
                 }
             }
             .onAppear { focused = true }
         }
         .tint(Module.gym.tint)
         .presentationDetents([.medium])
+    }
+
+    private func commit() {
+        guard !committed else { return }
+        switch entryResult {
+        case .keepExisting:
+            committed = true
+            dismiss()
+        case .apply(let value):
+            committed = true
+            onDone(value)
+            dismiss()
+        case .invalid:
+            break
+        }
     }
 }
 
@@ -1105,6 +1169,18 @@ private struct WorkoutDateSheet: View {
     @Environment(\.modelContext) private var context
     @State private var start = Date()
     @State private var minutes = 60
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let start: Date
+        let minutes: Int
+    }
+
+    private var hasChanges: Bool {
+        initial.map { Snapshot(start: start, minutes: minutes) != $0 } ?? false
+    }
 
     var body: some View {
         NavigationStack {
@@ -1114,16 +1190,24 @@ private struct WorkoutDateSheet: View {
             }
             .navigationTitle("Date and time")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.fontWeight(.semibold)
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .shortcut(.defaultAction, when: !confirmDiscard)
                 }
             }
             .onAppear {
+                guard !loaded else { return }
+                loaded = true
                 start = session.startedAt
                 let length = (session.finishedAt ?? session.startedAt).timeIntervalSince(session.startedAt)
                 minutes = max(5, min(300, Int((length / 60 / 5).rounded()) * 5))
+                initial = Snapshot(start: start, minutes: minutes)
             }
         }
         .tint(Module.gym.tint)

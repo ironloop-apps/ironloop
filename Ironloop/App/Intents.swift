@@ -63,10 +63,13 @@ struct CaptureIntent: AppIntent {
         CaptureNotifier.reschedule(context: ctx)
         // Now, not after the save debounce: the app may be asleep again by then.
         WidgetSync.refresh()
-        if let at = item.remindAt {
-            return .result(dialog: "Saved to \(listName). I'll remind you \(RemindChoice.spoken(at)).")
-        }
-        return .result(dialog: "Saved to \(listName).")
+        let dialog = RemindChoice.captureDialog(
+            listName: listName,
+            remindAt: item.remindAt,
+            remindersHere: DeviceSettings.remindersHere,
+            syncAvailable: CloudSync.isAvailable
+        )
+        return .result(dialog: "\(dialog)")
     }
 }
 

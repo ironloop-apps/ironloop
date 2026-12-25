@@ -122,7 +122,12 @@ private struct TemplatePicker: View {
             }
             .navigationTitle("Ready-made splits")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
         }
         .tint(Module.gym.tint)
     }
@@ -179,21 +184,23 @@ struct DayEditView: View {
         .onDisappear { try? context.save() }
         .sheet(isPresented: $picking) {
             NavigationStack {
-                LibraryView { ex in
+                LibraryView(onPick: { ex in
                     add(ex)
                     picking = false
-                }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { picking = false } } }
+                }, onCancel: {
+                    picking = false
+                })
             }
         }
         .sheet(item: $swapping) { slot in
             NavigationStack {
-                LibraryView { ex in
+                LibraryView(onPick: { ex in
                     slot.exerciseID = ex.id
                     try? context.save()
                     swapping = nil
-                }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { swapping = nil } } }
+                }, onCancel: {
+                    swapping = nil
+                })
             }
         }
         .sheet(item: $editing) { slot in
@@ -283,6 +290,7 @@ struct SlotEditSheet: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
+                    .shortcut(.defaultAction, when: !showGuide)
                 }
             }
         }

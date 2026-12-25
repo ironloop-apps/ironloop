@@ -37,4 +37,25 @@ final class MedScanTests: XCTestCase {
         XCTAssertEqual(merged.components(separatedBy: "\n").filter { $0.lowercased() == "batch dobs3975" }.count, 1)
         XCTAssertEqual(MedScanLogic.merge(existing: "", scanned: "A"), "A")
     }
+
+    func testCameraAutoOpenSkipsIPadMultitasking() {
+        XCTAssertTrue(MedScanLogic.shouldAutoOpenCamera(
+            cameraAvailable: true, hasPhotos: false, isPad: false, isCompactWidth: true, windowWidth: 390, screenWidth: 390
+        ))
+        XCTAssertTrue(MedScanLogic.shouldAutoOpenCamera(
+            cameraAvailable: true, hasPhotos: false, isPad: true, isCompactWidth: false, windowWidth: 1024, screenWidth: 1024
+        ))
+        XCTAssertFalse(MedScanLogic.shouldAutoOpenCamera(
+            cameraAvailable: true, hasPhotos: false, isPad: true, isCompactWidth: true, windowWidth: 320, screenWidth: 1024
+        ))
+        XCTAssertFalse(MedScanLogic.shouldAutoOpenCamera(
+            cameraAvailable: true, hasPhotos: false, isPad: true, isCompactWidth: false, windowWidth: 507, screenWidth: 1024
+        ))
+        XCTAssertFalse(MedScanLogic.shouldAutoOpenCamera(
+            cameraAvailable: false, hasPhotos: false, isPad: false, isCompactWidth: true, windowWidth: 390, screenWidth: 390
+        ))
+        XCTAssertFalse(MedScanLogic.shouldAutoOpenCamera(
+            cameraAvailable: true, hasPhotos: true, isPad: true, isCompactWidth: false, windowWidth: 1024, screenWidth: 1024
+        ))
+    }
 }

@@ -9,7 +9,9 @@ struct RecipesView: View {
 
     @State private var adding = false
     @State private var search = ""
+    @State private var searching = false
     @State private var opened: Recipe?
+    @State private var isFront = false
 
     private let tint = Module.recipes.tint
 
@@ -62,7 +64,7 @@ struct RecipesView: View {
             .padding(.bottom, 32)
             .readableColumn()
         }
-        .searchable(text: $search, prompt: "Dish or ingredient")
+        .searchable(text: $search, isPresented: $searching, prompt: "Dish or ingredient")
         .searchKeyboardStaysDown()
         .moduleBackground()
         .navigationTitle("Recipes")
@@ -72,6 +74,20 @@ struct RecipesView: View {
             AddRecipeSheet { recipe in opened = recipe }
         }
         .navigationDestination(item: $opened) { r in RecipeView(recipe: r) }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !adding && opened == nil
+                ? CommandAction(title: "New recipe") { adding = true }
+                : nil
+        )
+        .focusedSceneValue(
+            \.findAction,
+            isFront && !adding && opened == nil
+                ? CommandAction(title: "Search recipes") { SearchFocus.focus(isPresented: $searching) }
+                : nil
+        )
     }
 
     private func list(_ title: String, _ rows: [Recipe]) -> some View {
@@ -172,7 +188,12 @@ struct AddRecipeSheet: View {
             .tint(tint)
             .navigationTitle("Add a recipe")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { task?.cancel(); dismiss() }
+                        .shortcut(.cancelAction, when: !scanning && !typing)
+                }
+            }
             .interactiveDismissDisabled(reading)
             .sheet(isPresented: $scanning) {
                 PhotoScanSheet(
@@ -469,7 +490,10 @@ struct CookModeView: View {
             .navigationTitle(recipe.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .shortcut(.cancelAction, when: !showIngredients)
+                }
                 ToolbarItem(placement: .primaryAction) { Button("Ingredients") { showIngredients = true } }
             }
             .sheet(isPresented: $showIngredients) {
@@ -538,6 +562,23 @@ struct RecipeEditView: View {
     @State private var ingredients = ""
     @State private var steps = ""
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let title: String
+        let servings: Int
+        let minutes: String
+        let ingredients: String
+        let steps: String
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(title: title, servings: servings, minutes: minutes, ingredients: ingredients, steps: steps)
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -569,21 +610,31 @@ struct RecipeEditView: View {
             .tint(Module.recipes.tint)
             .navigationTitle(recipe == nil ? "New recipe" : "Edit recipe")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard, shortcutActive: !confirmDelete) {
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("recipe.save")
                 }
             }
             .onAppear {
-                guard let recipe else { return }
-                title = recipe.title
-                servings = recipe.servings
-                minutes = recipe.minutes.map(String.init) ?? ""
-                ingredients = recipe.ingredients.map(RecipeLogic.line).joined(separator: "\n")
-                steps = recipe.steps.map(\.text).joined(separator: "\n")
+                guard !loaded else { return }
+                loaded = true
+                if let recipe {
+                    title = recipe.title
+                    servings = recipe.servings
+                    minutes = recipe.minutes.map(String.init) ?? ""
+                    ingredients = recipe.ingredients.map(RecipeLogic.line).joined(separator: "\n")
+                    steps = recipe.steps.map(\.text).joined(separator: "\n")
+                }
+                initial = currentSnapshot
             }
         }
     }

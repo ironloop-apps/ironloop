@@ -15,7 +15,12 @@ struct MealAddSheet: View {
     @State private var slotPicked = false
     /// Your own answer to "had it or planning it", when it could be either.
     @State private var had: Bool?
+    @State private var confirmDiscard = false
     @FocusState private var focused: Bool
+
+    private var hasChanges: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || slotPicked || had != nil
+    }
 
     private let day: Date
     private let tint = Module.meals.tint
@@ -64,6 +69,7 @@ struct MealAddSheet: View {
                     TextField(planning ? "What will you have?" : "What did you have?", text: $text, axis: .vertical)
                         .lineLimit(1...4)
                         .focused($focused)
+                        .onReturnSubmit { save() }
                         .accessibilityIdentifier("meal.text")
                     Picker("Meal", selection: Binding(get: { slot }, set: { slot = $0; slotPicked = true })) {
                         ForEach(MealSlot.allCases) { Text($0.title).tag($0) }
@@ -108,12 +114,16 @@ struct MealAddSheet: View {
             .tint(tint)
             .navigationTitle(planning ? "Plan a meal" : "Log a meal")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(planning ? "Plan" : "Log") { save() }
                         .fontWeight(.semibold)
                         .disabled(typed.isEmpty)
+                        .shortcut(.defaultAction, when: !confirmDiscard)
                         .accessibilityIdentifier("meal.save")
                 }
             }
@@ -134,6 +144,7 @@ struct MealAddSheet: View {
     }
 
     private func save() {
+        guard !typed.isEmpty else { return }
         let m = Meal(title: typed, slot: slot, date: date, eaten: !planning)
         m.servings = max(1, profiles.first?.people ?? 1)
         context.insert(m)
@@ -176,6 +187,21 @@ struct PlanRecipeSheet: View {
     @State var servings: Int
     @State private var day = Date.now
     @State private var slot = MealSlot.dinner
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let day: Date
+        let slot: MealSlot
+        let servings: Int
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(day: Calendar.current.startOfDay(for: day), slot: slot, servings: servings)
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -188,8 +214,11 @@ struct PlanRecipeSheet: View {
             }
             .navigationTitle("Plan \(recipe.title)")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Plan") {
                         let m = Meal(title: recipe.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: false)
@@ -201,8 +230,14 @@ struct PlanRecipeSheet: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
+                    .shortcut(.defaultAction, when: !confirmDiscard)
                     .accessibilityIdentifier("recipe.plan.save")
                 }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                initial = currentSnapshot
             }
         }
         .tint(Module.meals.tint)

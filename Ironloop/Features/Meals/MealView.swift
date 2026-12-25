@@ -226,6 +226,23 @@ struct MealProfileSheet: View {
     @State private var people = 1
     @State private var kcal: Int?
     @State private var protein: Int?
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let diet: String
+        let dislikes: String
+        let people: Int
+        let kcal: Int?
+        let protein: Int?
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(diet: diet, dislikes: dislikes, people: people, kcal: kcal, protein: protein)
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -251,13 +268,24 @@ struct MealProfileSheet: View {
             }
             .navigationTitle("How you eat")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold) }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .fontWeight(.semibold)
+                        .shortcut(.defaultAction, when: !confirmDiscard)
+                }
             }
             .onAppear {
-                guard let p = profiles.first else { return }
-                diet = p.diet; dislikes = p.dislikes; people = p.people; kcal = p.kcalTarget; protein = p.proteinTarget
+                guard !loaded else { return }
+                loaded = true
+                if let p = profiles.first {
+                    diet = p.diet; dislikes = p.dislikes; people = p.people; kcal = p.kcalTarget; protein = p.proteinTarget
+                }
+                initial = currentSnapshot
             }
         }
         .tint(Module.meals.tint)

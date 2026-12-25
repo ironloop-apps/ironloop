@@ -15,8 +15,35 @@ struct DueEditView: View {
     @State private var notes = ""
     @State private var autoPays = false
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
     @State private var scanning = false
     @State private var scanned = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
+
+    private struct Snapshot: Equatable {
+        let name: String
+        let dueDay: Int
+        let dateDay: Date
+        let repeatRule: Repeat
+        let amountText: String
+        let notes: String
+        let autoPays: Bool
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            name: name,
+            dueDay: dueDay,
+            dateDay: Calendar.current.startOfDay(for: date),
+            repeatRule: repeatRule,
+            amountText: amountText,
+            notes: notes,
+            autoPays: autoPays
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     private var tint: Color { Module.dues.tint }
 
@@ -85,12 +112,18 @@ struct DueEditView: View {
             .tint(tint)
             .navigationTitle(item == nil ? "New \(kind.title.lowercased())" : "Edit \(kind.title.lowercased())")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard, shortcutActive: !scanning && !confirmDelete) {
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .shortcut(.defaultAction, when: !scanning && !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("due.save")
                 }
             }
@@ -179,17 +212,20 @@ struct DueEditView: View {
     }
 
     private func load() {
-        guard let item else {
+        guard !loaded else { return }
+        loaded = true
+        if let item {
+            name = item.name
+            dueDay = item.dueDay
+            date = item.date
+            repeatRule = item.repeatRule
+            amountText = item.amount.map(DueText.field) ?? ""
+            notes = item.notes
+            autoPays = item.autoPays
+        } else {
             if kind == .bill { repeatRule = .monthly }
-            return
         }
-        name = item.name
-        dueDay = item.dueDay
-        date = item.date
-        repeatRule = item.repeatRule
-        amountText = item.amount.map(DueText.field) ?? ""
-        notes = item.notes
-        autoPays = item.autoPays
+        initial = currentSnapshot
     }
 
     private func save() {

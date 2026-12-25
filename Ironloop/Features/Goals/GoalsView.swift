@@ -204,6 +204,7 @@ struct GoalsView: View {
     @State private var editing: Goal?
     @State private var addingTo: Goal?
     @State private var amount = ""
+    @State private var isFront = false
 
     private let tint = Module.goals.tint
     private var progress: GoalProgress { GoalProgress(sessions: sessions, habits: habits, checks: checks, body: bodyReadings) }
@@ -259,8 +260,18 @@ struct GoalsView: View {
         } message: {
             if let g = addingTo { Text("Now at \(GoalCard.amount(g.current, unit: g.unit)) of \(GoalCard.amount(g.target, unit: g.unit)).") }
         }
-        .onAppear(perform: markCompleted)
+        .onAppear {
+            markCompleted()
+            isFront = true
+        }
+        .onDisappear { isFront = false }
         .onChange(of: goals.map { [$0.target, $0.current] }) { markCompleted() }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !adding && editing == nil && addingTo == nil
+                ? CommandAction(title: "New goal") { adding = true }
+                : nil
+        )
     }
 
     private var active: [Goal] { goals.filter { $0.completedAt == nil } }
@@ -441,7 +452,38 @@ struct GoalEditView: View {
     @State private var hasDeadline = false
     @State private var deadline = Calendar.current.date(byAdding: .month, value: 3, to: .now) ?? .now
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
     private let liftUnit = WeightUnit.current
+
+    private struct Snapshot: Equatable {
+        let kind: GoalKind
+        let title: String
+        let target: Double
+        let current: Double
+        let unit: String
+        let exerciseID: String
+        let habitID: String
+        let hasDeadline: Bool
+        let deadlineDay: Date?
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(
+            kind: kind,
+            title: title,
+            target: target,
+            current: current,
+            unit: unit,
+            exerciseID: exerciseID,
+            habitID: habitID,
+            hasDeadline: hasDeadline,
+            deadlineDay: hasDeadline ? Calendar.current.startOfDay(for: deadline) : nil
+        )
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     /// The target in kg, as stored: lift targets are edited in your gym unit.
     private var targetKg: Double { kind == .lift ? liftUnit.kg(target) : target }
@@ -523,12 +565,18 @@ struct GoalEditView: View {
             .tint(Module.goals.tint)
             .navigationTitle(goal == nil ? "New goal" : "Edit goal")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard, shortcutActive: !confirmDelete) {
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled((kind == .manual && title.trimmingCharacters(in: .whitespaces).isEmpty) || (kind == .streak && habitID.isEmpty))
+                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("goal.save")
                 }
             }
@@ -544,16 +592,20 @@ struct GoalEditView: View {
                 }
             }
             .onAppear {
-                guard let goal else { return }
-                kind = goal.kind
-                title = goal.title
-                target = goal.kind == .lift ? liftUnit.shown(goal.target) : goal.target
-                current = goal.current
-                unit = goal.unit
-                if goal.kind == .lift { exerciseID = goal.ref }
-                if goal.kind == .streak { habitID = goal.ref }
-                hasDeadline = goal.deadline != nil
-                deadline = goal.deadline ?? deadline
+                guard !loaded else { return }
+                loaded = true
+                if let goal {
+                    kind = goal.kind
+                    title = goal.title
+                    target = goal.kind == .lift ? liftUnit.shown(goal.target) : goal.target
+                    current = goal.current
+                    unit = goal.unit
+                    if goal.kind == .lift { exerciseID = goal.ref }
+                    if goal.kind == .streak { habitID = goal.ref }
+                    hasDeadline = goal.deadline != nil
+                    deadline = goal.deadline ?? deadline
+                }
+                initial = currentSnapshot
             }
         }
     }

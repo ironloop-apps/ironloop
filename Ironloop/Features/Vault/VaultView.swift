@@ -11,6 +11,7 @@ struct VaultView: View {
     @State private var adding: VaultTier?
     @State private var opened: (VaultEntry, VaultTier)?
     @State private var captured = UIScreen.main.isCaptured
+    @State private var isFront = false
 
     private let tint = Module.vault.tint
 
@@ -69,6 +70,14 @@ struct VaultView: View {
                 VaultDetailView(store: store, entry: o.0, tier: o.1).vaultGate(store, o.1)
             }
         }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && store.isUnlocked && !askPasscode && adding == nil && opened == nil
+                ? CommandAction(title: "New vault entry") { adding = .normal }
+                : nil
+        )
     }
 
     /// Opened again only to finish what was on a sheet; the vault behind it is still locked.
@@ -83,7 +92,7 @@ struct VaultView: View {
                 .font(.system(size: 72))
                 .foregroundStyle(tint.gradient)
             Text("Vault is locked").font(.title2.bold())
-            Text("Documents and cards are encrypted on this phone. Only you can open them.")
+            Text("Documents and cards are encrypted on this \(Hardware.deviceWord). Only you can open them.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 30)
@@ -200,7 +209,8 @@ private struct PasscodeSheet: View {
     @State private var code = ""
     @State private var confirm = ""
     @State private var failed = false
-    @FocusState private var focused: Bool
+    private enum Field { case code, confirm }
+    @FocusState private var focused: Field?
 
     var body: some View {
         NavigationStack {
@@ -212,16 +222,25 @@ private struct PasscodeSheet: View {
                 SecureField("Passcode", text: $code)
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
-                    .focused($focused)
+                    .focused($focused, equals: .code)
+                    .onSubmit {
+                        if firstTime && confirm.isEmpty {
+                            focused = .confirm
+                        } else {
+                            submitPasscode()
+                        }
+                    }
                     .padding(12)
                     .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityIdentifier("vault.passcode")
                 if firstTime {
                     SecureField("Repeat passcode", text: $confirm)
                         .keyboardType(.numberPad)
+                        .focused($focused, equals: .confirm)
+                        .onSubmit(submitPasscode)
                         .padding(12)
                         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
-                    Text("Different from your phone's passcode. It can't be recovered — if you forget it, the hidden section is gone.")
+                    Text("Different from your \(Hardware.deviceWord)'s passcode. It can't be recovered — if you forget it, the hidden section is gone.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -231,20 +250,29 @@ private struct PasscodeSheet: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
-                Button(firstTime ? "Create" : "Open") {
-                    if firstTime && (code != confirm || code.count < 6) { failed = true; return }
-                    if submit(code) { dismiss() } else { failed = true; code = "" }
-                }
+                Button(firstTime ? "Create" : "Open", action: submitPasscode)
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .tint(.purple)
                 .disabled(code.isEmpty)
+                .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("vault.passcode.submit")
             }
             .padding(24)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .onAppear { focused = true }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+            .onAppear { focused = .code }
         }
+    }
+
+    private func submitPasscode() {
+        guard !code.isEmpty else { return }
+        if firstTime && (code != confirm || code.count < 6) { failed = true; return }
+        if submit(code) { dismiss() } else { failed = true; code = "" }
     }
 }
 
@@ -293,6 +321,11 @@ private struct VaultGate: ViewModifier {
                 if tier == .hidden {
                     SecureField("Passcode", text: $passcode)
                         .keyboardType(.numberPad)
+                        .onSubmit {
+                            guard !passcode.isEmpty else { return }
+                            wrong = !store.unlockHidden(passcode: passcode)
+                            passcode = ""
+                        }
                         .padding(12)
                         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
                     if wrong { Text("Wrong passcode.").font(.footnote).foregroundStyle(.red) }
@@ -387,14 +420,17 @@ struct VaultDetailView: View {
                         .alert("Not deleted", isPresented: $notDeleted) {
                             Button("OK", role: .cancel) {}
                         } message: {
-                            Text("Your phone couldn't write the change. The entry is still here; try again.")
+                            Text("Your \(Hardware.deviceWord) couldn't write the change. The entry is still here; try again.")
                         }
                 }
             }
             .navigationTitle(entry.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                        .shortcut(.cancelAction, when: !editing && !confirmDelete && !notDeleted)
+                }
                 if entry.kind == .card {
                     ToolbarItem(placement: .primaryAction) {
                         Button(reveal ? "Hide" : "Show") { reveal.toggle() }
@@ -491,6 +527,18 @@ struct VaultEditView: View {
     @State private var scanning = false
     @State private var problem: String?
     @State private var loaded = false
+    @State private var confirmDiscard = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var isPadMultitasking: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return MedScanLogic.isPadMultitasking(
+            isPad: Hardware.isPad,
+            isCompactWidth: horizontalSizeClass == .compact,
+            windowWidth: window.map { Double($0.bounds.width) },
+            screenWidth: window.map { Double($0.screen.bounds.width) }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -533,15 +581,23 @@ struct VaultEditView: View {
                     }
                 }
                 if kind != .note {
+                    let photosFirst = isPadMultitasking
                     Section {
+                        if photosFirst {
+                            PhotosPicker(selection: $picks, matching: .images) {
+                                Label("Choose photos", systemImage: "photo.on.rectangle")
+                            }
+                        }
                         if VNDocumentCameraViewController.isSupported {
                             Button { scanning = true } label: {
                                 Label("Scan with camera", systemImage: "doc.viewfinder")
                             }
                             .accessibilityIdentifier("vault.scan")
                         }
-                        PhotosPicker(selection: $picks, matching: .images) {
-                            Label("Choose photos", systemImage: "photo.on.rectangle")
+                        if !photosFirst {
+                            PhotosPicker(selection: $picks, matching: .images) {
+                                Label("Choose photos", systemImage: "photo.on.rectangle")
+                            }
                         }
                     } header: {
                         Text("Scans")
@@ -552,14 +608,14 @@ struct VaultEditView: View {
                 Section {
                     TextField("Notes", text: binding("notes"), axis: .vertical)
                 } footer: {
-                    Text(tier == .hidden ? "Saved to the hidden section, encrypted with its own key." : "Encrypted on this phone.")
+                    Text(tier == .hidden ? "Saved to the hidden section, encrypted with its own key." : "Encrypted on this \(Hardware.deviceWord).")
                 }
             }
             .navigationTitle(entry == nil ? "Add to \(tier == .hidden ? "hidden" : "vault")" : "Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
+                    EditorCancelButton(hasChanges: isChanged, confirming: $confirmDiscard, shortcutActive: !scanning && problem == nil) {
                         // scans are written as they are taken
                         store.removeFiles(files.filter { !(entry?.files ?? []).contains($0) }, tier: tier)
                         dismiss()
@@ -569,6 +625,7 @@ struct VaultEditView: View {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .shortcut(.defaultAction, when: !scanning && problem == nil && !confirmDiscard)
                 }
             }
             .alert("Not saved", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
@@ -635,7 +692,7 @@ struct VaultEditView: View {
         e.fields = fields.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
         e.files = files
         guard store.save(e, tier: tier) else {
-            problem = "Your phone couldn't write it. What you typed is still here; check the free space and try again."
+            problem = "Your \(Hardware.deviceWord) couldn't write it. What you typed is still here; check the free space and try again."
             return
         }
         VaultReminders.sync(e, tier: tier)

@@ -110,6 +110,12 @@ enum CaptureRules {
         let g = guess(text).rawValue
         return keys.contains(g) ? g : CaptureBucket.inbox.rawValue
     }
+
+    /// Plain Return submits from a hardware keyboard; Shift-Return and modified Return are left
+    /// to insert a new line or perform system shortcuts.
+    static func shouldSubmitOnReturn(isReturn: Bool, hasShift: Bool, hasOtherModifiers: Bool) -> Bool {
+        isReturn && !hasShift && !hasOtherModifiers
+    }
 }
 
 /// Quick reminder times offered on a long press.
@@ -147,5 +153,20 @@ struct RemindChoice {
         if calendar.isDateInToday(d) { return "at \(time)" }
         if calendar.isDateInTomorrow(d) { return "tomorrow at \(time)" }
         return "on " + d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " at " + time
+    }
+
+    /// Siri's reply after saving a capture note, reflecting whether this device will send the reminder.
+    static func captureDialog(
+        listName: String,
+        remindAt: Date?,
+        remindersHere: Bool,
+        syncAvailable: Bool,
+        calendar: Calendar = .current
+    ) -> String {
+        guard let at = remindAt else { return "Saved to \(listName)." }
+        let when = spoken(at, calendar: calendar)
+        if remindersHere { return "Saved to \(listName). I'll remind you \(when)." }
+        if syncAvailable { return "Saved to \(listName), \(when). Reminders come from your other device." }
+        return "Saved to \(listName), \(when). Reminders are off on this device."
     }
 }

@@ -35,11 +35,15 @@ struct DueImportView: View {
             .navigationTitle("Add renewals")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(fresh.isEmpty ? "Add" : "Add \(fresh.count)") { add() }
                         .fontWeight(.semibold)
                         .disabled(fresh.isEmpty)
+                        .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("dues.import.add")
                 }
             }

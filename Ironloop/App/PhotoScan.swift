@@ -30,6 +30,7 @@ struct MedScanSheet: View {
 /// nothing useful could be read.
 struct PhotoScanSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let title: String
     let hint: String
     let tint: Color
@@ -50,6 +51,15 @@ struct PhotoScanSheet: View {
     @State private var error: String?
 
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+    private var isPadMultitasking: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return MedScanLogic.isPadMultitasking(
+            isPad: Hardware.isPad,
+            isCompactWidth: horizontalSizeClass == .compact,
+            windowWidth: window.map { Double($0.bounds.width) },
+            screenWidth: window.map { Double($0.screen.bounds.width) }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -117,7 +127,10 @@ struct PhotoScanSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(reading)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { task?.cancel(); dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { task?.cancel(); dismiss() }
+                        .shortcut(.cancelAction, when: !showCamera)
+                }
             }
             .fullScreenCover(isPresented: $showCamera) {
                 CameraPicker { image in
@@ -139,25 +152,45 @@ struct PhotoScanSheet: View {
             }
             .onAppear {
                 if photos.isEmpty, !initial.isEmpty { photos = Array(initial.prefix(maxPhotos)) }
-                if cameraAvailable && photos.isEmpty { showCamera = true }
+                let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+                if MedScanLogic.shouldAutoOpenCamera(
+                    cameraAvailable: cameraAvailable,
+                    hasPhotos: !photos.isEmpty,
+                    isPad: Hardware.isPad,
+                    isCompactWidth: horizontalSizeClass == .compact,
+                    windowWidth: window.map { Double($0.bounds.width) },
+                    screenWidth: window.map { Double($0.screen.bounds.width) }
+                ) {
+                    showCamera = true
+                }
             }
         }
     }
 
     private var addTile: some View {
-        VStack(spacing: 10) {
+        let photosFirst = isPadMultitasking
+        return VStack(spacing: 10) {
+            if photosFirst {
+                PhotosPicker(selection: $picks, maxSelectionCount: maxPhotos - photos.count, matching: .images) {
+                    Label("From photos", systemImage: "photo.on.rectangle")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .accessibilityIdentifier("scan.library")
+            }
             if cameraAvailable {
                 Button { showCamera = true } label: {
                     Label(photos.isEmpty ? "Take photo" : "Another photo", systemImage: "camera.fill")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(photosFirst ? .regular : .semibold))
                 }
                 .accessibilityIdentifier("scan.camera")
             }
-            PhotosPicker(selection: $picks, maxSelectionCount: maxPhotos - photos.count, matching: .images) {
-                Label("From photos", systemImage: "photo.on.rectangle")
-                    .font(.subheadline.weight(cameraAvailable ? .regular : .semibold))
+            if !photosFirst {
+                PhotosPicker(selection: $picks, maxSelectionCount: maxPhotos - photos.count, matching: .images) {
+                    Label("From photos", systemImage: "photo.on.rectangle")
+                        .font(.subheadline.weight(cameraAvailable ? .regular : .semibold))
+                }
+                .accessibilityIdentifier("scan.library")
             }
-            .accessibilityIdentifier("scan.library")
         }
         .frame(height: 150)
         .frame(maxWidth: .infinity)

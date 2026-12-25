@@ -28,4 +28,13 @@ final class NumberTextTests: XCTestCase {
         XCTAssertEqual(NumberText.field(nil), "")
         XCTAssertEqual(NumberText.field(100, decimals: 0), "100")
     }
+
+    func testValueEntryParsing() {
+        XCTAssertEqual(NumberText.valueEntry(""), .keepExisting)
+        XCTAssertEqual(NumberText.valueEntry("   "), .keepExisting)
+        XCTAssertEqual(NumberText.valueEntry("82.5"), .apply(82.5))
+        XCTAssertEqual(NumberText.valueEntry("82,5"), .apply(82.5))
+        XCTAssertEqual(NumberText.valueEntry("-5"), .apply(0))
+        XCTAssertEqual(NumberText.valueEntry("80kg"), .invalid)
+    }
 }

@@ -88,9 +88,7 @@ struct SettingsView: View {
             } header: {
                 Text("This device")
             } footer: {
-                Text(CloudSync.isAvailable
-                     ? "Your data syncs with your other devices through your private iCloud. The vault stays on each device. Keep reminders on for one device so alerts and calendar entries don't come twice."
-                     : "Medicine, habit, stock and capture reminders, plus bill dates in your calendar.")
+                Text(SyncLogic.settingsDeviceFooter(syncAvailable: CloudSync.isAvailable, remindersHere: remindersHere))
             }
 
             Section {
@@ -223,7 +221,7 @@ struct SettingsView: View {
                 .confirmationDialog("Replace the backup on your server?", isPresented: $confirmReplace, titleVisibility: .visible) {
                     Button("Replace it", role: .destructive) { Task { await backup.backUp() } }
                 } message: {
-                    Text("The backup on your server wasn't made by this phone as it is now. If this is a new phone, restore that one first.")
+                    Text("The backup on your server wasn't made by this \(Hardware.deviceWord) as it is now. If this is a new \(Hardware.deviceWord), restore that one first.")
                 }
                 if let message = backup.message, restoreCode.isEmpty {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
@@ -236,15 +234,15 @@ struct SettingsView: View {
 
             Section {
                 if showCode {
-                    Text(backup.recoveryCode ?? "None yet. It is made with this phone's first backup.")
+                    Text(backup.recoveryCode ?? "None yet. It is made with this \(Hardware.deviceWord)'s first backup.")
                         .font(.system(.body, design: .monospaced).weight(.semibold))
                         .textSelection(.enabled)
                     if backup.codeUnused {
-                        Text("This phone hasn't backed up with this code yet. Tap Back up now first.")
+                        Text("This \(Hardware.deviceWord) hasn't backed up with this code yet. Tap Back up now first.")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
-                    Text("Write this down and keep it somewhere safe, away from your phone. Without it, a backup can't be opened on a new phone — by anyone, including you.")
+                    Text("Write this down and keep it somewhere safe, away from your \(Hardware.deviceWord). Without it, a backup can't be opened on a new \(Hardware.deviceWord) — by anyone, including you.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
@@ -277,9 +275,9 @@ struct SettingsView: View {
                         Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
                     } message: {
                         if let backupMade {
-                            Text("The backup is from \(backupMade.formatted(date: .complete, time: .shortened)). Anything added on this phone since then is lost.")
+                            Text("The backup is from \(backupMade.formatted(date: .complete, time: .shortened)). Anything added on this \(Hardware.deviceWord) since then is lost.")
                         } else {
-                            Text("Everything on this phone is replaced with the latest backup.")
+                            Text("Everything on this \(Hardware.deviceWord) is replaced with the latest backup.")
                         }
                     }
                 if backup.restoreWaiting {
@@ -288,16 +286,16 @@ struct SettingsView: View {
                             Button("Cancel the restore", role: .destructive) { backup.cancelRestore() }
                             Button("Keep it", role: .cancel) {}
                         } message: {
-                            Text("This phone keeps the data it has now. The backup on your server stays.")
+                            Text("This \(Hardware.deviceWord) keeps the data it has now. The backup on your server stays.")
                         }
                 }
                 if let message = backup.message, !restoreCode.isEmpty {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
                 }
             } header: {
-                Text("Restore on a new phone")
+                Text("Restore on a new \(Hardware.deviceWord)")
             } footer: {
-                Text("Replaces everything on this phone with the latest backup, with your choices for weights, the Home screen and Apple Health. Reminders on this device stays as it is here.")
+                Text("Replaces everything on this \(Hardware.deviceWord) with the latest backup, with your choices for weights, the Home screen and Apple Health. Reminders on this device stays as it is here.")
             }
 
             Section {

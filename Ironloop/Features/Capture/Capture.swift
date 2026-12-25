@@ -154,6 +154,7 @@ struct CaptureView: View {
                 .padding(.vertical, 10)
             }
             List {
+                RemindersOffNote(plain: true)
                 if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) { PermissionNote(kind: .notifications, plain: true) }
                 if shown.isEmpty {
                     Text(selected == CaptureBucket.inbox.rawValue ? "Inbox zero." : "Nothing here.")
@@ -277,7 +278,7 @@ struct CaptureView: View {
                     .padding(.vertical, 10)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .accessibilityIdentifier("capture.field")
-                    .onSubmit(add)
+                    .onReturnSubmit(add)
                 Button(action: add) {
                     Image(systemName: "arrow.up").font(.headline).frame(width: 42, height: 42)
                         .background(draft.isEmpty ? Color(.tertiarySystemFill) : tint, in: Circle())
@@ -352,6 +353,7 @@ struct CaptureListsEditor: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
+                    .keyboardShortcut(.defaultAction)
                 }
             }
         }

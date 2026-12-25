@@ -145,7 +145,7 @@ final class VaultStore: ObservableObject {
         switch OSStatus(e.code) {
         case errSecUserCanceled: return nil
         case errSecAuthFailed: return "Not unlocked. Try again."
-        default: return "Couldn't unlock. Your iPhone needs a passcode set for the vault to work."
+        default: return "Couldn't unlock. Your \(Hardware.appleDeviceWord) needs a passcode set for the vault to work."
         }
     }
 

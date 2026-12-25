@@ -36,4 +36,29 @@ enum SyncLogic {
     static func filledCount(_ fields: [String], extra: Int = 0) -> Int {
         fields.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count + extra
     }
+
+    /// Whether this device sends reminders and calendar alarms when the user hasn't set a
+    /// preference in Settings. Only an iPad with iCloud sync active stays quiet by default.
+    static func defaultRemindersHere(isPad: Bool, syncAvailable: Bool) -> Bool {
+        !(isPad && syncAvailable)
+    }
+
+    /// One-line explanation shown in Meds, Habits and Capture when reminders are off on this device.
+    static func remindersOffNote(syncAvailable: Bool) -> String {
+        syncAvailable ? "Reminders come from your other device." : "Reminders are off on this device."
+    }
+
+    /// Footer for the "This device" section in Settings.
+    static func settingsDeviceFooter(syncAvailable: Bool, remindersHere: Bool) -> String {
+        if syncAvailable {
+            return "Your data syncs with your other devices through your private iCloud. The vault stays on each device. Keep reminders on for one device so alerts and calendar entries don't come twice."
+        }
+        if remindersHere {
+            return "Medicine, habit, stock and capture reminders, plus bill dates in your calendar."
+        }
+        return "Reminders are off on this device. Turn them on to get medicine, habit, stock and capture alerts, and bill dates in your calendar."
+    }
+
+    static func deviceWord(isPad: Bool) -> String { isPad ? "iPad" : "phone" }
+    static func appleDeviceWord(isPad: Bool) -> String { isPad ? "iPad" : "iPhone" }
 }

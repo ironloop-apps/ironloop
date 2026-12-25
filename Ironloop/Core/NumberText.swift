@@ -19,6 +19,20 @@ enum NumberText {
         return v
     }
 
+    enum ValueEntryResult: Equatable {
+        case keepExisting
+        case apply(Double)
+        case invalid
+    }
+
+    /// Parses a gym value entry sheet field: blank keeps the existing value, valid text applies it,
+    /// and non-numeric text (such as "80kg") stays invalid instead of dropping silently.
+    static func valueEntry(_ text: String) -> ValueEntryResult {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .keepExisting }
+        guard let v = parse(text) else { return .invalid }
+        return .apply(max(0, v))
+    }
+
     /// Up to `decimals` places, without trailing zeros or separators, so it can be edited as it stands.
     static func field(_ value: Double?, decimals: Int = 2) -> String {
         guard let value, value.isFinite, abs(value) < 1e12 else { return "" }

@@ -10,6 +10,7 @@ struct BodyView: View {
     @State private var scanning = false
     @State private var adding: BodyKind?
     @State private var saved: String?
+    @State private var isFront = false
 
     private let tint = Module.body.tint
 
@@ -90,6 +91,14 @@ struct BodyView: View {
             BodyEntrySheet(kind: kind, last: readings.first { $0.kind == kind })
                 .presentationDetents([.medium])
         }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !scanning && adding == nil
+                ? CommandAction(title: "Add reading") { adding = .weight }
+                : nil
+        )
     }
 }
 
@@ -143,7 +152,22 @@ struct BodyEntrySheet: View {
     @State private var value: Double = 0
     @State private var value2: Double = 80
     @State private var date = Date()
+    @State private var confirmDiscard = false
+    @State private var loaded = false
+    @State private var initial: Snapshot?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private struct Snapshot: Equatable {
+        let value: Double
+        let value2: Double
+        let date: Date
+    }
+
+    private var currentSnapshot: Snapshot {
+        Snapshot(value: value, value2: value2, date: date)
+    }
+
+    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -162,8 +186,11 @@ struct BodyEntrySheet: View {
             }
             .navigationTitle(kind.title)
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         context.insert(BodyReading(kind: kind, value: value, value2: kind == .bloodPressure ? value2 : nil, date: date))
@@ -172,12 +199,16 @@ struct BodyEntrySheet: View {
                     }
                     .fontWeight(.semibold)
                     .disabled(value <= 0 || (kind == .bloodPressure && value2 <= 0))
+                    .shortcut(.defaultAction, when: !confirmDiscard)
                     .accessibilityIdentifier("body.save")
                 }
             }
             .onAppear {
+                guard !loaded else { return }
+                loaded = true
                 value = last?.value ?? kind.start
                 value2 = last?.value2 ?? 80
+                initial = currentSnapshot
             }
         }
     }
@@ -220,6 +251,7 @@ struct BodyKindView: View {
     let kind: BodyKind
     @Query(sort: \BodyReading.date, order: .reverse) private var all: [BodyReading]
     @State private var adding = false
+    @State private var isFront = false
 
     private var rows: [BodyReading] { all.filter { $0.kind == kind } }
 
@@ -274,5 +306,13 @@ struct BodyKindView: View {
         .sheet(isPresented: $adding) {
             BodyEntrySheet(kind: kind, last: rows.first).presentationDetents([.medium])
         }
+        .onAppear { isFront = true }
+        .onDisappear { isFront = false }
+        .focusedSceneValue(
+            \.newItemAction,
+            isFront && !adding
+                ? CommandAction(title: "Add \(kind.title.lowercased())") { adding = true }
+                : nil
+        )
     }
 }

@@ -510,10 +510,14 @@ private struct LogPastWorkoutSheet: View {
             .navigationTitle("Log a past workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Next") { onStart(day, date, TimeInterval(minutes * 60)) }
                         .fontWeight(.semibold)
+                        .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("past.next")
                 }
             }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Every module the app can show on Home. Only `isLive` modules appear.
 enum Module: String, CaseIterable, Identifiable, Hashable {
@@ -162,28 +163,52 @@ extension View {
 /// `.searchable`.
 ///
 /// iOS brings the keyboard back if the search field was focused when you left, so it's
-/// closed as the screen goes, and again just after you come back in case iOS restores it.
+/// closed as the screen goes, and again briefly after you come back unless the user already
+/// interacted with search or typed into a field.
 private struct SearchStaysDown: ViewModifier {
     @State private var away = false
+    @State private var closeTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
             .onDisappear {
                 away = true
+                closeTask?.cancel()
+                closeTask = nil
                 Keyboard.close()
             }
             .onAppear {
                 guard away else { return }
                 away = false
-                for delay in [0.05, 0.4, 0.8] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Keyboard.close() }
+                let token = Keyboard.interactionToken
+                Keyboard.close()
+                closeTask?.cancel()
+                closeTask = Task { @MainActor in
+                    for delay in [50, 200] {
+                        try? await Task.sleep(for: .milliseconds(delay))
+                        guard !Task.isCancelled, Keyboard.interactionToken == token else { return }
+                        Keyboard.close()
+                    }
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { _ in
+                Keyboard.userDidInteract()
+                closeTask?.cancel()
+                closeTask = nil
+            }
     }
-
 }
 
+@MainActor
 enum Keyboard {
+    private(set) static var interactionToken: UInt64 = 0
+
+    /// Records user interaction with a text field or search shortcut so a pending
+    /// post-navigation keyboard close does not dismiss newly focused search.
+    static func userDidInteract() {
+        interactionToken &+= 1
+    }
+
     /// Closes the keyboard wherever it is. Search results call this before opening a result:
     /// iOS reopens the keyboard on return if the search field still had it when you left.
     static func close() {
@@ -191,8 +216,149 @@ enum Keyboard {
     }
 }
 
+@MainActor
+enum SearchFocus {
+    /// Focuses the visible search field without clearing existing search text when already
+    /// active, or activates `.searchable(isPresented:)` otherwise.
+    static func focus(isPresented: Binding<Bool>) {
+        Keyboard.userDidInteract()
+        if isPresented.wrappedValue, focusVisibleSearchBar() {
+            return
+        }
+        isPresented.wrappedValue = true
+        DispatchQueue.main.async {
+            _ = focusVisibleSearchBar()
+        }
+    }
+
+    private static func focusVisibleSearchBar() -> Bool {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+        for window in windows {
+            if let bar = findSearchBar(in: window) {
+                return bar.searchTextField.becomeFirstResponder()
+            }
+        }
+        return false
+    }
+
+    private static func findSearchBar(in view: UIView) -> UISearchBar? {
+        if let bar = view as? UISearchBar, !bar.isHidden, bar.alpha > 0.01, bar.window != nil {
+            return bar
+        }
+        for sub in view.subviews {
+            if let found = findSearchBar(in: sub) { return found }
+        }
+        return nil
+    }
+}
+
+struct CommandAction {
+    let title: String
+    let perform: @MainActor () -> Void
+}
+
+private struct NewItemCommandKey: FocusedValueKey {
+    typealias Value = CommandAction
+}
+
+private struct FindCommandKey: FocusedValueKey {
+    typealias Value = CommandAction
+}
+
+extension FocusedValues {
+    var newItemAction: CommandAction? {
+        get { self[NewItemCommandKey.self] }
+        set { self[NewItemCommandKey.self] = newValue }
+    }
+
+    var findAction: CommandAction? {
+        get { self[FindCommandKey.self] }
+        set { self[FindCommandKey.self] = newValue }
+    }
+}
+
+@MainActor
+final class ModalState: ObservableObject {
+    static let shared = ModalState()
+    @Published var openCount = 0
+}
+
+struct IronloopCommands: Commands {
+    @FocusedValue(\.newItemAction) private var newItem
+    @FocusedValue(\.findAction) private var find
+    @ObservedObject private var backup = BackupManager.shared
+    @ObservedObject private var modals = ModalState.shared
+
+    private var blocked: Bool { backup.restoreReady || modals.openCount > 0 }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button(newItem?.title ?? "New") {
+                MainActor.assumeIsolated { newItem?.perform() }
+            }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(blocked || newItem == nil)
+        }
+        CommandGroup(after: .textEditing) {
+            Button(find?.title ?? "Search") {
+                MainActor.assumeIsolated { find?.perform() }
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .disabled(blocked || find == nil)
+        }
+    }
+}
+
 extension View {
     func searchKeyboardStaysDown() -> some View { modifier(SearchStaysDown()) }
+
+    @ViewBuilder
+    func shortcut(_ shortcut: KeyboardShortcut, when active: Bool) -> some View {
+        if active {
+            self.keyboardShortcut(shortcut)
+        } else {
+            self
+        }
+    }
+
+    /// Submits a multi-line field on Return from a hardware keyboard while keeping Shift-Return
+    /// for a new line and leaving the iPhone on-screen keyboard unchanged.
+    func onReturnSubmit(_ action: @escaping () -> Void) -> some View {
+        onKeyPress(phases: .down) { press in
+            let otherModifiers = !press.modifiers.intersection([.command, .option, .control]).isEmpty
+            guard CaptureRules.shouldSubmitOnReturn(
+                isReturn: press.key == .return,
+                hasShift: press.modifiers.contains(.shift),
+                hasOtherModifiers: otherModifiers
+            ) else {
+                return .ignored
+            }
+            action()
+            return .handled
+        }
+    }
+}
+
+/// Cancel button for editor sheets: dismisses immediately when unchanged, or asks
+/// "Discard Changes?" anchored to the button when the form has unsaved edits.
+struct EditorCancelButton: View {
+    var title: String = "Cancel"
+    let hasChanges: Bool
+    @Binding var confirming: Bool
+    var shortcutActive: Bool = true
+    let onDiscard: () -> Void
+
+    var body: some View {
+        Button(title) {
+            if hasChanges { confirming = true } else { onDiscard() }
+        }
+        .shortcut(.cancelAction, when: shortcutActive && !confirming)
+        .confirmationDialog("Discard Changes?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive, action: onDiscard)
+            Button("Keep Editing", role: .cancel) {}
+        }
+    }
 }
 
 /// Icon and text side by side, for centred buttons inside a List or Form. A `Label` there

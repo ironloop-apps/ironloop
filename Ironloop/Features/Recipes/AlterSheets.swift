@@ -250,7 +250,6 @@ struct AlterPickSheet: View {
     @State private var working = false
     @State private var task: Task<Void, Never>?
     @State private var error: String?
-    @State private var task: Task<Void, Never>?
 
     private let tint = Module.meals.tint
     private var request: String { Alteration.request(picked: picked, typed: typed) }

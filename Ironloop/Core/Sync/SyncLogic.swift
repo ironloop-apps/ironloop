@@ -24,6 +24,17 @@ enum SyncLogic {
     /// taken. The iPhone does it; the iPad shows the result once it syncs.
     static func tidiesHere(isPad: Bool) -> Bool { !isPad }
 
+    /// The time to note for a tap at `when`, so it is later than everything said about the same thing.
+    /// Nil when that came after the tap: a widget's can be handled much later (`now`). In whole
+    /// seconds, which iCloud can't round differently for two records of one tap.
+    static func tapTime(_ when: Date, now: Date, last: Date?) -> Date? {
+        let whole = Date(timeIntervalSince1970: when.timeIntervalSince1970.rounded(.down))
+        guard let last else { return whole }
+        if last > when, last <= now, now.timeIntervalSince(when) > 1 { return nil }
+        // The other device's clock may be ahead: this is still the later one.
+        return max(whole, Date(timeIntervalSince1970: (last.timeIntervalSince1970 + 1).rounded(.up)))
+    }
+
     /// A list you renamed, gave another icon or moved wins over a fresh default.
     static func listScore(renamed: Bool, newSymbol: Bool, moved: Bool) -> Int {
         (renamed ? 4 : 0) + (newSymbol ? 2 : 0) + (moved ? 1 : 0)
@@ -39,6 +50,18 @@ enum SyncLogic {
     static func single<T, K: Hashable>(_ items: [T], key: (T) -> K, score: (T) -> Int) -> [T] {
         let drop = Set(extras(Array(items.indices), key: { key(items[$0]) }, score: { score(items[$0]) }))
         return items.indices.filter { !drop.contains($0) }.map { items[$0] }
+    }
+
+    /// What to delete and what to add, so that `items` say exactly `wanted`. Two that say the same are
+    /// two: only as many stay as are wanted.
+    static func difference<T, V: Equatable>(_ items: [T], _ value: (T) -> V, to wanted: [V]) -> (drop: [T], add: [V]) {
+        var add = wanted
+        let drop = items.filter { item in
+            guard let i = add.firstIndex(of: value(item)) else { return true }
+            add.remove(at: i)
+            return false
+        }
+        return (drop, add)
     }
 
     /// What is logged for one dose, out of every record of it. Two devices can each have logged it

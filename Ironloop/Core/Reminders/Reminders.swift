@@ -21,13 +21,8 @@ enum MedActions {
         let had = med.stock
         DoseSync.moveStock(of: med, at: scheduled, from: before, to: after, now: now, context: context)
         DoseSync.replace(logs, undos, with: after, slot: DoseSlot(med: id, time: scheduled), context: context)
-        if action == .take, let had {
-            let perDay = med.schedule.dosesPerDay
-            let before = MedLogic.daysLeft(stock: had, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
-            let after = MedLogic.daysLeft(stock: med.stock, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
-            // Running out soon: put it on the shopping list once.
-            if before > med.refillWarnDays, after <= med.refillWarnDays { Shopping.add(med.name, context: context) }
-        }
+        // Running out soon: put it on the shopping list once.
+        if action == .take, med.wentLow(from: had) { Shopping.add(med.name, context: context) }
         try? context.save()
         MedNotifier.reschedule(context: context)
         return true
@@ -66,9 +61,12 @@ enum Reminders {
         guard !isTesting else { return }
         SyncTidy.run(context: context)
         StaleWorkout.tidy(context: context)
-        CountdownLogic.rollYearly(context: context)
-        MedLogic.closeEndedCourses(context: context)
-        GoalProgress.markCompleted(context)
+        // These save whole records nobody touched: not from what this device had before iCloud's changes.
+        if CloudSync.caughtUp {
+            CountdownLogic.rollYearly(context: context)
+            MedLogic.closeEndedCourses(context: context)
+            GoalProgress.markCompleted(context)
+        }
         scheduleBackgroundRefresh()
         MedNotifier.reschedule(context: context, rebalanceCapture: false)
         HabitNotifier.reschedule(context: context, rebalanceCapture: false)

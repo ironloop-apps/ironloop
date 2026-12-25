@@ -9,6 +9,22 @@ enum DueCalendar {
     private static let store = EKEventStore()
     /// The items this device has put in the calendar.
     private static let knownKey = "dues.inCalendar"
+    /// Which event is whose. Event ids hold on this device only, so they are kept here: on the bill
+    /// itself they would be saved, with all of its other fields, each time the app opens.
+    private static let eventsKey = "dues.eventIDs"
+
+    private static func eventIDs(of item: DueItem) -> [String] {
+        let all = UserDefaults.standard.dictionary(forKey: eventsKey) as? [String: [String]] ?? [:]
+        // Events from before this was kept here are noted on the bill.
+        return all[item.id.uuidString] ?? item.eventIDs
+    }
+
+    private static func setEventIDs(_ ids: [String]?, of id: String) {
+        var all = UserDefaults.standard.dictionary(forKey: eventsKey) as? [String: [String]] ?? [:]
+        guard all[id] != ids else { return }
+        all[id] = ids
+        UserDefaults.standard.set(all, forKey: eventsKey)
+    }
 
     static var isUITesting: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
 
@@ -30,9 +46,9 @@ enum DueCalendar {
         for id in SyncLogic.gone(known: UserDefaults.standard.stringArray(forKey: knownKey) ?? [], now: ids) {
             guard let url = URL(string: "ironloop://due/\(id)") else { continue }
             for e in taggedEvents(url, &tagged) { try? store.remove(e, span: .thisEvent, commit: true) }
+            setEventIDs(nil, of: id)
         }
         UserDefaults.standard.set(ids, forKey: knownKey)
-        try? context.save()
     }
 
     /// Removes an item's calendar events (used before deleting it).
@@ -42,7 +58,7 @@ enum DueCalendar {
         var tagged: [URL: [EKEvent]]?
         for e in events(for: item, tagged: &tagged) { try? store.remove(e, span: .thisEvent, commit: false) }
         try? store.commit()
-        item.eventIDs = []
+        setEventIDs(nil, of: item.id.uuidString)
     }
 
     /// The calendar link that ties an event to its item, the same on every device.
@@ -53,7 +69,7 @@ enum DueCalendar {
     /// An item's events: by the ids saved on this device, or, when those were saved on
     /// another device, by the link on the event. Tagged events are looked up once per pass.
     private static func events(for item: DueItem, tagged: inout [URL: [EKEvent]]?) -> [EKEvent] {
-        let local = item.eventIDs.compactMap { store.event(withIdentifier: $0) }
+        let local = eventIDs(of: item).compactMap { store.event(withIdentifier: $0) }
         guard local.isEmpty, let url = link(for: item) else { return local }
         return taggedEvents(url, &tagged)
     }
@@ -95,7 +111,7 @@ enum DueCalendar {
             return
         }
         for e in existing { try? store.remove(e, span: .thisEvent, commit: false) }
-        item.eventIDs = []
+        setEventIDs([], of: item.id.uuidString)
 
         guard wanted, let calendar = store.defaultCalendarForNewEvents else {
             try? store.commit()
@@ -113,7 +129,7 @@ enum DueCalendar {
         // All-day alarms are relative to midnight; fire at 10:00.
         event.alarms = offsets.map { EKAlarm(relativeOffset: TimeInterval($0 * 86400 + 10 * 3600)) }
         if (try? store.save(event, span: .thisEvent, commit: false)) != nil, let id = event.eventIdentifier {
-            item.eventIDs = [id]
+            setEventIDs([id], of: item.id.uuidString)
         }
         try? store.commit()
     }

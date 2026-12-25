@@ -12,7 +12,7 @@ final class DoseRecordsTests: XCTestCase {
     private struct Device: Equatable {
         var logs: Set<DoseMark> = [], undos: Set<Date> = []
         var goneLogs: Set<DoseMark> = [], goneUndos: Set<Date> = []
-        var stock = DoseStock(left: 10, counted: [])
+        var stock = DoseStock(left: 10, counted: [:])
 
         var records: DoseRecords { DoseRecords(marks: Array(logs), undos: Array(undos)) }
         var state: String {
@@ -35,7 +35,7 @@ final class DoseRecordsTests: XCTestCase {
         }
 
         mutating func settle() {
-            stock = stock.settled([DoseRecordsTests.slot: records], units: 1, since: DoseRecordsTests.since)
+            if let new = stock.corrected([DoseRecordsTests.slot: records], units: 1, since: DoseRecordsTests.since) { stock = new }
             write(records.tidied())
         }
 
@@ -363,7 +363,7 @@ final class DoseRecordsTests: XCTestCase {
     func testDifferentDosesOnTwoDevices() {
         let evening = Self.slot.addingTimeInterval(12 * 3600)
         func taken(_ t: Date) -> DoseRecords { DoseRecords(marks: [DoseMark(takenAt: t, loggedAt: t)]) }
-        let phone = DoseStock(left: 9, counted: [DoseStock.slot(Self.slot)])
+        let phone = DoseStock(left: 9, counted: [DoseStock.slot(Self.slot): 1])
         let both = phone.settled([Self.slot: taken(Self.slot), evening: taken(evening)], units: 1, since: Self.since)
         XCTAssertEqual(both.left, 8)
         XCTAssertEqual(both.settled([Self.slot: taken(Self.slot), evening: taken(evening)], units: 1, since: Self.since), both)
@@ -372,26 +372,127 @@ final class DoseRecordsTests: XCTestCase {
     func testStockNeverNotedIsRightAsItIs() {
         let taken = DoseRecords(marks: [DoseMark(takenAt: Self.slot, loggedAt: Self.slot)])
         let s = DoseStock(left: 10, saved: nil).settled([Self.slot: taken], units: 2, since: Self.since)
-        XCTAssertEqual(s, DoseStock(left: 10, counted: [DoseStock.slot(Self.slot)]))
-        XCTAssertEqual(DoseStock(left: nil, saved: "1").settled([Self.slot: taken], units: 2, since: Self.since), DoseStock(left: nil))
+        XCTAssertEqual(s, DoseStock(left: 10, counted: [DoseStock.slot(Self.slot): 2]))
+        XCTAssertEqual(DoseStock(left: nil, saved: "1:1").settled([Self.slot: taken], units: 2, since: Self.since), DoseStock(left: nil))
     }
 
     func testStockWaitsForARecordStillOnItsWay() {
-        let s = DoseStock(left: 9, counted: [DoseStock.slot(Self.slot)])
+        let s = DoseStock(left: 9, counted: [DoseStock.slot(Self.slot): 1])
         XCTAssertEqual(s.settled([:], units: 1, since: Self.since), s)
     }
 
     func testStockForgetsOldDoses() {
         let old = Self.since.addingTimeInterval(-2 * 86_400)
         let taken = DoseRecords(marks: [DoseMark(takenAt: old, loggedAt: old)])
-        XCTAssertEqual(DoseStock(left: 9, counted: [DoseStock.slot(old)]).settled([old: taken], units: 1, since: Self.since),
-                       DoseStock(left: 9, counted: []))
+        XCTAssertEqual(DoseStock(left: 9, counted: [DoseStock.slot(old): 1]).settled([old: taken], units: 1, since: Self.since),
+                       DoseStock(left: 9, counted: [:]))
     }
 
     func testStockSavesAsText() {
-        XCTAssertEqual(DoseStock(left: 3, counted: [20, 5]).saved, "5,20")
-        XCTAssertEqual(DoseStock(left: 3, saved: "5,20"), DoseStock(left: 3, counted: [5, 20]))
-        XCTAssertEqual(DoseStock(left: 3, saved: ""), DoseStock(left: 3, counted: []))
+        XCTAssertEqual(DoseStock(left: 3, counted: [20: 1, 5: 0]).saved, "5:0,20:1")
+        XCTAssertEqual(DoseStock(left: 3, saved: "5:0,20:1"), DoseStock(left: 3, counted: [5: 0, 20: 1]))
+        XCTAssertEqual(DoseStock(left: 3, saved: ""), DoseStock(left: 3, counted: [:]))
         XCTAssertNil(DoseStock(left: 3).saved)
+    }
+
+    /// With none left a dose takes nothing off, so undoing it gives nothing back.
+    func testUndoWithNoStockLeft() {
+        var phone = Device()
+        phone.stock = DoseStock(left: 0, counted: [:])
+        phone.tap(.take, 0)
+        XCTAssertEqual(phone.stock.left, 0)
+        phone.tap(.undo, 1)
+        XCTAssertEqual(phone.stock.left, 0)
+        phone.tap(.take, 2)
+        phone.stock = phone.stock.refilled(by: 30, [Self.slot: phone.records], units: 1, since: Self.since)
+        phone.settle()
+        XCTAssertEqual(phone.stock.left, 30, "taken before there was any")
+        // One left of the two a dose needs.
+        let one = DoseStock(left: 1, counted: [:]), taken = DoseRecords(marks: [DoseMark(takenAt: Self.slot, loggedAt: Self.slot)])
+        let used = one.moved(at: Self.slot, from: DoseRecords(), to: taken, others: [:], units: 2, since: Self.since)
+        XCTAssertEqual(used.left, 0)
+        let back = used.moved(at: Self.slot, from: taken, to: DoseRecords(undos: [Self.at(1)]), others: [:], units: 2, since: Self.since)
+        XCTAssertEqual(back.left, 1)
+    }
+
+    /// Refilled on the iPhone while the iPad took a dose, both offline. The medicine is one record, so
+    /// only one side's survives; the dose comes off either way, and never twice.
+    func testRefillHereWhileTakenThere() {
+        for (refillLast, left) in [(true, 39), (false, 9)] {
+            var phone = Device(), pad = Device()
+            phone.stock = phone.stock.refilled(by: 30, [:], units: 1, since: Self.since)
+            pad.tap(.take, 1)
+            Self.merge(&phone, &pad, stockOf: refillLast ? phone : pad)
+            for _ in 0..<2 {
+                phone.settle()
+                pad.settle()
+                XCTAssertEqual(phone.stock.left, left)
+                XCTAssertEqual(pad.stock.left, left)
+            }
+        }
+        // Never noted before (just updated): the refill notes it, so the dose still comes off.
+        let refilled = DoseStock(left: 10).refilled(by: 30, [:], units: 1, since: Self.since)
+        XCTAssertEqual(refilled, DoseStock(left: 40, counted: [:]))
+    }
+
+    /// Saving a medicine sends all of it. By itself the app does that only for a new number, not to
+    /// note doses for the first time or to forget old ones.
+    func testNothingIsSavedForTheNotesAlone() {
+        let taken = [Self.slot: DoseRecords(marks: [DoseMark(takenAt: Self.slot, loggedAt: Self.slot)])]
+        XCTAssertNil(DoseStock(left: 10).corrected(taken, units: 1, since: Self.since), "first launch")
+        let old = DoseStock.slot(Self.since) - 3 * 86_400
+        XCTAssertNil(DoseStock(left: 9, counted: [old: 1, DoseStock.slot(Self.slot): 1]).corrected(taken, units: 1, since: Self.since))
+        XCTAssertNil(DoseStock(left: nil).corrected(taken, units: 1, since: Self.since))
+        XCTAssertEqual(DoseStock(left: 10, counted: [old: 1]).corrected(taken, units: 1, since: Self.since),
+                       DoseStock(left: 9, counted: [DoseStock.slot(Self.slot): 1]))
+    }
+
+    func testStockWarnsOnce() {
+        func low(_ a: Int?, _ b: Int?) -> Bool { MedLogic.wentLow(from: a, to: b, unitsPerDose: 1, dosesPerDay: 1, warnDays: 5) }
+        XCTAssertTrue(low(7, 5), "two doses at once, one from each device")
+        XCTAssertFalse(low(5, 4))
+        XCTAssertFalse(low(7, 6))
+        XCTAssertFalse(low(5, 35))
+        XCTAssertFalse(low(nil, 5))
+    }
+
+    // MARK: Two records of one dose
+
+    /// The iPhone keeps one of two copies. An undo from between them, still on its way, must not
+    /// cover the one that is left.
+    func testTheLatestCopyIsKept() {
+        for order in [[0.0, 7.0], [7.0, 0.0]] {
+            var both = DoseRecords(marks: order.map { DoseMark(takenAt: Self.at($0), loggedAt: Self.at($0)) })
+            both = both.oneCopy()
+            XCTAssertEqual(both.marks.map(\.takenAt), [Self.at(7)])
+            both.undos = [Self.at(5)]
+            XCTAssertTrue(both.isTaken)
+        }
+        let skipped = DoseMark(skipped: true, loggedAt: Self.at(9)), taken = DoseMark(takenAt: Self.at(1), loggedAt: Self.at(1))
+        XCTAssertEqual(DoseRecords(marks: [skipped, taken]).oneCopy().marks, [taken])
+    }
+
+    func testTheKeptCopyRemembersAnOldVersionCountedIt() {
+        let old = DoseMark(takenAt: Self.at(0)), new = DoseMark(takenAt: Self.at(2), loggedAt: Self.at(2))
+        let one = DoseRecords(marks: [new, old]).oneCopy()
+        XCTAssertEqual(one.marks, [DoseMark(takenAt: Self.at(2))])
+        XCTAssertNil(DoseStock(left: 9, counted: [:]).corrected([Self.slot: one], units: 1, since: Self.since))
+    }
+
+    func testDifferenceCountsCopies() {
+        let d = SyncLogic.difference([1, 1, 2, 3], { $0 }, to: [1, 2, 4])
+        XCTAssertEqual(d.drop, [1, 3])
+        XCTAssertEqual(d.add, [4])
+    }
+
+    /// iCloud may round times: an undo and the skip that came with it stay together.
+    func testTapTimesAreWholeSeconds() {
+        let t = Self.at(0).addingTimeInterval(0.6789)
+        XCTAssertEqual(SyncLogic.tapTime(t, now: t, last: nil), Self.at(0))
+        XCTAssertEqual(SyncLogic.tapTime(t, now: t, last: Self.at(0)), Self.at(0).addingTimeInterval(1))
+        XCTAssertEqual(SyncLogic.tapTime(t, now: t, last: Self.at(0).addingTimeInterval(0.5)), Self.at(0).addingTimeInterval(2))
+        XCTAssertNil(SyncLogic.tapTime(t, now: Self.at(5), last: Self.at(3)))
+        // Two quick taps: the second is not taken for a late one.
+        XCTAssertNotNil(SyncLogic.tapTime(t, now: t.addingTimeInterval(0.4), last: t.addingTimeInterval(0.3)))
     }
 }

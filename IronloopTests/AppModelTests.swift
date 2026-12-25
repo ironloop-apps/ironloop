@@ -42,22 +42,52 @@ final class GymHistoryTests: XCTestCase {
 
 @MainActor
 final class DoseSyncTests: XCTestCase {
+    private func makeContainer() throws -> ModelContainer {
+        let schema = Schema(AppStore.models)
+        return try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    }
+
+    /// Opening the app on old data, before iCloud's changes are in: the medicine isn't saved, or this
+    /// copy of it would go over a refill or a new time from the other device.
+    func testSettleLeavesTheMedicineAloneBeforeAnImport() throws {
+        let container = try makeContainer(), context = container.mainContext
+        let time = Calendar.current.startOfDay(for: .now)
+        let med = Medication(name: "Vitamin D3")
+        med.stock = 9
+        med.stockDoses = ""
+        let fresh = Medication(name: "Omega-3")
+        fresh.stock = 40
+        context.insert(med)
+        context.insert(fresh)
+        for m in [med, fresh] { context.insert(DoseLog(medicationID: m.id, scheduledFor: time, takenAt: time, loggedAt: time)) }
+        try context.save()
+
+        DoseSync.settle(context: context, imported: false)
+        XCTAssertEqual(med.stock, 9)
+        XCTAssertEqual(med.stockDoses, "")
+        XCTAssertFalse(context.hasChanges)
+
+        DoseSync.settle(context: context, imported: true)
+        XCTAssertEqual(med.stock, 8)
+        XCTAssertEqual(fresh.stock, 40)
+        XCTAssertNil(fresh.stockDoses, "a first note is no reason to save it")
+    }
+
     /// Another device's copy of a dose undone here comes in: it goes, and the stock is as before it.
     func testSettleClearsALateCopy() throws {
-        let schema = Schema(AppStore.models)
-        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let container = try makeContainer()
         let context = container.mainContext
         let time = Calendar.current.startOfDay(for: .now), slot = DoseStock.slot(time)
         let med = Medication(name: "Vitamin D3")
         med.stock = 9
-        med.stockDoses = "\(slot)"
+        med.stockDoses = "\(slot):1"
         context.insert(med)
         context.insert(DoseLog(medicationID: med.id, scheduledFor: time, takenAt: time, loggedAt: time))
         context.insert(DoseUndo(medicationID: med.id, scheduledFor: time, at: time.addingTimeInterval(60)))
         try context.save()
         XCTAssertTrue(DoseLog.standing(context: context).isEmpty)
 
-        DoseSync.settle(context: context)
+        DoseSync.settle(context: context, imported: true)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<DoseLog>()), 0)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<DoseUndo>()), 1)
         XCTAssertEqual(med.stock, 10)
@@ -65,7 +95,7 @@ final class DoseSyncTests: XCTestCase {
         // Taken after all: the undo has done its work.
         let later = time.addingTimeInterval(120)
         context.insert(DoseLog(medicationID: med.id, scheduledFor: time, takenAt: later, loggedAt: later))
-        DoseSync.settle(context: context)
+        DoseSync.settle(context: context, imported: true)
         XCTAssertEqual(DoseLog.standing(context: context).count, 1)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<DoseUndo>()), 0)
         XCTAssertEqual(med.stock, 9)

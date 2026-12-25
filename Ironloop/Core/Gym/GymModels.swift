@@ -368,6 +368,11 @@ extension StaleWorkout {
         var stillGoing = false, closedHere = !finished.isEmpty
         let here = openedHere
         for session in open {
+            // Another device's: it may be finished there, and this copy of it old.
+            if !here.contains(session.id.uuidString), !CloudSync.caughtUp {
+                stillGoing = true
+                continue
+            }
             let done = session.sets.filter(\.done)
             switch decide(startedAt: session.startedAt, doneAt: done.map { $0.loggedAt ?? session.startedAt }, now: now,
                           onScreen: session.id == onScreen, openedHere: here.contains(session.id.uuidString)) {

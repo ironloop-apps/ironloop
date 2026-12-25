@@ -441,7 +441,7 @@ private struct RestockView: View {
     private func save() {
         guard !saving else { return }
         saving = true
-        med.stock = (med.stock ?? 0) + added
+        DoseSync.refill(med, by: added, context: context)
         UserDefaults.standard.set(added, forKey: lastKey)
         Shopping.bought(med.name, context: context)
         try? context.save()

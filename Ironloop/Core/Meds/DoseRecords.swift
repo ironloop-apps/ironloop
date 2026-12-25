@@ -46,13 +46,9 @@ struct DoseRecords: Hashable {
 
     var isTaken: Bool { current?.takenAt != nil }
 
-    /// The records after a tap at `when`; nil when it changes nothing. A widget's tap can be handled
-    /// much later (`now`), and whatever was logged or undone since then stays.
+    /// The records after a tap at `when`, handled at `now`; nil when it changes nothing.
     func after(_ action: Action, when: Date, now: Date) -> DoseRecords? {
-        let last = (undos + marks.compactMap(\.saidAt)).max()
-        if let last, last > when, last <= now { return nil }
-        // The other device's clock may be ahead: this is still the later one.
-        let at = max(when, last?.addingTimeInterval(1) ?? when)
+        guard let at = SyncLogic.tapTime(when, now: now, last: (undos + marks.compactMap(\.saidAt)).max()) else { return nil }
         switch action {
         case .take:
             // Nothing from before matters once it is taken.
@@ -71,25 +67,44 @@ struct DoseRecords: Hashable {
         let undone = undos.max()
         return DoseRecords(marks: marks.filter { $0.stands(undone: undone) }, undos: isTaken ? [] : undos.filter { $0 == undone })
     }
+    /// One record where two devices each made one: the latest of those that count, so an undo in
+    /// between that arrives later doesn't cover the one that is kept. Runs on one device only.
+    func oneCopy() -> DoseRecords {
+        func rank(_ m: DoseMark) -> (Int, Date) {
+            (SyncLogic.doseScore(taken: m.takenAt != nil, skipped: m.skipped), m.saidAt ?? .distantPast)
+        }
+        guard marks.count > 1, var kept = marks.max(by: { rank($0) < rank($1) }) else { return self }
+        // An older version took one of them off the stock: that must stay known.
+        if marks.contains(where: { $0.takenAt != nil && !$0.notesStock }) { kept.loggedAt = nil }
+        return DoseRecords(marks: [kept], undos: undos)
+    }
 }
 
 /// A medicine's stock with the doses already taken off it. They are saved together, so whichever
 /// device's number survives a sync, it is known what it is missing.
 struct DoseStock: Equatable {
     var left: Int?
-    /// By scheduled time. Nil when never noted: then the number is right as it is.
-    var counted: Set<Int>?
+    /// What each dose took off, by scheduled time: nothing when there was none left. Nil when never
+    /// noted: then the number is right as it is.
+    var counted: [Int: Int]?
 
-    init(left: Int?, counted: Set<Int>? = nil) {
+    init(left: Int?, counted: [Int: Int]? = nil) {
         self.left = left
         self.counted = counted
     }
 
     init(left: Int?, saved: String?) {
-        self.init(left: left, counted: saved.map { Set($0.split(separator: ",").compactMap { Int($0) }) })
+        self.init(left: left, counted: saved.map { text in
+            Dictionary(text.split(separator: ",").compactMap { entry -> (Int, Int)? in
+                let parts = entry.split(separator: ":").compactMap { Int($0) }
+                return parts.count == 2 ? (parts[0], parts[1]) : nil
+            }, uniquingKeysWith: { a, _ in a })
+        })
     }
 
-    var saved: String? { counted.map { $0.sorted().map(String.init).joined(separator: ",") } }
+    var saved: String? {
+        counted.map { $0.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",") }
+    }
 
     static func slot(_ time: Date) -> Int { Int(time.timeIntervalSince1970.rounded()) }
 
@@ -97,25 +112,41 @@ struct DoseStock: Equatable {
     /// Doses before `since` stay as they are.
     func settled(_ doses: [Date: DoseRecords], units: Int, since: Date) -> DoseStock {
         guard var left else { return DoseStock(left: nil) }
-        var done = counted ?? []
-        for (time, dose) in doses where time >= since {
+        var done = counted ?? [:]
+        for (time, dose) in doses.sorted(by: { $0.key < $1.key }) where time >= since {
             let slot = Self.slot(time)
             if dose.isTaken {
-                guard done.insert(slot).inserted, counted != nil else { continue }
+                guard done[slot] == nil else { continue }
                 // Also taken in an older version somewhere: that one took it off.
                 let undone = dose.undos.max()
-                if dose.marks.allSatisfy({ $0.takenAt == nil || $0.notesStock || !$0.stands(undone: undone) }) {
-                    left = max(0, left - units)
-                }
-            } else if !dose.undos.isEmpty, done.remove(slot) != nil {
-                left += units
+                let noted = dose.marks.allSatisfy { $0.takenAt == nil || $0.notesStock || !$0.stands(undone: undone) }
+                guard counted != nil, noted else { done[slot] = units; continue }
+                let used = min(units, max(0, left))
+                left -= used
+                done[slot] = used
+            } else if !dose.undos.isEmpty, let used = done.removeValue(forKey: slot) {
+                left += used
             }
             // Counted, but nothing logged and no undo: its record hasn't arrived yet, or an older
             // version undid it and gave it back itself.
         }
         // A day longer than doses are looked at, so none is forgotten here and still counted elsewhere.
         let oldest = Self.slot(since) - 86_400
-        return DoseStock(left: left, counted: done.filter { $0 >= oldest })
+        return DoseStock(left: left, counted: done.filter { $0.key >= oldest })
+    }
+
+    /// `settled`, for what happens by itself after a sync: nil unless the number changes. Saving a
+    /// medicine sends all of it, over what another device changed on it, so never for the notes alone.
+    func corrected(_ doses: [Date: DoseRecords], units: Int, since: Date) -> DoseStock? {
+        let new = settled(doses, units: units, since: since)
+        return new.left == left ? nil : new
+    }
+
+    /// The stock after a refill. The doses it is missing are noted with it.
+    func refilled(by added: Int, _ doses: [Date: DoseRecords], units: Int, since: Date) -> DoseStock {
+        var s = DoseStock(left: left ?? 0, counted: counted).settled(doses, units: units, since: since)
+        s.left = (s.left ?? 0) + added
+        return s
     }
 
     /// The stock after a tap turned `before` into `after`, for the dose at `time`.
@@ -125,7 +156,7 @@ struct DoseStock: Equatable {
         doses[time] = before
         var s = settled(doses, units: units, since: from)
         // Undone in an older version, which gave it back already.
-        if !before.isTaken { s.counted?.remove(Self.slot(time)) }
+        if !before.isTaken { s.counted?[Self.slot(time)] = nil }
         doses[time] = after
         s = s.settled(doses, units: units, since: from)
         return s

@@ -309,7 +309,8 @@ struct HomeDashboard: View {
                 MedLogic.listed(m.schedule, addedAt: m.createdAt, now: now).map { (m.id, $0) }
             }
             let doses = listed.filter { Calendar.current.isDate($0.1, inSameDayAs: now) }
-            let logs = DoseLog.standing(doseLogs, doseUndos)
+            let times = Set(listed.map { $0.1 })
+            let logs = DoseLog.standing(doseLogs.filter { times.contains($0.scheduledFor) }, doseUndos)
             let taken = doses.filter { id, t in logs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
             // The same words and times as on the Meds screen: due now from half an hour before until
             // two hours after, then missed.

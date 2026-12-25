@@ -16,6 +16,15 @@ final class CloudSync: ObservableObject {
     private var observer: NSObjectProtocol?
     private var pending: Task<Void, Never>?
     private weak var container: ModelContainer?
+    private var imported = false
+
+    /// Whether this device has what the others changed: iCloud's changes came in since you last left
+    /// the app. What the app changes by itself waits for that. The last device to save a record
+    /// wins all of it, so a day-old copy would take back what you did elsewhere.
+    static var caughtUp: Bool { !isAvailable || shared.imported }
+
+    /// The app went to the background: by the time it comes back, other devices may have changed things.
+    func left() { imported = false }
 
     /// True when this install can sync: signed with iCloud and signed in to an iCloud account.
     ///
@@ -52,6 +61,7 @@ final class CloudSync: ObservableObject {
         lastSynced = .now
         UserDefaults.standard.set(lastSynced, forKey: "sync.last")
         guard type == .import else { return }
+        imported = true
         // Imports come in bursts; settle once they stop.
         pending?.cancel()
         pending = Task {
@@ -76,7 +86,7 @@ final class CloudSync: ObservableObject {
 enum SyncTidy {
     static func run(context: ModelContext) {
         // On every device, unlike the rest: it removes only what was undone, and before copies are compared.
-        DoseSync.settle(context: context)
+        DoseSync.settle(context: context, imported: false)
         guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0
         func drop<T: PersistentModel>(_ extras: [T]) {
@@ -100,13 +110,13 @@ enum SyncTidy {
 
         let cards = (try? context.fetch(FetchDescriptor<EmergencyInfo>())) ?? []
         // What either says is kept: an allergy written on the other card must not go with it.
-        if cards.count > 1, let card = EmergencyInfo.merged(cards), let keep = EmergencyInfo.fullest(cards) {
+        if CloudSync.caughtUp, cards.count > 1, let card = EmergencyInfo.merged(cards), let keep = EmergencyInfo.fullest(cards) {
             keep.card = card
             drop(cards.filter { $0 !== keep })
         }
 
         let eating = (try? context.fetch(FetchDescriptor<MealProfile>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
-        let otherEating = SyncLogic.extras(eating, key: { _ in "profile" }) { p in
+        let otherEating = !CloudSync.caughtUp ? [] : SyncLogic.extras(eating, key: { _ in "profile" }) { p in
             SyncLogic.filledCount([p.diet, p.dislikes], extra: (p.kcalTarget == nil ? 0 : 1) + (p.proteinTarget == nil ? 0 : 1)
                 + (p.people == 1 ? 0 : 1) + (p.planSlotsRaw.isEmpty ? 0 : 1))
         }
@@ -120,10 +130,7 @@ enum SyncTidy {
         let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day >= since }))) ?? []
         drop(SyncLogic.extras(checks, key: { "\($0.habitID.uuidString)|\(Calendar.current.startOfDay(for: $0.day).timeIntervalSince1970)" }) { _ in 0 })
 
-        let doses = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= since }))) ?? []
-        drop(SyncLogic.extras(doses, key: { "\($0.medicationID.uuidString)|\($0.scheduledFor.timeIntervalSince1970)" }) { d in
-            SyncLogic.doseScore(taken: d.takenAt != nil, skipped: d.skipped)
-        })
+        removed += DoseSync.oneCopy(since: since, context: context)
 
         if removed > 0 { try? context.save() }
     }
@@ -132,7 +139,7 @@ enum SyncTidy {
     /// iCloud, so once restored everything in it is sent up again, beside what was there. The first
     /// one stays: on the restored phone that is what was restored. Runs after changes arrive.
     static func sameRecords(context: ModelContext) {
-        DoseSync.settle(context: context)
+        DoseSync.settle(context: context, imported: true)
         guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0
         func tidy<T: PersistentModel, K: Hashable>(_ type: T.Type, _ id: (T) -> K, score: (T) -> Int = { _ in 0 }) {

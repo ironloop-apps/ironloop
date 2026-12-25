@@ -100,6 +100,13 @@ enum MedLogic {
         return Int((Double(stock) / (Double(unitsPerDose) * dosesPerDay)).rounded(.down))
     }
 
+    /// True when this change is the one that brings the stock down to the warning, not every one after.
+    static func wentLow(from before: Int?, to after: Int?, unitsPerDose: Int, dosesPerDay: Double, warnDays: Int) -> Bool {
+        guard let had = daysLeft(stock: before, unitsPerDose: unitsPerDose, dosesPerDay: dosesPerDay),
+              let left = daysLeft(stock: after, unitsPerDose: unitsPerDose, dosesPerDay: dosesPerDay) else { return false }
+        return had > warnDays && left <= warnDays
+    }
+
     /// Share of past doses taken (0...1) over the given scheduled doses; nil when none are past.
     static func adherence(_ doses: [(scheduled: Date, taken: Bool)], now: Date = .now) -> Double? {
         let past = doses.filter { $0.scheduled.addingTimeInterval(grace) <= now }

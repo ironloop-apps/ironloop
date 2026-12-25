@@ -262,7 +262,7 @@ struct GoalsView: View {
             if let g = addingTo { Text("Now at \(GoalCard.amount(g.current, unit: g.unit)) of \(GoalCard.amount(g.target, unit: g.unit)).") }
         }
         .onAppear {
-            markCompleted()
+            if CloudSync.caughtUp { markCompleted() }
             isFront = true
         }
         .onDisappear { isFront = false }

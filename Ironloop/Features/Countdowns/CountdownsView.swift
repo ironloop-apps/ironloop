@@ -56,7 +56,7 @@ struct CountdownsView: View {
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
         .onAppear {
-            CountdownLogic.rollYearly(context: context)
+            if CloudSync.caughtUp { CountdownLogic.rollYearly(context: context) }
             isFront = true
         }
         .onDisappear { isFront = false }

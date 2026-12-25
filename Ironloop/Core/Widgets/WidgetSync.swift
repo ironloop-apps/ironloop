@@ -155,7 +155,7 @@ enum WidgetSync {
             takeDue(at: at, context: ctx)
         case let .habit(id, day, done):
             // The widget sends the moment it was tapped.
-            HabitSync.set(id, day: day, done: done, when: day, context: ctx)
+            HabitSync.set(id, day: day, wholeDay: true, done: done, when: day, context: ctx)
             HabitNotifier.reschedule(context: ctx)
         case let .itemDone(id):
             if let item = try? ctx.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { $0.id == id })).first {

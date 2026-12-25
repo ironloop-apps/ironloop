@@ -150,12 +150,16 @@ enum DoseSync {
         }
         var low: [String] = []
         if imported {
+            let before = seen
             for med in (try? context.fetch(FetchDescriptor<Medication>())) ?? [] {
-                let had = med.stock
-                guard let new = med.doseStock.corrected(doses[med.id] ?? [:], units: med.unitsPerDose, since: since) else { continue }
-                note(new, on: med)
-                changed = true
+                // Not only what is corrected here: the other device may have done that first.
+                let had = before[med.id.uuidString] ?? med.stock
+                if let new = med.doseStock.corrected(doses[med.id] ?? [:], units: med.unitsPerDose, since: since) {
+                    note(new, on: med)
+                    changed = true
+                }
                 if med.wentLow(from: had) { low.append(med.name) }
+                saw(med)
             }
         }
         if changed { try? context.save() }
@@ -217,9 +221,22 @@ enum DoseSync {
     }
 
     private static func note(_ new: DoseStock, on med: Medication) {
+        defer { saw(med) }
         guard new != med.doseStock else { return }
         med.stock = new.left
         med.stockDoses = new.saved
+    }
+
+    private static let seenKey = "meds.stockSeen"
+    /// Each medicine's stock when this device last looked, so going low is noticed once, whichever
+    /// device brought it about.
+    private static var seen: [String: Int] { UserDefaults.standard.dictionary(forKey: seenKey) as? [String: Int] ?? [:] }
+
+    private static func saw(_ med: Medication) {
+        var all = seen
+        guard all[med.id.uuidString] != med.stock else { return }
+        all[med.id.uuidString] = med.stock
+        UserDefaults.standard.set(all, forKey: seenKey)
     }
 }
 

@@ -25,11 +25,14 @@ enum CaptureSorter {
     }
 
     private static func pass(_ context: ModelContext) async {
-        catchUpOnce(context)
+        // An older note may have been moved or changed on another device: it waits for iCloud's
+        // changes. One written here just now doesn't.
+        let caughtUp = CloudSync.caughtUp, since = CloudSync.inFront ?? .now
+        if caughtUp { catchUpOnce(context) }
         guard ServerConfig.isConfigured else { return }
         let waiting = (try? context.fetch(FetchDescriptor<CaptureItem>(
             predicate: #Predicate { $0.unsorted != nil && !$0.done },
-            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]))) ?? []
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)])))?.filter { caughtUp || $0.createdAt >= since } ?? []
         guard !waiting.isEmpty else { return }
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>(sortBy: [SortDescriptor(\.order)]))) ?? []
         let keys = Set(lists.map(\.key)), info = lists.map { ServerAPI.ListInfo(key: $0.key, name: $0.sortingName) }

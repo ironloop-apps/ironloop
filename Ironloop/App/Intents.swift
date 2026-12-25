@@ -120,7 +120,9 @@ struct HabitDoneIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let ctx = IntentStore.container.mainContext
-        HabitSync.set(habit.id, day: .now, done: true, context: ctx)
+        guard HabitSync.set(habit.id, day: .now, done: true, context: ctx) else {
+            return .result(dialog: "\(habit.name) couldn't be saved. Open Ironloop and tick it there.")
+        }
         HabitNotifier.reschedule(context: ctx)
         WidgetSync.refresh()
         return .result(dialog: "\(habit.name): done for today.")

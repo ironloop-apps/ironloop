@@ -80,15 +80,27 @@ struct HabitSlot: Hashable {
 @MainActor
 enum HabitSync {
     /// Ticks or unticks a day, on every screen and from every button. `when` is the tap itself; a
-    /// widget's can be handled later.
-    static func set(_ habit: UUID, day: Date, done: Bool, when: Date = .now, context: ModelContext) {
-        let day = Calendar.current.startOfDay(for: day), now = Date()
+    /// widget's can be handled later. `wholeDay`: a tick made in another time zone, which starts at
+    /// another hour, is this day's too; the widget shows it so. False when it couldn't be saved.
+    @discardableResult
+    static func set(_ habit: UUID, day: Date, wholeDay: Bool = false, done: Bool, when: Date = .now, context: ModelContext) -> Bool {
+        let cal = Calendar.current, now = Date()
+        let day = cal.startOfDay(for: day), next = cal.date(byAdding: .day, value: 1, to: day) ?? day
         // Several for a moment, when both devices ticked it offline: a tap is about all of them.
-        let checks = (try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.habitID == habit && $0.day == day }))) ?? []
-        let undos = (try? context.fetch(FetchDescriptor<HabitUndo>(predicate: #Predicate { $0.habitID == habit && $0.day == day }))) ?? []
-        guard let new = HabitTicks(ticks: checks.map(\.tickedAt), undos: undos.map(\.at)).after(done: done, when: min(when, now), now: now) else { return }
-        replace(checks, undos, with: new, slot: HabitSlot(habit: habit, day: day), context: context)
-        try? context.save()
+        let checks = ((try? context.fetch(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.habitID == habit && $0.day >= day && $0.day < next }))) ?? [])
+            .filter { wholeDay || $0.day == day }
+        let undos = ((try? context.fetch(FetchDescriptor<HabitUndo>(predicate: #Predicate { $0.habitID == habit && $0.day >= day && $0.day < next }))) ?? [])
+            .filter { wholeDay || $0.day == day }
+        if done, !HabitCheck.standing(checks, undos).isEmpty { return true }
+        var changed = false
+        for start in done ? [day] : Set(checks.map(\.day)) {
+            let c = checks.filter { $0.day == start }, u = undos.filter { $0.day == start }
+            guard let new = HabitTicks(ticks: c.map(\.tickedAt), undos: u.map(\.at)).after(done: done, when: min(when, now), now: now) else { continue }
+            if replace(c, u, with: new, slot: HabitSlot(habit: habit, day: start), context: context) { changed = true }
+        }
+        guard changed else { return true }
+        do { try context.save() } catch { return false }
+        return true
     }
 
     /// Clears what an untick covers. Runs on every device, after every sync and whenever the app

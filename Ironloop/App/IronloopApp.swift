@@ -36,10 +36,10 @@ struct IronloopApp: App {
         .commands { IronloopCommands() }
         .modelContainer(container)
         .onChange(of: phase) { _, now in
+            if now == .background { CloudSync.shared.left() } else { CloudSync.shared.cameToFront() }
             // Re-plan reminders whenever the app comes forward, so they never run out.
             // Widgets: apply taps made while the app was away and refresh what they show.
             if now != .inactive { WidgetSync.refresh() }
-            if now == .background { CloudSync.shared.left() }
             guard now == .active else { return }
             Reminders.refreshAll(context: container.mainContext)
             // Notes that never got their list: written offline, through Siri, or just before leaving.

@@ -13,10 +13,8 @@ enum DueCalendar {
     /// itself they would be saved, with all of its other fields, each time the app opens.
     private static let eventsKey = "dues.eventIDs"
 
-    private static func eventIDs(of item: DueItem) -> [String] {
-        let all = UserDefaults.standard.dictionary(forKey: eventsKey) as? [String: [String]] ?? [:]
-        // Events from before this was kept here are noted on the bill.
-        return all[item.id.uuidString] ?? item.eventIDs
+    private static func eventIDs(of id: String) -> [String]? {
+        (UserDefaults.standard.dictionary(forKey: eventsKey) as? [String: [String]])?[id]
     }
 
     private static func setEventIDs(_ ids: [String]?, of id: String) {
@@ -45,7 +43,9 @@ enum DueCalendar {
         let ids = items.map(\.id.uuidString)
         for id in SyncLogic.gone(known: UserDefaults.standard.stringArray(forKey: knownKey) ?? [], now: ids) {
             guard let url = URL(string: "ironloop://due/\(id)") else { continue }
-            for e in taggedEvents(url, &tagged) { try? store.remove(e, span: .thisEvent, commit: true) }
+            // By id first: a warranty's can be years ahead, where links aren't looked up.
+            let known = (eventIDs(of: id) ?? []).compactMap { store.event(withIdentifier: $0) }
+            for e in known.isEmpty ? taggedEvents(url, &tagged) : known { try? store.remove(e, span: .thisEvent, commit: true) }
             setEventIDs(nil, of: id)
         }
         UserDefaults.standard.set(ids, forKey: knownKey)
@@ -69,17 +69,24 @@ enum DueCalendar {
     /// An item's events: by the ids saved on this device, or, when those were saved on
     /// another device, by the link on the event. Tagged events are looked up once per pass.
     private static func events(for item: DueItem, tagged: inout [URL: [EKEvent]]?) -> [EKEvent] {
-        let local = eventIDs(of: item).compactMap { store.event(withIdentifier: $0) }
+        // Events from before the ids were kept here are noted on the bill.
+        let local = (eventIDs(of: item.id.uuidString) ?? item.eventIDs).compactMap { store.event(withIdentifier: $0) }
         guard local.isEmpty, let url = link(for: item) else { return local }
-        return taggedEvents(url, &tagged)
+        let near = taggedEvents(url, &tagged)
+        let due = item.rule.reminderDate(paidFor: item.paidCycle), cal = Calendar.current
+        // Further ahead than the pass looks, such as a long warranty: the app was installed again, say.
+        guard near.isEmpty, due > lookedUpTo, let from = cal.date(byAdding: .day, value: -1, to: due),
+              let to = cal.date(byAdding: .day, value: 2, to: due) else { return near }
+        return store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil)).filter { $0.url == url }
     }
+
+    private static var lookedUpTo: Date { Calendar.current.date(byAdding: .month, value: 30, to: .now) ?? .now }
 
     private static func taggedEvents(_ url: URL, _ tagged: inout [URL: [EKEvent]]?) -> [EKEvent] {
         if tagged == nil {
             let cal = Calendar.current
             let start = cal.date(byAdding: .month, value: -6, to: .now) ?? .now
-            let end = cal.date(byAdding: .month, value: 30, to: .now) ?? .now
-            let found = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
+            let found = store.events(matching: store.predicateForEvents(withStart: start, end: lookedUpTo, calendars: nil))
             tagged = Dictionary(grouping: found.filter { $0.url?.scheme == "ironloop" }, by: { $0.url! })
         }
         return tagged?[url] ?? []
@@ -101,6 +108,8 @@ enum DueCalendar {
         if wanted, existing.count == 1, let e = existing.first,
            Calendar.current.isDate(e.startDate, inSameDayAs: due), e.title == title(for: item),
            e.alarms?.count == offsets.count {
+            // Found by its link, or by an id on the bill: known by id from now on.
+            if let id = e.eventIdentifier { setEventIDs([id], of: item.id.uuidString) }
             // Older events have no link yet; add it so other devices can find them. The amount may be new too.
             let missing = e.url == nil ? link(for: item) : nil
             if missing != nil || e.notes != notes(for: item) {

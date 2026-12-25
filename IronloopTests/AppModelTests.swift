@@ -123,4 +123,18 @@ final class DoseSyncTests: XCTestCase {
         HabitSync.set(habit.id, day: today, done: true, context: context)
         XCTAssertEqual(HabitCheck.standing(context: context).count, 1)
     }
+
+    /// A tick made in another time zone starts at another hour. The widget shows it, so it unticks it.
+    func testWidgetUnticksByDay() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let habit = Habit(name: "Read"), today = Calendar.current.startOfDay(for: .now)
+        context.insert(habit)
+        context.insert(HabitCheck(habitID: habit.id, day: today.addingTimeInterval(3 * 3600), tickedAt: .now.addingTimeInterval(-60)))
+        try context.save()
+        HabitSync.set(habit.id, day: .now, wholeDay: true, done: true, context: context)
+        XCTAssertEqual(HabitCheck.standing(context: context).count, 1)
+        HabitSync.set(habit.id, day: .now, wholeDay: true, done: false, context: context)
+        XCTAssertTrue(HabitCheck.standing(context: context).isEmpty)
+    }
 }

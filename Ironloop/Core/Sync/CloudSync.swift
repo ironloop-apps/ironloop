@@ -1,5 +1,6 @@
 import CoreData
 import Foundation
+import Network
 import SwiftData
 import UIKit
 
@@ -16,16 +17,50 @@ final class CloudSync: ObservableObject {
     private var observer: NSObjectProtocol?
     private var pending: Task<Void, Never>?
     private weak var container: ModelContainer?
-    private var mirrors = false
-    private var imported = false
+    private let network = NWPathMonitor()
+    private var watch = ImportWatch()
+    /// Waits for iCloud to stay silent, see `ImportWatch.quiet`.
+    private var silence: Task<Void, Never>?
+    /// What waited has been done since the app came to the front.
+    private var released = false
 
-    /// Whether this device has what the others changed: iCloud's changes came in since you last left
-    /// the app. What the app changes by itself waits for that. The last device to save a record
-    /// wins all of it, so a day-old copy would take back what you did elsewhere.
-    static var caughtUp: Bool { !shared.mirrors || shared.imported }
+    /// Whether this device has what the others changed, see `ImportWatch`.
+    static var caughtUp: Bool { shared.watch.caughtUp(.now) }
 
-    /// The app went to the background: by the time it comes back, other devices may have changed things.
-    func left() { imported = false }
+    /// Since when the app is in front. What is newer was written here just now.
+    static var inFront: Date? { shared.watch.inFront }
+
+    /// Before anything is refreshed: other devices may have changed things while it was away.
+    func cameToFront() {
+        guard watch.inFront == nil else { return }
+        watch.cameToFront(.now)
+        released = false
+        guard watch.mirrors else { return }
+        silence = Task { [weak self] in
+            while let self, !self.released {
+                try? await Task.sleep(for: .seconds(ImportWatch.quiet / 4))
+                guard !Task.isCancelled else { return }
+                if !self.released, Self.caughtUp { self.settle() }
+            }
+        }
+    }
+
+    func left() {
+        watch.left()
+        silence?.cancel()
+        silence = nil
+    }
+
+    /// Everything that follows from what the other devices changed.
+    private func settle() {
+        guard let context = container?.mainContext else { return }
+        SyncTidy.sameRecords(context: context)
+        Reminders.refreshAll(context: context)
+        WidgetSync.refresh()
+        guard watch.inFront != nil, Self.caughtUp, !released else { return }
+        released = true
+        Task { await CaptureSorter.run(context: context) }
+    }
 
     /// True when this install can sync: signed with iCloud and signed in to an iCloud account.
     ///
@@ -39,16 +74,24 @@ final class CloudSync: ObservableObject {
         return lastError == nil ? "On" : "Paused"
     }
 
-    /// `mirrors`: false when iCloud is off or couldn't open the store. Nothing comes in then.
+    /// `mirrors`: see `ImportWatch`.
     func start(_ container: ModelContainer, mirrors: Bool) {
         guard observer == nil else { return }
-        self.mirrors = mirrors
+        watch.mirrors = mirrors
         self.container = container
+        network.pathUpdateHandler = { path in
+            let up = path.status == .satisfied
+            MainActor.assumeIsolated { CloudSync.shared.watch.network(up: up, .now) }
+        }
+        network.start(queue: .main)
         observer = NotificationCenter.default.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: .main
         ) { note in
-            guard let event = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event,
-                  event.endDate != nil else { return }
+            guard let event = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event else { return }
+            guard event.endDate != nil else {
+                if event.type == .import { MainActor.assumeIsolated { CloudSync.shared.watch.importStarted() } }
+                return
+            }
             let type = event.type, ok = event.succeeded, message = event.error?.localizedDescription
             MainActor.assumeIsolated { CloudSync.shared.finished(type: type, succeeded: ok, error: message) }
         }
@@ -56,6 +99,7 @@ final class CloudSync: ObservableObject {
 
     private func finished(type: NSPersistentCloudKitContainer.EventType, succeeded: Bool, error: String?) {
         guard type == .import || type == .export else { return }
+        if type == .import { watch.importEnded(succeeded, .now) }
         guard succeeded else {
             lastError = error
             return
@@ -64,7 +108,6 @@ final class CloudSync: ObservableObject {
         lastSynced = .now
         UserDefaults.standard.set(lastSynced, forKey: "sync.last")
         guard type == .import else { return }
-        imported = true
         // Imports come in bursts; settle once they stop.
         pending?.cancel()
         pending = Task {
@@ -74,9 +117,7 @@ final class CloudSync: ObservableObject {
             // A new device waits for your plan to arrive before making the starter one.
             GymSeed.seedPlanIfNeeded(context)
             CaptureLists.seedIfNeeded(context)
-            SyncTidy.sameRecords(context: context)
-            Reminders.refreshAll(context: context)
-            WidgetSync.refresh()
+            settle()
             await DueCalendar.sync(context: context, ask: false)
         }
     }
@@ -145,7 +186,8 @@ enum SyncTidy {
     /// iCloud, so once restored everything in it is sent up again, beside what was there. The first
     /// one stays: on the restored phone that is what was restored. Runs after changes arrive.
     static func sameRecords(context: ModelContext) {
-        DoseSync.settle(context: context, imported: true)
+        // Asked again: the app may have been asleep between the import and this.
+        DoseSync.settle(context: context, imported: CloudSync.caughtUp)
         HabitSync.settle(context: context)
         guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0

@@ -160,24 +160,10 @@ struct SayPlan {
 
     // MARK: Words
 
-    private func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
-
-    /// "9:00 AM", "yesterday, 9:00 AM", "Mon 14 Dec, 9:00 AM".
-    private func moment(_ d: Date) -> String {
-        let day = dayName(d)
-        return day.isEmpty ? clock(d) : "\(day), \(clock(d))"
-    }
-
-    /// Empty for today, seen from when the card is read.
-    private func dayName(_ d: Date) -> String {
-        let n = f.calendar.dateComponents([.day], from: f.calendar.startOfDay(for: f.now), to: f.calendar.startOfDay(for: d)).day ?? 0
-        switch n {
-        case 0: return ""
-        case -1: return "yesterday"
-        case 1: return "tomorrow"
-        default: return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        }
-    }
+    // Marks, not words: see `SayText`.
+    private func moment(_ d: Date) -> String { SayText.mark(d, .moment) }
+    /// For what happens as it is said: silent that day, and with its time once the card is older.
+    private func later(_ d: Date) -> String { SayText.mark(d, .later) }
 
     private func upper(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
     private func lines(_ parts: String...) -> String { parts.filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -238,8 +224,7 @@ struct SayPlan {
         guard w.at > f.now else {
             return .sure("lists", text, "\(name) · its time had passed", .note(text: text, list: key, remindAt: nil))
         }
-        let label = dayName(w.at).isEmpty ? "today, \(clock(w.at))" : moment(w.at)
-        return .sure("lists", text, "Reminder \(label)", .note(text: text, list: key, remindAt: w.at))
+        return .sure("lists", text, "Reminder \(SayText.mark(w.at, .full))", .note(text: text, list: key, remindAt: w.at))
     }
 
     // MARK: Meals
@@ -262,7 +247,7 @@ struct SayPlan {
             let slot = asked ?? .at(w.at, calendar: f.calendar)
             var date = w.kind == .clock ? w.at : MealLogic.time(slot: slot, day: day, now: f.said, calendar: f.calendar)
             if date < f.said { date = f.said }
-            return .sure("meals", title, "Planned · \(slot.title)" + (dayName(date).isEmpty ? "" : ", \(dayName(date))"),
+            return .sure("meals", title, "Planned · \(slot.title)\(SayText.mark(date, .comma))",
                          .meal(title: title, slot: slot, date: date, eaten: false))
         }
         var slot = asked ?? .at(w.at, calendar: f.calendar), date = w.at
@@ -272,14 +257,14 @@ struct SayPlan {
         } else if w.kind == .day, !f.calendar.isDate(w.at, inSameDayAs: f.said) {
             slot = .lunch
         }
-        let detail = lines(slot.title, date < f.now.addingTimeInterval(-1800) ? moment(date) : "")
+        let detail = lines(slot.title, date < f.now.addingTimeInterval(-1800) ? moment(date) : later(date))
         let action = SayAction.meal(title: title, slot: slot, date: date, eaten: true)
         if doubt == .denied || doubt == .question || doubt == .unsure {
             return .ask("meals", title, "Did you have it?", [.init(title: "Yes, log it", action: action, detail: detail)])
         }
         let key = MealLogic.key(title)
         if let again = f.eaten.first(where: { MealLogic.key($0.name) == key && abs($0.date.timeIntervalSince(date)) < 900 }) {
-            return .ask("meals", title, "Already logged at \(clock(again.date)). Once more?", [.init(title: "Yes, again", action: action, detail: detail)])
+            return .ask("meals", title, "Already logged \(moment(again.date)). Once more?", [.init(title: "Yes, again", action: action, detail: detail)])
         }
         if let plan = f.planned.first(where: { MealLogic.key($0.name) == key && f.calendar.isDate($0.date, inSameDayAs: date) }) {
             return .sure("meals", plan.name, lines("From your plan", "eaten"), .mealEaten(id: plan.id))
@@ -339,12 +324,11 @@ struct SayPlan {
         f.meds.contains { $0.id != med.id && $0.name.caseInsensitiveCompare(med.name) == .orderedSame } ? "\(med.name) \(med.dose)" : med.name
     }
 
-    private func doseLabel(_ t: Date) -> String { "\(clock(t)) dose" + (dayName(t).isEmpty ? "" : ", \(dayName(t))") }
+    private func doseLabel(_ t: Date) -> String { SayText.mark(t, .dose) }
 
     private func choice(_ s: Slot, _ w: SayWhen, _ what: SayAction.Dose, title: String? = nil, named: Bool = false) -> SayRow.Choice {
         let word = what == .take ? "Taken" : what == .skip ? "Skipped" : "Not taken"
-        let label = moment(s.time)
-        return .init(title: title ?? (named ? "\(name(of: s.med)), \(label)" : upper(label)),
+        return .init(title: title ?? (named ? "\(name(of: s.med)), \(moment(s.time))" : SayText.mark(s.time, .Moment)),
                      action: .dose(med: s.med.id, time: s.time, at: what == .take ? takenAt(w, s.time) : f.said, what),
                      detail: "\(word) · \(doseLabel(s.time))", name: name(of: s.med))
     }
@@ -410,7 +394,7 @@ struct SayPlan {
             let picks = rows.compactMap { r -> SayRow.Choice? in
                 guard let a = r.action, case let .dose(_, time, _, _) = a else { return r.choices.first }
                 claimed = claimed.filter { !(r.action.map(Self.slot) == $0) }
-                return .init(title: "\(r.title), \(clock(time))", action: a, detail: r.detail, name: r.title)
+                return .init(title: "\(r.title), \(moment(time))", action: a, detail: r.detail, name: r.title)
             }
             return [.ask("meds", "One medicine", "Which one?", picks)]
         }
@@ -498,7 +482,7 @@ struct SayPlan {
         }
 
         if question.isEmpty, let recent = recentlyTaken(meds[0], w) {
-            question = "You marked one taken at \(clock(recent)). Is this another dose?"
+            question = "You marked one taken \(moment(recent)). Is this another dose?"
         }
         guard question.isEmpty else {
             var choices = open.map { choice($0, w, .take, named: several || !sure) }
@@ -552,7 +536,11 @@ struct SayPlan {
         if targets.count == 1 {
             let s = targets[0]
             var choices = [choice(s, w, .skip, title: "Mark it skipped")]
-            if !DoseWindow.isMissed(s.time, at: f.said) || status == .missed { choices.append(choice(s, .moment(.now, f.said), .take, title: "I've taken it now")) }
+            if !DoseWindow.isMissed(s.time, at: f.said) || status == .missed { 
+                var now = choice(s, .moment(.now, f.said), .take, title: "I've taken it now")
+                now.atTap = true
+                choices.append(now)
+            }
             return .ask("meds", meds.count > 1 || !sure ? s.med.name : title, "Not taken: the \(doseLabel(s.time)) stays open.", choices)
         }
         return .ask("meds", title, status == .skipped ? "Which one did you skip?" : "Which one didn't you take?", targets.map { choice($0, w, .skip, named: meds.count > 1) })
@@ -578,7 +566,7 @@ struct SayPlan {
         func row(_ k: BodyKind, _ v: Double, _ v2: Double? = nil) -> SayRow.Choice {
             let shown = "\(BodyLogic.display(k, value: v, value2: v2)) \(k.unit)"
             return .init(title: shown, action: .body(k, v, v2, date: w.at),
-                         detail: lines(shown, w.kind == .now ? "" : moment(w.at)), name: k.title)
+                         detail: lines(shown, w.kind == .now ? later(w.at) : moment(w.at)), name: k.title)
         }
         guard let kind, has(Self.bodyWords[kind] ?? [], in: f.sentence) else {
             // A bare number: only what it can be is offered.
@@ -654,11 +642,10 @@ struct SayPlan {
 
         let day = cal.startOfDay(for: w.kind == .part ? w.readings[0].from : w.at)
         func pick(_ h: SayFacts.Habit, _ d: Date, _ title: String? = nil) -> SayRow.Choice {
-            let on = dayName(d).isEmpty ? "today" : dayName(d)
-            return .init(title: title ?? upper(on), action: .habit(id: h.id, day: d), detail: "Ticked for \(on)", name: h.name)
+            .init(title: title ?? SayText.mark(d, .Day), action: .habit(id: h.id, day: d), detail: "Ticked for \(SayText.mark(d, .day))", name: h.name)
         }
         let open = found.items.filter { !$0.done.contains(day) && !ticked.contains(HabitSlot(habit: $0.id, day: day)) }
-        if open.isEmpty { return .nothing("habits", title, "Already ticked for " + (dayName(day).isEmpty ? "today" : dayName(day))) }
+        if open.isEmpty { return .nothing("habits", title, "Already ticked for \(SayText.mark(day, .day))") }
         if found.items.count > 1 { return .ask("habits", title, "Which habit?", open.map { pick($0, day, $0.name) }) }
         // Picked by the server for what it means, with none of its words: it may not be the same thing.
         if !found.sure, words.isEmpty || !found.agreed {
@@ -811,7 +798,7 @@ struct SayPlan {
             var plain = e
             plain.match = ""
             let found = SayMatch.find(plain, sentence: f.sentence, in: f.countdowns.filter(\.since), names: { [$0.name] })
-            let label = dayName(date).isEmpty ? "today" : day(date)
+            let label = SayText.mark(date, .day)
             if let one = found.items.first, found.items.count == 1 {
                 if f.calendar.isDate(one.date, inSameDayAs: date) { return .nothing("countdowns", one.name, "Already counts from \(label)") }
                 let action = SayAction.sinceAgain(id: one.id, date: date)
@@ -887,7 +874,7 @@ struct SayPlan {
             return picks.isEmpty ? note(e.said.isEmpty ? title : e.said, list: nil) : .ask("gym", title, "Which exercise?", picks)
         }
         var row = first.measure == .minutes ? cardio(e, first, w) : lift(e, first, w)
-        if row.state == .sure, w.loose { row = .ask("gym", row.title, "\(moment(w.at)), is that right?", [.init(title: "Yes, log it", action: row.action!, detail: row.detail)]) }
+        if row.state == .sure, w.loose { row = .ask("gym", row.title, "\(SayText.mark(w.at, .Moment)), is that right?", [.init(title: "Yes, log it", action: row.action!, detail: row.detail)]) }
         guard row.state == .sure, f.workoutOpen, w.kind == .now, case let .workout(done)? = row.action else { return row }
         var into = done
         into.intoOpen = true
@@ -909,7 +896,7 @@ struct SayPlan {
             let incline = x.machine && x.id.contains("Treadmill") ? e.incline.flatMap { CardioFormat.stored($0, max: CardioFormat.maxIncline) } : nil
             let line = CardioFormat.line(minutes: minutes, km: distance, incline: incline)
             let action = SayAction.workout(SayWorkout(exerciseID: x.id, reps: minutes, km: distance, incline: incline, end: end(w, length), duration: length))
-            return .init(title: title ?? line, action: action, detail: lines(line, w.kind == .now ? "" : moment(end(w, length).addingTimeInterval(-length))), name: x.name)
+            return .init(title: title ?? line, action: action, detail: lines(line, w.kind == .now ? later(end(w, length)) : moment(end(w, length).addingTimeInterval(-length))), name: x.name)
         }
         let spokenLength = has(["min", "mins", "minute", "minutes", "minat", "hour", "hours", "hr", "hrs", "ghanta", "ghante", "ghanto", "h", "m", "मिनट", "घंटा", "घंटे"], in: f.sentence)
         guard let m = e.minutes, m >= 1, m <= 600, spokenLength else {
@@ -936,7 +923,7 @@ struct SayPlan {
             let length = max(300, Double(sets) * 150), stop = end(w, length)
             return .init(title: title ?? shown(reps, kg),
                          action: .workout(SayWorkout(exerciseID: x.id, reps: reps, sets: sets, weight: kg, end: stop, duration: length)),
-                         detail: lines(shown(reps, kg), w.kind == .now ? "" : moment(stop.addingTimeInterval(-length))), name: x.name)
+                         detail: lines(shown(reps, kg), w.kind == .now ? later(stop) : moment(stop.addingTimeInterval(-length))), name: x.name)
         }
         if x.measure == .seconds {
             let unit = (e.unit ?? "").lowercased()

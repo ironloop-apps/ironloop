@@ -157,7 +157,7 @@ final class SayPlanTests: XCTestCase {
         high.dose = "1000 mg"
         func say(_ words: String) -> SayRow { rows([dose(words)], facts("took \(words)") { $0.meds = [low, high] })[0] }
         XCTAssertEqual(marked(say("metformin 500"))?.med, low.id)
-        XCTAssertEqual(say("metformin").choices.map(\.title), say("metformin").choices.map { c in (c.name ?? "") + ", " + self.nine.formatted(date: .omitted, time: .shortened) })
+        XCTAssertEqual(say("metformin").shown(now: nine).choices.map(\.title), say("metformin").choices.map { c in (c.name ?? "") + ", " + self.nine.formatted(date: .omitted, time: .shortened) })
         XCTAssertEqual(say("metformin").choices.compactMap(\.name), ["Metformin 500 mg", "Metformin 1000 mg"])
     }
 
@@ -560,7 +560,7 @@ final class SayPlanTests: XCTestCase {
             $0.exercises = [.init(id: "db.Weighted_Pull_Ups", name: "Weighted Pull Ups", measure: .weightReps), .init(id: "pull-up", name: "Pull-up", measure: .reps)]
         }.title, "Pull-up")
         XCTAssertEqual(move("10 push ups") { $0.name = "push ups"; $0.reps = 10 }.state, .sure)
-        XCTAssertEqual(move("plank for 1 minute") { $0.name = "plank"; $0.minutes = 1 }.detail, "60 sec")
+        XCTAssertEqual(move("plank for 1 minute") { $0.name = "plank"; $0.minutes = 1 }.shown(now: at(26, 19)).detail, "60 sec")
         XCTAssertEqual(move("goblet squats 10 reps") { $0.name = "goblet squats"; $0.reps = 10 }.question, "With how much weight?")
     }
 
@@ -682,6 +682,32 @@ final class SayPlanTests: XCTestCase {
         // A reminder whose time is over doesn't ring, and doesn't get lost.
         XCTAssertEqual(r[4].action, .note(text: "Call mom", list: "reminder", remindAt: nil))
         XCTAssertFalse(SayPlan.isLate(said: at(26, 8), now: at(26, 9)))
+    }
+
+    /// A question from yesterday must not look like one about this morning.
+    func testAnOldQuestionNamesItsDay() {
+        let f = facts("forgot my vitamin D", said: at(25, 13)) { $0.meds = [med("Vitamin D3")] }
+        let r = rows([dose("vitamin D", .missed)], f)[0]
+        let clock = nine.formatted(date: .omitted, time: .shortened)
+        func words(_ now: Date) -> [String] { let s = r.shown(now: now); return [s.question, s.choices[0].detail] }
+        XCTAssertEqual(words(at(25, 13)), ["Not taken: the \(clock) dose stays open.", "Skipped · \(clock) dose"])
+        XCTAssertEqual(words(at(26, 0, 5)), ["Not taken: the \(clock) dose from yesterday stays open.", "Skipped · \(clock) dose from yesterday"])
+        XCTAssertFalse(words(at(28, 9)).joined().contains("yesterday"))
+        XCTAssertFalse(words(at(28, 9))[0].contains("the \(clock) dose stays"))
+        // "Now" is when it is tapped, not when the sentence was said.
+        XCTAssertTrue(r.choices[1].atTap)
+        guard case let .dose(_, time, taken, .take) = r.choices[1].chosen else { return XCTFail() }
+        XCTAssertEqual(time, at(25, 9))
+        XCTAssertGreaterThan(taken.timeIntervalSinceNow, -60)
+
+        var card = Saying(text: "forgot my vitamin D", at: at(25, 13), phase: .done, rows: [r])
+        XCTAssertNil(SayText.said(card, now: at(25, 20), calendar: cal))
+        XCTAssertTrue(SayText.said(card, now: at(26, 9), calendar: cal)?.contains("yesterday") ?? false)
+        card.late = true
+        XCTAssertTrue(SayText.said(card, now: at(25, 20), calendar: cal)?.contains("today") ?? false)
+        // Nothing to say today, no separator left over; anything else in the text is left alone.
+        XCTAssertEqual(SayText.shown("Breakfast · " + SayText.mark(nine, .later), now: nine), "Breakfast")
+        XCTAssertEqual(SayText.shown("a ⟨b⟩ · ⟨", now: nine), "a ⟨b⟩ · ⟨")
     }
 
     // MARK: Cards, Siri, cancelling

@@ -225,10 +225,10 @@ final class SayEngine {
     func choose(_ choice: SayRow.Choice, row: UUID, in card: UUID) {
         onRow(card, row) { r, _ in
             guard r.state == .asking else { return }
-            r.action = choice.action
+            r.action = choice.chosen
             r.detail = choice.detail
             if let name = choice.name { r.title = name }
-            if case .note = choice.action { r.area = "lists" }
+            if case .note = choice.chosen { r.area = "lists" }
             r.before = SayDoer.count(for: choice.action, context: context)
             r.state = .sure
         }

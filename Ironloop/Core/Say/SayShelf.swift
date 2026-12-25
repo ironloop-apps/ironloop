@@ -52,7 +52,8 @@ enum SayShelf {
     }
 
     /// One sentence: what is logged, what was already so, and what is left to settle.
-    static func spoken(_ rows: [SayRow]) -> String {
+    static func spoken(_ all: [SayRow], now: Date = .now) -> String {
+        let rows = all.map { $0.shown(now: now) }
         let logged = rows.filter { $0.state == .logged }.map { r in
             // A medicine is always said with its dose, a reminder with its time: so a wrong one is heard.
             ["meds", "body", "gym", "countdowns"].contains(r.area) || r.detail.hasPrefix("Reminder ") ? "\(r.title) (\(r.detail.replacingOccurrences(of: " · ", with: ", ").lowercasedFirst))" : r.title
@@ -72,7 +73,8 @@ enum SayShelf {
     }
 
     /// For the notification when the app isn't open. Nil when nothing is asked.
-    static func notice(_ rows: [SayRow]) -> (title: String, body: String)? {
+    static func notice(_ all: [SayRow], now: Date = .now) -> (title: String, body: String)? {
+        let rows = all.map { $0.shown(now: now) }
         let asks = rows.filter { $0.state == .asking }
         guard let first = asks.first else { return nil }
         if asks.count == 1 { return ("Not logged yet", "\(first.title): \(first.question)") }

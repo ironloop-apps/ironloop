@@ -130,6 +130,13 @@ struct SayRow: Codable, Equatable, Identifiable {
         var detail: String
         /// When it's about another thing than the row's title says.
         var name: String?
+        /// "I've taken it now": the time is that of the tap, whenever that is.
+        var atTap = false
+
+        var chosen: SayAction {
+            guard atTap, case let .dose(med, time, _, what) = action else { return action }
+            return .dose(med: med, time: time, at: .now, what)
+        }
     }
 
     var id = UUID()
@@ -150,6 +157,18 @@ struct SayRow: Codable, Equatable, Identifiable {
     /// Only waiting for your OK because it was said long ago.
     var isHeldBack: Bool { state == .asking && question == Self.stillLog }
     static let stillLog = "Still log this?"
+
+    /// With its days and times in words, as of now.
+    func shown(now: Date = .now) -> SayRow {
+        var r = self
+        r.detail = SayText.shown(detail, now: now)
+        r.question = SayText.shown(question, now: now)
+        for i in r.choices.indices {
+            r.choices[i].title = SayText.shown(choices[i].title, now: now)
+            r.choices[i].detail = SayText.shown(choices[i].detail, now: now)
+        }
+        return r
+    }
 
     static func sure(_ area: String, _ title: String, _ detail: String, _ action: SayAction) -> SayRow {
         SayRow(area: area, title: title, detail: detail, action: action)

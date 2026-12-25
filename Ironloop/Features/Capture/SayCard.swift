@@ -19,7 +19,8 @@ struct SayCard: View {
             case .done:
                 if saying.rows.filter(\.isHeldBack).count > 1 { logAll }
                 ForEach(saying.rows) { row in
-                    SayRowView(row: row, card: saying.id) { open(row) }
+                    // Its days are put into words now, not when it was worked out.
+                    SayRowView(row: row.shown(now: DayClock.shared.now), kept: row, card: saying.id) { open(row) }
                 }
                 if saying.noteID != nil {
                     Button("Read it again", systemImage: "arrow.clockwise") { engine.tryAgain(saying.id) }
@@ -31,8 +32,8 @@ struct SayCard: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("“\(saying.text)”").lineLimit(3)
-                    if saying.late || saying.phase == .waiting {
-                        Text("Said \(saying.at.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.orange)
+                    if let said = SayText.said(saying, now: DayClock.shared.now) {
+                        Text(said).font(.caption).foregroundStyle(.orange)
                     }
                 }
                 Spacer(minLength: 0)
@@ -103,6 +104,8 @@ struct SayCard: View {
 
 private struct SayRowView: View {
     let row: SayRow
+    /// The same as it is on file.
+    let kept: SayRow
     let card: UUID
     let open: () -> Void
 
@@ -201,7 +204,7 @@ private struct SayRowView: View {
     @ViewBuilder
     private var choices: some View {
         ForEach(Array(row.choices.enumerated()), id: \.offset) { i, choice in
-            Button(choice.title) { withAnimation { engine.choose(choice, row: row.id, in: card) } }
+            Button(choice.title) { withAnimation { engine.choose(kept.choices[i], row: row.id, in: card) } }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("say.choice.\(row.area).\(i)")
         }
@@ -271,7 +274,7 @@ struct SayFormView: View {
         case .body(let reading, let kind, let card, let row):
             BodyEntrySheet(kind: kind, last: nil, editing: reading) { new in
                 SayEngine.shared.replaceRef(row, in: card, with: .body(new.id),
-                                            detail: "\(BodyLogic.display(kind, value: new.value, value2: new.value2)) \(kind.unit)")
+                                            detail: "\(BodyLogic.display(kind, value: new.value, value2: new.value2)) \(kind.unit) · \(SayText.mark(new.date, .later))")
             }
             .presentationDetents([.medium])
         case .countdown(let item): CountdownEditView(item: item)

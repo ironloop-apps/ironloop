@@ -92,8 +92,12 @@ enum AppStore {
         let context = container.mainContext
         // With iCloud, a new device waits for your own plan to arrive (CloudSync seeds after
         // the first import if there's still none); without it, the starter plan goes in now.
-        if !cloud { GymSeed.seedPlanIfNeeded(context) }
-        CaptureLists.seedIfNeeded(context)
+        // The same for the Capture lists, so one you deleted doesn't come back with a new device;
+        // opening Capture before that makes them.
+        if !cloud {
+            GymSeed.seedPlanIfNeeded(context)
+            CaptureLists.seedIfNeeded(context)
+        }
         CloudSync.shared.start(container)
         return container
     }

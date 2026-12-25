@@ -611,12 +611,13 @@ struct GoalEditView: View {
     }
 
     private func save() {
-        // Lift targets are compared as shown, so editing only the deadline keeps the exact kg.
-        let targetChanged = goal.map { g in
-            let was = g.kind == .lift ? liftUnit.shown(g.target) : g.target
-            return abs(was - target) > 0.001 || g.kind != kind
-        } ?? true
-        let target = goal ?? {
+        let live = context.still(goal)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if goal != nil, live == nil, !hasChanges { return dismiss() }
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
+        // Compared as shown, so editing only the deadline keeps a lift target's exact kg.
+        let targetChanged = edits.changed(\.target)
+        let target = live ?? {
             let g = Goal(title: "", kind: kind, target: targetKg)
             context.insert(g)
             return g
@@ -627,14 +628,18 @@ struct GoalEditView: View {
         if kind == .weight {
             // Progress is measured from the weight when the goal was set (or its target changed).
             if targetChanged { target.current = latestWeight ?? 0 }
-        } else {
+        } else if edits.changed(\.current) {
+            // Untouched, it stays what it is now: more may have been added on another device.
             target.current = current
         }
-        target.unit = unit.trimmingCharacters(in: .whitespaces)
-        target.deadline = hasDeadline ? deadline : nil
+        if edits.changed(\.unit) { target.unit = unit.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.hasDeadline) || edits.changed(\.deadlineDay) { target.deadline = hasDeadline ? deadline : nil }
         // A new target is re-checked on the Goals screen, so a raised one goes back in progress.
         if targetChanged { target.completedAt = nil }
+        // The title and what it is about follow from these.
+        let retitle = targetChanged || edits.changed(\.title) || edits.changed(\.exerciseID) || edits.changed(\.habitID)
         switch kind {
+        case _ where !retitle: break
         case .lift:
             target.ref = exerciseID
             target.title = "\(ExerciseLibrary.exercise(exerciseID)?.name ?? "Lift") \(liftUnit.format(targetKg))"

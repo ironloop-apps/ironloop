@@ -229,20 +229,27 @@ struct DueEditView: View {
     }
 
     private func save() {
-        let target = item ?? {
+        let live = context.still(item)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if item != nil, live == nil, !hasChanges { return dismiss() }
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
+        let target = live ?? {
             let i = DueItem(kind: kind, name: name)
             context.insert(i)
             return i
         }()
         let before = target.rule
-        target.name = name.trimmingCharacters(in: .whitespaces)
-        target.dueDay = dueDay
-        target.date = date
-        target.repeatRule = kind == .warranty ? .none : repeatRule
-        target.autoPays = kind != .warranty && autoPays
-        if item != nil { target.paidCycle = before.carried(target.paidCycle, to: target.rule) }
-        target.amount = NumberText.parse(amountText)
-        target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if edits.changed(\.name) { target.name = name.trimmingCharacters(in: .whitespaces) }
+        // These three say one thing together.
+        if edits.changed(\.dueDay) || edits.changed(\.dateDay) || edits.changed(\.repeatRule) {
+            target.dueDay = dueDay
+            target.date = date
+            target.repeatRule = kind == .warranty ? .none : repeatRule
+        }
+        if edits.changed(\.autoPays) { target.autoPays = kind != .warranty && autoPays }
+        if live != nil { target.paidCycle = before.carried(target.paidCycle, to: target.rule) }
+        if edits.changed(\.amountText) { target.amount = NumberText.parse(amountText) }
+        if edits.changed(\.notes) { target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
         try? context.save()
         Task { await DueCalendar.sync(context: context) }
         dismiss()

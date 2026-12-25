@@ -93,6 +93,16 @@ final class MealProfile {
         return p
     }
 
+    /// Takes over what the other device's copy has and this one doesn't.
+    func absorb(_ other: MealProfile) {
+        diet = SyncLogic.filled(diet, other.diet)
+        dislikes = SyncLogic.filled(dislikes, other.dislikes)
+        if people == 1 { people = other.people }
+        kcalTarget = kcalTarget ?? other.kcalTarget
+        proteinTarget = proteinTarget ?? other.proteinTarget
+        if planSlotsRaw.isEmpty { planSlotsRaw = other.planSlotsRaw }
+    }
+
     var planSlots: [MealSlot] {
         get {
             let s = MealSlot.allCases.filter { planSlotsRaw.contains($0.rawValue) }

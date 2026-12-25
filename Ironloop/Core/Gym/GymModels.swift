@@ -370,7 +370,7 @@ extension StaleWorkout {
         for session in open {
             let done = session.sets.filter(\.done)
             switch decide(startedAt: session.startedAt, doneAt: done.map { $0.loggedAt ?? session.startedAt }, now: now,
-                          onScreen: session.id == onScreen) {
+                          onScreen: session.id == onScreen, openedHere: here.contains(session.id.uuidString)) {
             case .keep:
                 stillGoing = true
                 continue

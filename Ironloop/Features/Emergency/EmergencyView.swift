@@ -22,6 +22,19 @@ final class EmergencyInfo {
     var isEmpty: Bool {
         [fullName, bloodGroup, allergies, conditions, doctor, insurance, notes].allSatisfy(\.isEmpty) && contacts.isEmpty && extraFields.isEmpty
     }
+
+    /// Takes over what another card has and this one doesn't: one filled in on each device becomes one.
+    func absorb(_ other: EmergencyInfo) {
+        fullName = SyncLogic.filled(fullName, other.fullName)
+        bloodGroup = SyncLogic.filled(bloodGroup, other.bloodGroup)
+        allergies = SyncLogic.joined(allergies, other.allergies)
+        conditions = SyncLogic.joined(conditions, other.conditions)
+        doctor = SyncLogic.joined(doctor, other.doctor)
+        insurance = SyncLogic.joined(insurance, other.insurance)
+        notes = SyncLogic.joined(notes, other.notes)
+        for c in other.contacts where !contacts.contains(where: { $0.name == c.name && $0.phone == c.phone }) { contacts.append(c) }
+        for f in other.extraFields where !extraFields.contains(where: { $0.label == f.label && $0.value == f.value }) { extraFields.append(f) }
+    }
 }
 
 struct EmergencyField: Codable, Hashable, Identifiable {
@@ -207,6 +220,8 @@ struct EmergencyEditView: View {
     @State private var extraFields: [EmergencyField] = []
     @State private var confirmDiscard = false
     @State private var loaded = false
+    /// There was no card yet when this opened.
+    @State private var startedEmpty = false
     @State private var initial: Snapshot?
 
     private struct Snapshot: Equatable {
@@ -324,31 +339,37 @@ struct EmergencyEditView: View {
                     contacts = info.contacts
                     extraFields = info.extraFields
                 }
+                startedEmpty = info == nil
                 initial = currentSnapshot
             }
         }
     }
 
     private func save() {
-        let target = info ?? {
+        // A card that arrived from your other device since this opened empty is added to, never written over.
+        let arrived = startedEmpty ? info : nil
+        let edits = FormEdits(was: info == nil || arrived != nil ? nil : initial, now: currentSnapshot)
+        let target = (arrived == nil ? info : nil) ?? {
             let i = EmergencyInfo()
-            context.insert(i)
+            if arrived == nil { context.insert(i) }
             return i
         }()
         let t = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
-        target.fullName = t(fullName)
-        target.bloodGroup = bloodGroup
-        target.allergies = t(allergies)
-        target.conditions = t(conditions)
-        target.doctor = t(doctor)
-        target.insurance = t(insurance)
-        target.notes = t(notes)
-        target.contacts = contacts.filter { !t($0.name).isEmpty || !t($0.phone).isEmpty }
-        target.extraFields = extraFields
+        if edits.changed(\.fullName) { target.fullName = t(fullName) }
+        if edits.changed(\.bloodGroup) { target.bloodGroup = bloodGroup }
+        if edits.changed(\.allergies) { target.allergies = t(allergies) }
+        if edits.changed(\.conditions) { target.conditions = t(conditions) }
+        if edits.changed(\.doctor) { target.doctor = t(doctor) }
+        if edits.changed(\.insurance) { target.insurance = t(insurance) }
+        if edits.changed(\.notes) { target.notes = t(notes) }
+        if edits.changed(\.contacts) { target.contacts = contacts.filter { !t($0.name).isEmpty || !t($0.phone).isEmpty } }
+        if edits.changed(\.extraFields) { target.extraFields = extraFields
             .map { EmergencyField(id: $0.id, label: t($0.label), value: t($0.value)) }
             .filter { !$0.label.isEmpty || !$0.value.isEmpty }
             // Half filled in still counts: nothing you typed for an emergency is thrown away.
             .map { EmergencyField(id: $0.id, label: $0.label.isEmpty || $0.value.isEmpty ? "Note" : $0.label, value: $0.value.isEmpty ? $0.label : $0.value) }
+        }
+        arrived?.absorb(target)
         try? context.save()
         dismiss()
     }

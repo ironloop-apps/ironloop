@@ -19,6 +19,40 @@ enum SyncLogic {
         }
     }
 
+    /// Only one device clears away duplicates. Two that did it at the same moment could each keep
+    /// their own copy and delete the other's, and then both are gone: a dose you took reads as not
+    /// taken. The iPhone does it; the iPad shows the result once it syncs.
+    static func tidiesHere(isPad: Bool) -> Bool { !isPad }
+
+    /// A list you renamed, gave another icon or moved wins over a fresh default.
+    static func listScore(renamed: Bool, newSymbol: Bool, moved: Bool) -> Int {
+        (renamed ? 4 : 0) + (newSymbol ? 2 : 0) + (moved ? 1 : 0)
+    }
+
+    /// The starting lists still to be made, as positions in `keys`. None once there is an Inbox: the
+    /// lists have come from your other device then, and one missing is one you deleted.
+    static func listsToSeed(_ keys: [String], existing: [String], inbox: String) -> [Int] {
+        existing.contains(inbox) ? [] : keys.indices.filter { !existing.contains(keys[$0]) }
+    }
+
+    /// One text out of two copies of the same field: nothing in either is lost, nothing is said twice.
+    static func joined(_ kept: String, _ other: String) -> String {
+        let a = kept.trimmingCharacters(in: .whitespacesAndNewlines), b = other.trimmingCharacters(in: .whitespacesAndNewlines)
+        if b.isEmpty || a.localizedCaseInsensitiveContains(b) { return kept }
+        if a.isEmpty || b.localizedCaseInsensitiveContains(a) { return other }
+        return a + "\n" + b
+    }
+
+    /// For a field that holds one thing, such as a name.
+    static func filled(_ kept: String, _ other: String) -> String {
+        kept.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? other : kept
+    }
+
+    /// Bills whose calendar event this device looks after and that are gone: deleted on another one.
+    static func gone(known: [String], now: [String]) -> [String] {
+        Set(known).subtracting(now).sorted()
+    }
+
     /// A plan day still exactly as the app first made it scores 0; one you've changed scores
     /// higher, so your edits win over a fresh device's untouched copy.
     static func dayScore(name: String, exerciseIDs: [String], template: (name: String, exerciseIDs: [String])?) -> Int {
@@ -69,4 +103,17 @@ enum SyncLogic {
 
     static func deviceWord(isPad: Bool) -> String { isPad ? "iPad" : "phone" }
     static func appleDeviceWord(isPad: Bool) -> String { isPad ? "iPad" : "iPhone" }
+}
+
+/// What was changed in an open form. Only that is saved: the rest may have been changed on another
+/// device while the form was open, and must not go back to how it was.
+struct FormEdits<Fields> {
+    /// How the form opened; nil for a new record, where everything counts.
+    let was: Fields?
+    let now: Fields
+
+    func changed<V: Equatable>(_ field: KeyPath<Fields, V>) -> Bool {
+        guard let was else { return true }
+        return was[keyPath: field] != now[keyPath: field]
+    }
 }

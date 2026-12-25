@@ -225,24 +225,32 @@ struct MedEditView: View {
     }
 
     private func save() {
-        let target = med ?? {
+        let live = context.still(med)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if med != nil, live == nil, !hasChanges { return dismiss() }
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
+        let target = live ?? {
             let m = Medication(name: name)
             context.insert(m)
             return m
         }()
-        target.name = name.trimmingCharacters(in: .whitespaces)
-        target.dose = dose.trimmingCharacters(in: .whitespaces)
-        target.form = form
-        target.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newTimes = Array(Set(times.map(MedEditView.minutes(of:)))).sorted()
-        if med != nil { moveTodaysLogs(of: target, to: newTimes) }
-        target.times = newTimes
-        target.weekdays = everyDay ? [] : weekdays.sorted()
-        target.endDate = hasEnd ? endDate : nil
+        if edits.changed(\.name) { target.name = name.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.dose) { target.dose = dose.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.form) { target.form = form }
+        if edits.changed(\.instructions) { target.instructions = instructions.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if edits.changed(\.times) {
+            let newTimes = Array(Set(times.map(MedEditView.minutes(of:)))).sorted()
+            if live != nil { moveTodaysLogs(of: target, to: newTimes) }
+            target.times = newTimes
+        }
+        if edits.changed(\.everyDay) || edits.changed(\.weekdays) { target.weekdays = everyDay ? [] : weekdays.sorted() }
+        if edits.changed(\.hasEnd) || edits.changed(\.endDay) { target.endDate = hasEnd ? endDate : nil }
         // Untouched, it stays what it is now: a dose may have been taken from the lock screen meanwhile.
-        if !trackStock { target.stock = nil } else if target.stock == nil || stock != loadedStock { target.stock = stock }
-        target.unitsPerDose = unitsPerDose
-        target.isActive = isActive
+        if edits.changed(\.trackStock) || edits.changed(\.stock) {
+            if !trackStock { target.stock = nil } else if target.stock == nil || stock != loadedStock { target.stock = stock }
+        }
+        if edits.changed(\.unitsPerDose) { target.unitsPerDose = unitsPerDose }
+        if edits.changed(\.isActive) { target.isActive = isActive }
         try? context.save()
         MedNotifier.reschedule(context: context)
         dismiss()

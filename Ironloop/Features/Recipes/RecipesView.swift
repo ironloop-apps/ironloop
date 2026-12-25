@@ -645,15 +645,18 @@ struct RecipeEditView: View {
             context.insert(n)
             return n
         }()
-        r.title = title.trimmingCharacters(in: .whitespaces)
-        r.servings = servings
-        r.minutes = Int(minutes)
+        let edits = FormEdits(was: recipe == nil ? nil : initial, now: currentSnapshot)
+        if edits.changed(\.title) { r.title = title.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.servings) { r.servings = servings }
+        if edits.changed(\.minutes) { r.minutes = Int(minutes) }
         let lines = { (s: String) in s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
-        r.ingredients = lines(ingredients).map(RecipeLogic.parse)
-        let old = recipe?.steps ?? []
-        r.steps = lines(steps).map { text in
-            // Keep a scanned step's timer when its text is unchanged.
-            RecipeStep(text: text, minutes: old.first { $0.text == text }?.minutes ?? RecipeLogic.minutes(in: text))
+        if edits.changed(\.ingredients) { r.ingredients = lines(ingredients).map(RecipeLogic.parse) }
+        if edits.changed(\.steps) {
+            let old = recipe?.steps ?? []
+            r.steps = lines(steps).map { text in
+                // Keep a scanned step's timer when its text is unchanged.
+                RecipeStep(text: text, minutes: old.first { $0.text == text }?.minutes ?? RecipeLogic.minutes(in: text))
+            }
         }
         try? context.save()
         dismiss()

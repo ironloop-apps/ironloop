@@ -213,22 +213,28 @@ struct CabinetEditView: View {
     }
 
     private func save() {
-        let before = item?.quantity
-        let target = item ?? {
+        let live = context.still(item)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if item != nil, live == nil, !hasChanges { return dismiss() }
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
+        let before = live?.quantity
+        let target = live ?? {
             let i = CabinetItem(kind: kind, name: name)
             context.insert(i)
             return i
         }()
-        target.name = name.trimmingCharacters(in: .whitespaces)
-        let trimmed = category.trimmingCharacters(in: .whitespaces)
-        target.category = trimmed.isEmpty ? "Other" : trimmed
-        target.quantity = quantity
-        target.unit = unit.trimmingCharacters(in: .whitespaces)
-        target.lowAt = warnLow ? lowAt : nil
-        target.expiry = hasExpiry ? expiry : nil
-        target.location = location.trimmingCharacters(in: .whitespaces)
-        target.usedFor = usedFor.trimmingCharacters(in: .whitespaces)
-        target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if edits.changed(\.name) { target.name = name.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.category) {
+            let trimmed = category.trimmingCharacters(in: .whitespaces)
+            target.category = trimmed.isEmpty ? "Other" : trimmed
+        }
+        if edits.changed(\.quantity) { target.quantity = quantity }
+        if edits.changed(\.unit) { target.unit = unit.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.warnLow) || edits.changed(\.lowAt) { target.lowAt = warnLow ? lowAt : nil }
+        if edits.changed(\.hasExpiry) || edits.changed(\.expiryDay) { target.expiry = hasExpiry ? expiry : nil }
+        if edits.changed(\.location) { target.location = location.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.usedFor) { target.usedFor = usedFor.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.notes) { target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
         target.updatedAt = .now
         if let before, ShoppingLogic.justRestocked(before: before, after: target.quantity, lowAt: target.lowAt) {
             Shopping.bought(target.name, context: context)

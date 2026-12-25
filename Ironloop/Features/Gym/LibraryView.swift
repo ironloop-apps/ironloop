@@ -465,16 +465,17 @@ struct CustomExerciseEditView: View {
 
     private func save() {
         let item = existing ?? CustomExercise(name: "")
-        item.name = name.trimmingCharacters(in: .whitespaces)
-        item.category = category
-        item.measure = measure
-        item.equipment = equipment.trimmingCharacters(in: .whitespaces)
-        item.notes = notes
-        item.photo = photo
+        let edits = FormEdits(was: existing == nil ? nil : initial, now: currentSnapshot)
+        if edits.changed(\.name) { item.name = name.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.category) { item.category = category }
+        if edits.changed(\.measure) { item.measure = measure }
+        if edits.changed(\.equipment) { item.equipment = equipment.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.notes) { item.notes = notes }
+        if edits.changed(\.photo) { item.photo = photo }
         if existing == nil { context.insert(item) }
         try? context.save()
         ExerciseLibrary.custom[item.id] = item.exercise
-        if let photo { ExerciseLibrary.customPhotos[item.id] = photo } else { ExerciseLibrary.customPhotos[item.id] = nil }
+        if let photo = item.photo { ExerciseLibrary.customPhotos[item.id] = photo } else { ExerciseLibrary.customPhotos[item.id] = nil }
         onSave(item.exercise)
         dismiss()
     }

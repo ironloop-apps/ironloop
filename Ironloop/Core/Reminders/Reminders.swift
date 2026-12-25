@@ -11,7 +11,9 @@ enum MedActions {
 
     static func apply(_ action: Action, med: Medication, scheduled: Date, context: ModelContext) {
         let id = med.id
-        let existing = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled })))?.first
+        // Two for a moment, when both devices logged it offline: undoing or skipping means both.
+        let found = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
+        let existing = found.first { $0.takenAt != nil } ?? found.first
         let log = existing ?? {
             let l = DoseLog(medicationID: id, scheduledFor: scheduled)
             context.insert(l)
@@ -33,10 +35,12 @@ enum MedActions {
             }
         case .skip:
             if wasTaken, let s = med.stock { med.stock = s + med.unitsPerDose }
+            for l in found where l !== log { l.takenAt = nil; l.skipped = true }
             log.takenAt = nil
             log.skipped = true
         case .undo:
             if wasTaken, let s = med.stock { med.stock = s + med.unitsPerDose }
+            for l in found where l !== log { context.delete(l) }
             context.delete(log)
         }
         try? context.save()

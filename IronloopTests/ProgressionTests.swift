@@ -13,6 +13,10 @@ final class StaleWorkoutTests: XCTestCase {
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(4.5)], now: h(5)), .keep)
         // Open in front of you: nothing is taken away.
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.9)], now: h(6), onScreen: true), .keep)
+        // On another device, offline in the gym: neither dropped nor finished from here the same day.
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [], now: h(6), openedHere: false), .keep)
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2)], now: h(6), openedHere: false), .keep)
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2)], now: h(13), openedHere: false), .finish(at: h(0.2)))
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [], now: h(5), onScreen: true), .restart)
         XCTAssertEqual(StaleWorkout.end(startedAt: start, doneAt: [h(0.9)], now: h(1)), h(1))
         XCTAssertEqual(StaleWorkout.end(startedAt: start, doneAt: [h(0.9)], now: h(9)), h(0.9))

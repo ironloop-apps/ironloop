@@ -60,6 +60,8 @@ final class CloudSync: ObservableObject {
             let context = container.mainContext
             // A new device waits for your plan to arrive before making the starter one.
             GymSeed.seedPlanIfNeeded(context)
+            CaptureLists.seedIfNeeded(context)
+            SyncTidy.sameRecords(context: context)
             Reminders.refreshAll(context: context)
             WidgetSync.refresh()
             await DueCalendar.sync(context: context, ask: false)
@@ -68,10 +70,12 @@ final class CloudSync: ObservableObject {
 }
 
 /// Merges records that two devices made for the same thing. Runs after every sync and
-/// whenever the app comes forward; it only ever removes true duplicates.
+/// whenever the app comes forward; it only ever removes true duplicates. On the iPhone only,
+/// see `SyncLogic.tidiesHere`.
 @MainActor
 enum SyncTidy {
     static func run(context: ModelContext) {
+        guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0
         func drop<T: PersistentModel>(_ extras: [T]) {
             for e in extras { context.delete(e) }
@@ -87,21 +91,27 @@ enum SyncTidy {
 
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>(sortBy: [SortDescriptor(\.order)]))) ?? []
         drop(SyncLogic.extras(lists, key: { $0.key }) { list in
-            // A list you renamed wins over a fresh default.
-            list.name == (CaptureBucket(rawValue: list.key)?.title ?? list.name) ? 0 : 1
+            guard let b = CaptureBucket(rawValue: list.key) else { return 0 }
+            return SyncLogic.listScore(renamed: list.name != b.title, newSymbol: list.symbol != b.symbol,
+                                       moved: list.order != CaptureBucket.allCases.firstIndex(of: b))
         })
 
         let cards = (try? context.fetch(FetchDescriptor<EmergencyInfo>())) ?? []
-        drop(SyncLogic.extras(cards, key: { _ in "card" }) { c in
+        let otherCards = SyncLogic.extras(cards, key: { _ in "card" }) { c in
             SyncLogic.filledCount([c.fullName, c.bloodGroup, c.allergies, c.conditions, c.doctor, c.insurance, c.notes],
                                   extra: c.contacts.count + c.extraFields.count)
-        })
+        }
+        // An allergy written on the other card must not go with it.
+        if let card = cards.first(where: { c in !otherCards.contains { $0 === c } }) { otherCards.forEach(card.absorb) }
+        drop(otherCards)
 
         let eating = (try? context.fetch(FetchDescriptor<MealProfile>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
-        drop(SyncLogic.extras(eating, key: { _ in "profile" }) { p in
+        let otherEating = SyncLogic.extras(eating, key: { _ in "profile" }) { p in
             SyncLogic.filledCount([p.diet, p.dislikes], extra: (p.kcalTarget == nil ? 0 : 1) + (p.proteinTarget == nil ? 0 : 1)
                 + (p.people == 1 ? 0 : 1) + (p.planSlotsRaw.isEmpty ? 0 : 1))
-        })
+        }
+        if let profile = eating.first(where: { p in !otherEating.contains { $0 === p } }) { otherEating.forEach(profile.absorb) }
+        drop(otherEating)
 
         let prefs = (try? context.fetch(FetchDescriptor<ExercisePreference>())) ?? []
         drop(SyncLogic.extras(prefs, key: { $0.exerciseID }) { _ in 0 })
@@ -116,6 +126,51 @@ enum SyncTidy {
         })
 
         if removed > 0 { try? context.save() }
+    }
+
+    /// The very same record twice. A backup made before iCloud was on has no memory of what is in
+    /// iCloud, so once restored everything in it is sent up again, beside what was there. The first
+    /// one stays: on the restored phone that is what was restored. Runs after changes arrive.
+    static func sameRecords(context: ModelContext) {
+        guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
+        var removed = 0
+        func tidy<T: PersistentModel, K: Hashable>(_ type: T.Type, _ id: (T) -> K, score: (T) -> Int = { _ in 0 }) {
+            let extras = SyncLogic.extras((try? context.fetch(FetchDescriptor<T>())) ?? [], key: { id($0) }, score: { score($0) })
+            for e in extras { context.delete(e) }
+            removed += extras.count
+        }
+        tidy(Medication.self, { $0.id })
+        tidy(DoseLog.self, { $0.id }, score: { SyncLogic.doseScore(taken: $0.takenAt != nil, skipped: $0.skipped) })
+        tidy(CabinetItem.self, { $0.id })
+        tidy(DueItem.self, { $0.id })
+        tidy(Habit.self, { $0.id })
+        tidy(HabitCheck.self, { $0.id })
+        tidy(Countdown.self, { $0.id })
+        tidy(Goal.self, { $0.id })
+        tidy(CaptureItem.self, { $0.id })
+        tidy(CustomExercise.self, { $0.id })
+        tidy(LabReport.self, { $0.id })
+        tidy(LabResult.self, { $0.id })
+        tidy(BodyReading.self, { $0.id })
+        tidy(Recipe.self, { $0.id })
+        tidy(Meal.self, { $0.id })
+        // Its sets go with it. Not while one is open: the screen can't show a deleted one.
+        if StaleWorkout.onScreen == nil {
+            tidy(WorkoutSession.self, { $0.id }, score: { $0.sets.filter(\.done).count })
+        }
+        if removed > 0 { try? context.save() }
+    }
+}
+
+extension ModelContext {
+    /// The record a form is about, as it is now. Nil when another device deleted it while the form
+    /// was open: writing to it would lose what was typed.
+    @MainActor
+    func still<T: PersistentModel>(_ item: T?) -> T? {
+        guard let item, item.modelContext != nil, !item.isDeleted else { return nil }
+        let id = item.persistentModelID
+        guard let all = try? fetch(FetchDescriptor<T>()) else { return item }
+        return all.first { $0.persistentModelID == id }
     }
 }
 

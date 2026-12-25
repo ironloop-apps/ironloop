@@ -115,8 +115,10 @@ struct HabitsView: View {
     private func toggle(_ habit: Habit, day: Date? = nil) {
         let day = day ?? today
         guard day <= today else { return }
-        if let existing = checks.first(where: { $0.habitID == habit.id && $0.day == day }) {
-            context.delete(existing)
+        // Two for a moment, when both devices ticked it offline: both go.
+        let existing = checks.filter { $0.habitID == habit.id && $0.day == day }
+        if !existing.isEmpty {
+            for c in existing { context.delete(c) }
         } else {
             context.insert(HabitCheck(habitID: habit.id, day: day))
         }
@@ -351,15 +353,19 @@ struct HabitEditView: View {
     }
 
     private func save() {
-        let target = habit ?? {
+        let live = context.still(habit)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if habit != nil, live == nil, !hasChanges { return dismiss() }
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
+        let target = live ?? {
             let h = Habit(name: name)
             context.insert(h)
             return h
         }()
-        target.name = name.trimmingCharacters(in: .whitespaces)
-        target.symbol = symbol
-        target.weekdays = everyDay ? [] : weekdays.sorted()
-        target.reminder = remind ? MedEditView.minutes(of: reminder) : nil
+        if edits.changed(\.name) { target.name = name.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.symbol) { target.symbol = symbol }
+        if edits.changed(\.everyDay) || edits.changed(\.weekdays) { target.weekdays = everyDay ? [] : weekdays.sorted() }
+        if edits.changed(\.remind) || edits.changed(\.reminderMinutes) { target.reminder = remind ? MedEditView.minutes(of: reminder) : nil }
         try? context.save()
         HabitNotifier.reschedule(context: context)
         dismiss()

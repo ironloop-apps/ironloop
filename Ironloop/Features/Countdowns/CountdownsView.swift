@@ -305,17 +305,23 @@ struct CountdownEditView: View {
     }
 
     private func save() {
-        let target = item ?? {
+        let live = context.still(item)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if item != nil, live == nil, !hasChanges { return dismiss() }
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
+        let target = live ?? {
             let c = Countdown(title: title, date: date)
             context.insert(c)
             return c
         }()
-        target.title = title.trimmingCharacters(in: .whitespaces)
-        target.date = date
-        target.since = since
-        target.yearly = yearly && !since
-        if target.yearly { target.date = CountdownLogic.nextYearly(date) }
-        target.symbol = symbol
+        if edits.changed(\.title) { target.title = title.trimmingCharacters(in: .whitespaces) }
+        if edits.changed(\.dateDay) || edits.changed(\.since) || edits.changed(\.yearly) {
+            target.date = date
+            target.since = since
+            target.yearly = yearly && !since
+            if target.yearly { target.date = CountdownLogic.nextYearly(date) }
+        }
+        if edits.changed(\.symbol) { target.symbol = symbol }
         try? context.save()
         dismiss()
     }

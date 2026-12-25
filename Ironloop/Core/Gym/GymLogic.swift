@@ -11,12 +11,15 @@ enum StaleWorkout: Equatable {
     case restart
 
     static let idle: TimeInterval = 4 * 3600
+    /// For a workout this device never opened. The one it is on may be offline in the gym with sets
+    /// that aren't here yet, and it closes the workout itself.
+    static let idleElsewhere: TimeInterval = 12 * 3600
 
     /// `onScreen`: open in front of you. That one is never finished or dropped under you: its sets
     /// still to do would go. "Finish" is right there, and it closes by itself once you leave it.
-    static func decide(startedAt: Date, doneAt: [Date], now: Date, onScreen: Bool = false) -> StaleWorkout {
+    static func decide(startedAt: Date, doneAt: [Date], now: Date, onScreen: Bool = false, openedHere: Bool = true) -> StaleWorkout {
         let last = doneAt.max()
-        guard now.timeIntervalSince(last ?? startedAt) > idle else { return .keep }
+        guard now.timeIntervalSince(last ?? startedAt) > (openedHere ? idle : idleElsewhere) else { return .keep }
         guard let last else { return onScreen ? .restart : .discard }
         return onScreen ? .keep : .finish(at: last)
     }

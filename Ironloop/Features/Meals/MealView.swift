@@ -303,11 +303,13 @@ struct MealProfileSheet: View {
 
     private func save() {
         let p = MealProfile.current(context)
-        p.diet = diet.trimmingCharacters(in: .whitespacesAndNewlines)
-        p.dislikes = dislikes.trimmingCharacters(in: .whitespacesAndNewlines)
-        p.people = people
-        p.kcalTarget = kcal.flatMap { $0 > 0 ? $0 : nil }
-        p.proteinTarget = protein.flatMap { $0 > 0 ? $0 : nil }
+        // Also when yours only arrived from the other device after this opened empty.
+        let edits = FormEdits(was: initial, now: currentSnapshot)
+        if edits.changed(\.diet) { p.diet = diet.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if edits.changed(\.dislikes) { p.dislikes = dislikes.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if edits.changed(\.people) { p.people = people }
+        if edits.changed(\.kcal) { p.kcalTarget = kcal.flatMap { $0 > 0 ? $0 : nil } }
+        if edits.changed(\.protein) { p.proteinTarget = protein.flatMap { $0 > 0 ? $0 : nil } }
         p.updatedAt = .now
         try? context.save()
         dismiss()

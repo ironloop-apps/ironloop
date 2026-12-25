@@ -7,6 +7,8 @@ import SwiftData
 @MainActor
 enum DueCalendar {
     private static let store = EKEventStore()
+    /// The items this device has put in the calendar.
+    private static let knownKey = "dues.inCalendar"
 
     static var isUITesting: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
 
@@ -20,9 +22,16 @@ enum DueCalendar {
         } else {
             guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return }
         }
-        let items = (try? context.fetch(FetchDescriptor<DueItem>())) ?? []
+        guard let items = try? context.fetch(FetchDescriptor<DueItem>()) else { return }
         var tagged: [URL: [EKEvent]]?
         for item in items { sync(item, tagged: &tagged) }
+        // One deleted on another device leaves its event here, still sounding its alarms.
+        let ids = items.map(\.id.uuidString)
+        for id in SyncLogic.gone(known: UserDefaults.standard.stringArray(forKey: knownKey) ?? [], now: ids) {
+            guard let url = URL(string: "ironloop://due/\(id)") else { continue }
+            for e in taggedEvents(url, &tagged) { try? store.remove(e, span: .thisEvent, commit: true) }
+        }
+        UserDefaults.standard.set(ids, forKey: knownKey)
         try? context.save()
     }
 
@@ -46,6 +55,10 @@ enum DueCalendar {
     private static func events(for item: DueItem, tagged: inout [URL: [EKEvent]]?) -> [EKEvent] {
         let local = item.eventIDs.compactMap { store.event(withIdentifier: $0) }
         guard local.isEmpty, let url = link(for: item) else { return local }
+        return taggedEvents(url, &tagged)
+    }
+
+    private static func taggedEvents(_ url: URL, _ tagged: inout [URL: [EKEvent]]?) -> [EKEvent] {
         if tagged == nil {
             let cal = Calendar.current
             let start = cal.date(byAdding: .month, value: -6, to: .now) ?? .now

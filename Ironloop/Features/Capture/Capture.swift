@@ -77,7 +77,9 @@ enum CaptureLists {
     static func seedIfNeeded(_ context: ModelContext, force: Bool = false) {
         if !force, UserDefaults.standard.bool(forKey: flag) { return }
         let existing = (try? context.fetch(FetchDescriptor<CaptureList>())) ?? []
-        for (i, b) in CaptureBucket.allCases.enumerated() where !existing.contains(where: { $0.key == b.rawValue }) {
+        let all = CaptureBucket.allCases
+        for i in SyncLogic.listsToSeed(all.map(\.rawValue), existing: existing.map(\.key), inbox: CaptureBucket.inbox.rawValue) {
+            let b = all[i]
             context.insert(CaptureList(key: b.rawValue, name: b.title, symbol: b.symbol, order: i))
         }
         try? context.save()

@@ -26,6 +26,54 @@ final class SyncLogicTests: XCTestCase {
         XCTAssertEqual(extras([Rec(key: nil, score: 0, tag: "x"), Rec(key: nil, score: 5, tag: "y")]), [])
     }
 
+    /// Both ticked the same dose offline; each device lists its own first. If both tidied, each would
+    /// delete the other's and none would be left.
+    func testOneDeviceTidiesSoOneCopyIsLeft() {
+        let phone = Rec(key: "dose", score: 2, tag: "phone"), pad = Rec(key: "dose", score: 2, tag: "pad")
+        XCTAssertEqual(Set(extras([phone, pad]) + extras([pad, phone])), ["phone", "pad"])
+        let deleted = (SyncLogic.tidiesHere(isPad: false) ? extras([phone, pad]) : [])
+            + (SyncLogic.tidiesHere(isPad: true) ? extras([pad, phone]) : [])
+        XCTAssertEqual(deleted, ["pad"])
+    }
+
+    func testChangedListWinsOverFreshDefault() {
+        let fresh = SyncLogic.listScore(renamed: false, newSymbol: false, moved: false)
+        let moved = SyncLogic.listScore(renamed: false, newSymbol: false, moved: true)
+        XCTAssertGreaterThan(moved, fresh)
+        XCTAssertGreaterThan(SyncLogic.listScore(renamed: true, newSymbol: false, moved: false),
+                             SyncLogic.listScore(renamed: false, newSymbol: true, moved: true))
+    }
+
+    func testDeletedListDoesNotComeBackWithANewDevice() {
+        let all = ["inbox", "todo", "idea"]
+        XCTAssertEqual(SyncLogic.listsToSeed(all, existing: [], inbox: "inbox"), [0, 1, 2])
+        XCTAssertEqual(SyncLogic.listsToSeed(all, existing: ["inbox", "todo"], inbox: "inbox"), [])
+        XCTAssertEqual(SyncLogic.listsToSeed(all, existing: ["list.own"], inbox: "inbox"), [0, 1, 2])
+    }
+
+    func testTwoCardsBecomeOneWithoutLosingAnything() {
+        XCTAssertEqual(SyncLogic.joined("Penicillin", "Dust"), "Penicillin\nDust")
+        XCTAssertEqual(SyncLogic.joined("Penicillin, dust", "penicillin"), "Penicillin, dust")
+        XCTAssertEqual(SyncLogic.joined("dust", "Dust and nuts"), "Dust and nuts")
+        XCTAssertEqual(SyncLogic.joined(" ", "Dust"), "Dust")
+        XCTAssertEqual(SyncLogic.joined("Dust", ""), "Dust")
+        XCTAssertEqual(SyncLogic.filled("", "O+"), "O+")
+        XCTAssertEqual(SyncLogic.filled("A+", "O+"), "A+")
+    }
+
+    func testFormSavesOnlyWhatWasChanged() {
+        struct Form { var name: String; var amount: Int? }
+        let edits = FormEdits(was: Form(name: "Soap", amount: 3), now: Form(name: "Soap bar", amount: 3))
+        XCTAssertTrue(edits.changed(\.name))
+        XCTAssertFalse(edits.changed(\.amount))
+        XCTAssertTrue(FormEdits(was: nil, now: Form(name: "", amount: nil)).changed(\.amount))
+    }
+
+    func testBillDeletedElsewhereIsNoticed() {
+        XCTAssertEqual(SyncLogic.gone(known: ["a", "b"], now: ["b", "c"]), ["a"])
+        XCTAssertEqual(SyncLogic.gone(known: [], now: ["b"]), [])
+    }
+
     func testUntouchedSeedDayLosesToEditedOne() {
         let template = (name: "Full body A", exerciseIDs: ["squat", "bench"])
         let seed = SyncLogic.dayScore(name: "Full body A", exerciseIDs: ["squat", "bench"], template: template)

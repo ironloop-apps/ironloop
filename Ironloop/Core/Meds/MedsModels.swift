@@ -18,6 +18,8 @@ final class Medication {
     var endDate: Date?
     /// Units left (tablets, capsules...). Nil when not tracked.
     var stock: Int?
+    /// The doses already taken off `stock`, see `DoseStock`. Always saved together with it.
+    var stockDoses: String?
     /// Units used per dose.
     var unitsPerDose: Int = 1
     var refillWarnDays: Int = 5
@@ -41,7 +43,8 @@ final class Medication {
     }
 }
 
-/// One scheduled dose that was taken or skipped. Missing entries mean not yet taken.
+/// One scheduled dose that was taken or skipped. Missing entries mean not yet taken. One that was
+/// undone since may still be here: read them through `standing`.
 @Model
 final class DoseLog {
     var id: UUID = UUID()
@@ -49,18 +52,149 @@ final class DoseLog {
     var scheduledFor: Date = Date()
     var takenAt: Date?
     var skipped: Bool = false
+    /// When it was logged, see `DoseMark`. Optional: records from older versions have none.
+    var loggedAt: Date?
 
-    init(medicationID: UUID, scheduledFor: Date, takenAt: Date? = nil, skipped: Bool = false) {
+    init(medicationID: UUID, scheduledFor: Date, takenAt: Date? = nil, skipped: Bool = false, loggedAt: Date? = nil) {
         self.medicationID = medicationID
         self.scheduledFor = scheduledFor
         self.takenAt = takenAt
         self.skipped = skipped
+        self.loggedAt = loggedAt
+    }
+
+    var mark: DoseMark { DoseMark(takenAt: takenAt, skipped: skipped, loggedAt: loggedAt) }
+
+    /// The logs that no later undo covers. A copy of an undone dose can still come in from another
+    /// device, and is there until `DoseSync.settle` clears it.
+    static func standing(_ logs: [DoseLog], _ undos: [DoseUndo]) -> [DoseLog] {
+        guard !undos.isEmpty else { return logs }
+        let undone = Dictionary(undos.map { (DoseSlot(med: $0.medicationID, time: $0.scheduledFor), $0.at) }, uniquingKeysWith: max)
+        return logs.filter { $0.mark.stands(undone: undone[DoseSlot(med: $0.medicationID, time: $0.scheduledFor)]) }
+    }
+
+    /// The standing logs of doses scheduled from `from` on, latest first.
+    @MainActor
+    static func standing(from: Date = .distantPast, context: ModelContext) -> [DoseLog] {
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from },
+                                                                sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)]))) ?? []
+        return standing(logs, (try? context.fetch(FetchDescriptor<DoseUndo>())) ?? [])
     }
 
     /// The record that counts out of all those of one dose, see `SyncLogic.dose`.
     static func counting(_ logs: [DoseLog]) -> DoseLog? {
         SyncLogic.dose(logs, taken: { $0.takenAt != nil }, skipped: { $0.skipped })
     }
+}
+
+/// A dose that was marked and then undone. A record of its own, which older versions of the app
+/// don't know and so can't tidy away as an empty duplicate.
+@Model
+final class DoseUndo {
+    var id: UUID = UUID()
+    var medicationID: UUID = UUID()
+    var scheduledFor: Date = Date()
+    var at: Date = Date()
+
+    init(medicationID: UUID, scheduledFor: Date, at: Date) {
+        self.medicationID = medicationID
+        self.scheduledFor = scheduledFor
+        self.at = at
+    }
+}
+
+/// Which dose a record is about.
+struct DoseSlot: Hashable {
+    let med: UUID
+    let time: Date
+}
+
+/// Puts `DoseRecords` and `DoseStock` to work on the stored records.
+@MainActor
+enum DoseSync {
+    /// How far back the stock follows what comes in.
+    private static func window(_ now: Date) -> Date { Calendar.current.date(byAdding: .day, value: -14, to: now) ?? now }
+
+    /// Clears what an undo covers and brings the stock in line. Runs on every device, after every
+    /// sync and whenever the app comes forward.
+    static func settle(context: ModelContext, now: Date = .now) {
+        var undos = (try? context.fetch(FetchDescriptor<DoseUndo>())) ?? []
+        var changed = false
+        // By now every device has long heard of it.
+        let old = now.addingTimeInterval(-90 * 86_400)
+        for u in undos where u.scheduledFor < old {
+            context.delete(u)
+            changed = true
+        }
+        undos.removeAll { $0.scheduledFor < old }
+
+        let since = window(now), from = min(since, undos.map(\.scheduledFor).min() ?? since)
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from }))) ?? []
+        let logsBySlot = Dictionary(grouping: logs) { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }
+        let undosBySlot = Dictionary(grouping: undos) { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }
+        var doses: [UUID: [Date: DoseRecords]] = [:]
+        for slot in Set(logsBySlot.keys).union(undosBySlot.keys) {
+            let l = logsBySlot[slot] ?? [], u = undosBySlot[slot] ?? []
+            let records = DoseRecords(marks: l.map(\.mark), undos: u.map(\.at))
+            doses[slot.med, default: [:]][slot.time] = records
+            if replace(l, u, with: records.tidied(), slot: slot, context: context) { changed = true }
+        }
+        for med in (try? context.fetch(FetchDescriptor<Medication>())) ?? [] where med.stock != nil || med.stockDoses != nil {
+            if note(med.doseStock.settled(doses[med.id] ?? [:], units: med.unitsPerDose, since: since), on: med) { changed = true }
+        }
+        if changed { try? context.save() }
+    }
+
+    /// Writes only the difference. Returns whether there was one.
+    @discardableResult
+    static func replace(_ logs: [DoseLog], _ undos: [DoseUndo], with new: DoseRecords, slot: DoseSlot, context: ModelContext) -> Bool {
+        let oldMarks = logs.map(\.mark), oldUndos = undos.map(\.at)
+        let dropLogs = logs.filter { !new.marks.contains($0.mark) }, dropUndos = undos.filter { !new.undos.contains($0.at) }
+        let addMarks = new.marks.filter { !oldMarks.contains($0) }, addUndos = new.undos.filter { !oldUndos.contains($0) }
+        for l in dropLogs { context.delete(l) }
+        for u in dropUndos { context.delete(u) }
+        for m in addMarks {
+            context.insert(DoseLog(medicationID: slot.med, scheduledFor: slot.time, takenAt: m.takenAt, skipped: m.skipped, loggedAt: m.loggedAt))
+        }
+        for at in addUndos { context.insert(DoseUndo(medicationID: slot.med, scheduledFor: slot.time, at: at)) }
+        return !(dropLogs.isEmpty && dropUndos.isEmpty && addMarks.isEmpty && addUndos.isEmpty)
+    }
+
+    /// Every dose of a medicine the stock may still follow.
+    private static func doses(of med: Medication, from: Date, context: ModelContext) -> [Date: DoseRecords] {
+        let id = med.id
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
+        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
+        var out: [Date: DoseRecords] = [:]
+        for l in logs { out[l.scheduledFor, default: DoseRecords()].marks.append(l.mark) }
+        for u in undos { out[u.scheduledFor, default: DoseRecords()].undos.append(u.at) }
+        return out
+    }
+
+    /// The stock after one tap. Before the records themselves are changed.
+    static func moveStock(of med: Medication, at time: Date, from before: DoseRecords, to after: DoseRecords, now: Date, context: ModelContext) {
+        guard med.stock != nil else { return }
+        let since = window(now)
+        note(med.doseStock.moved(at: time, from: before, to: after, others: doses(of: med, from: since, context: context),
+                                 units: med.unitsPerDose, since: since), on: med)
+    }
+
+    /// You counted them yourself: everything taken until now is already off that number.
+    static func stockCounted(_ stock: Int?, of med: Medication, now: Date = .now, context: ModelContext) {
+        note(DoseStock(left: stock).settled(doses(of: med, from: window(now), context: context), units: med.unitsPerDose, since: window(now)), on: med)
+    }
+
+    @discardableResult
+    private static func note(_ new: DoseStock, on med: Medication) -> Bool {
+        guard new != med.doseStock else { return false }
+        med.stock = new.left
+        med.stockDoses = new.saved
+        return true
+    }
+}
+
+extension Medication {
+    var doseStock: DoseStock { DoseStock(left: stock, saved: stockDoses) }
 }
 
 extension MedLogic {

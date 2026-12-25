@@ -74,7 +74,7 @@ struct DoctorSummaryView: View {
         let cal = Calendar.current
         let days = 30
         let from = cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: now)) ?? now
-        let logs = all(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from }))
+        let logs = DoseLog.standing(all(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from })), all(FetchDescriptor<DoseUndo>()))
         let meds = all(FetchDescriptor<Medication>(sortBy: [SortDescriptor(\.name)]))
         // A course that has run its length counts as stopped even before the app has closed it.
         func isCurrent(_ m: Medication) -> Bool { m.isActive && !MedLogic.courseEnded(end: m.endDate, now: now) }

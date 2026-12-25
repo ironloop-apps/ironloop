@@ -1,0 +1,397 @@
+import XCTest
+@testable import Ironloop
+
+/// One dose on two devices, in every order that matters. Times are minutes on one clock.
+final class DoseRecordsTests: XCTestCase {
+    private static let slot = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let since = slot.addingTimeInterval(-14 * 86_400)
+    private static func at(_ minute: Double) -> Date { slot.addingTimeInterval(minute * 60) }
+
+    /// What iCloud does with records: one added anywhere is everywhere, one deleted anywhere is gone.
+    /// The medicine itself is one record: the last device to send it wins, stock and noted doses together.
+    private struct Device: Equatable {
+        var logs: Set<DoseMark> = [], undos: Set<Date> = []
+        var goneLogs: Set<DoseMark> = [], goneUndos: Set<Date> = []
+        var stock = DoseStock(left: 10, counted: [])
+
+        var records: DoseRecords { DoseRecords(marks: Array(logs), undos: Array(undos)) }
+        var state: String {
+            guard let c = records.current else { return "open" }
+            return c.takenAt != nil ? "taken" : "skipped"
+        }
+
+        mutating func write(_ new: DoseRecords) {
+            goneLogs.formUnion(logs.subtracting(new.marks))
+            goneUndos.formUnion(undos.subtracting(new.undos))
+            logs = Set(new.marks)
+            undos = Set(new.undos)
+        }
+
+        mutating func tap(_ action: DoseRecords.Action, _ minute: Double) {
+            let when = DoseRecordsTests.at(minute), before = records
+            guard let after = before.after(action, when: when, now: when) else { return }
+            stock = stock.moved(at: DoseRecordsTests.slot, from: before, to: after, others: [:], units: 1, since: DoseRecordsTests.since)
+            write(after)
+        }
+
+        mutating func settle() {
+            stock = stock.settled([DoseRecordsTests.slot: records], units: 1, since: DoseRecordsTests.since)
+            write(records.tidied())
+        }
+
+        // The version before undos were kept: it knows neither `DoseUndo`, `loggedAt` nor `stockDoses`.
+        var oldState: String {
+            let l = SyncLogic.dose(Array(logs), taken: { $0.takenAt != nil }, skipped: \.skipped)
+            return l?.takenAt != nil ? "taken" : l?.skipped == true ? "skipped" : "open"
+        }
+        mutating func oldTake(_ minute: Double) {
+            guard oldState != "taken" else { return }
+            goneLogs.formUnion(logs)
+            logs = [DoseMark(takenAt: DoseRecordsTests.at(minute))]
+            stock.left! -= 1
+        }
+        mutating func oldUndo() {
+            if oldState == "taken" { stock.left! += 1 }
+            goneLogs.formUnion(logs)
+            logs = []
+        }
+        mutating func oldTidy() {
+            for l in SyncLogic.extras(Array(logs), key: { _ in 0 }, score: { SyncLogic.doseScore(taken: $0.takenAt != nil, skipped: $0.skipped) }) {
+                logs.remove(l)
+                goneLogs.insert(l)
+            }
+        }
+    }
+
+    private static func merge(_ a: inout Device, _ b: inout Device, stockOf last: Device) {
+        let goneLogs = a.goneLogs.union(b.goneLogs), goneUndos = a.goneUndos.union(b.goneUndos)
+        let all = Device(logs: a.logs.union(b.logs).subtracting(goneLogs), undos: a.undos.union(b.undos).subtracting(goneUndos),
+                         goneLogs: goneLogs, goneUndos: goneUndos, stock: last.stock)
+        a = all
+        b = all
+    }
+
+    /// Syncs, with either device's medicine arriving last, and checks both devices before and after tidying.
+    private func check(_ start: (inout Device, inout Device) -> Void, _ state: String, stock: Int, _ note: String = "", line: UInt = #line) {
+        for phoneLast in [true, false] {
+            var phone = Device(), pad = Device()
+            start(&phone, &pad)
+            Self.merge(&phone, &pad, stockOf: phoneLast ? phone : pad)
+            XCTAssertEqual(phone.state, state, "as it arrives \(note)", line: line)
+            for _ in 0..<2 {
+                phone.settle()
+                pad.settle()
+                Self.merge(&phone, &pad, stockOf: phoneLast ? phone : pad)
+                XCTAssertEqual(phone.state, state, note, line: line)
+                XCTAssertEqual(phone.stock.left, stock, "stock, phone last: \(phoneLast) \(note)", line: line)
+            }
+        }
+    }
+
+    private static func sync(_ a: inout Device, _ b: inout Device, last: Device) {
+        merge(&a, &b, stockOf: last)
+        a.settle()
+        b.settle()
+    }
+
+    // MARK: Orders of events
+
+    func testTakenHereThenUndoneThereAfterSyncing() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            Self.sync(&phone, &pad, last: phone)
+            XCTAssertEqual(pad.stock.left, 9)
+            pad.tap(.undo, 5)
+        }, "open", stock: 10)
+    }
+
+    /// The gap this is about: the undo knew only its own copy.
+    func testUndoCoversACopyThatArrivesLater() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            pad.tap(.take, 2)
+            pad.tap(.undo, 5)
+        }, "open", stock: 10)
+    }
+
+    func testTakenAndUndoneBeforeAnySync() {
+        check({ phone, _ in
+            phone.tap(.take, 0)
+            phone.tap(.undo, 1)
+        }, "open", stock: 10)
+    }
+
+    func testTakenAfterAnUndoElsewhereStands() {
+        check({ phone, pad in
+            pad.tap(.take, 0)
+            pad.tap(.undo, 5)
+            phone.tap(.take, 6)
+        }, "taken", stock: 9)
+    }
+
+    func testTakenAgainAfterAnUndo() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            Self.sync(&phone, &pad, last: phone)
+            phone.tap(.undo, 2)
+            Self.sync(&phone, &pad, last: phone)
+            pad.tap(.take, 3)
+        }, "taken", stock: 9)
+    }
+
+    /// Both undid it, then one took it after all: the other's undo comes in late, the dose stands.
+    func testUndoneOnBothThenTakenOnOne() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            Self.sync(&phone, &pad, last: phone)
+            pad.tap(.undo, 2)
+            phone.tap(.undo, 3)
+            phone.tap(.take, 4)
+        }, "taken", stock: 9)
+    }
+
+    func testBothTookItThenOneUndidIt() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            pad.tap(.take, 1)
+            Self.sync(&phone, &pad, last: pad)
+            XCTAssertEqual(phone.stock.left, 9)
+            phone.tap(.undo, 5)
+        }, "open", stock: 10)
+    }
+
+    func testBothTookIt() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            pad.tap(.take, 1)
+        }, "taken", stock: 9)
+    }
+
+    func testBothUndidIt() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            Self.sync(&phone, &pad, last: phone)
+            phone.tap(.undo, 2)
+            pad.tap(.undo, 3)
+        }, "open", stock: 10)
+    }
+
+    func testTakenHereSkippedThere() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            pad.tap(.skip, 5)
+        }, "taken", stock: 9, "no undo between: taken wins, as before")
+    }
+
+    func testSkippedAfterAnUndoStands() {
+        check({ phone, pad in
+            phone.tap(.take, 0)
+            pad.tap(.take, 1)
+            pad.tap(.undo, 2)
+            pad.tap(.skip, 3)
+        }, "skipped", stock: 10, "the phone's copy is from before the undo")
+        check({ phone, pad in
+            phone.tap(.skip, 6)
+            pad.tap(.take, 1)
+            pad.tap(.undo, 2)
+        }, "skipped", stock: 10)
+    }
+
+    func testSkippedThereThenUndoneHere() {
+        check({ phone, pad in
+            phone.tap(.skip, 0)
+            pad.tap(.take, 1)
+            pad.tap(.undo, 2)
+        }, "open", stock: 10)
+    }
+
+    func testSkippedThenTaken() {
+        check({ phone, pad in
+            phone.tap(.skip, 0)
+            Self.sync(&phone, &pad, last: phone)
+            pad.tap(.take, 1)
+        }, "taken", stock: 9)
+    }
+
+    /// A day offline, long after the other device tidied everything away.
+    func testOfflineForDays() {
+        check({ phone, pad in
+            pad.tap(.take, 1)
+            pad.tap(.undo, 5)
+            for _ in 0..<5 { pad.settle() }
+            phone.tap(.take, 0)
+        }, "open", stock: 10)
+    }
+
+    /// Both tidy at the same moment, from what each has: the last word is never what goes.
+    func testBothTidyAtOnce() {
+        var phone = Device(), pad = Device()
+        phone.tap(.take, 0)
+        pad.tap(.take, 1)
+        pad.tap(.undo, 2)
+        phone.tap(.undo, 3)
+        phone.tap(.take, 4)
+        Self.merge(&phone, &pad, stockOf: pad)
+        var again = pad
+        phone.settle()
+        again.settle()
+        XCTAssertEqual(phone, again)
+        Self.merge(&phone, &again, stockOf: phone)
+        XCTAssertEqual(phone.state, "taken")
+        XCTAssertEqual(phone.stock.left, 9)
+        XCTAssertEqual(phone.logs.count, 1)
+        XCTAssertEqual(phone.undos, [])
+    }
+
+    /// Every run of three taps by either device, syncing or not after each: the last tap that changed
+    /// something decides, unless one device took it and the other skipped it, not knowing.
+    func testEveryShortSequence() {
+        let actions: [DoseRecords.Action] = [.take, .skip, .undo]
+        for code in 0..<(12 * 12 * 12) {
+            var phone = Device(), pad = Device()
+            var c = code, n = 0.0, note = ""
+            var last: DoseRecords.Action?, sawSkip = false
+            for _ in 0..<3 {
+                let action = actions[c % 3], onPhone = (c / 3) % 2 == 0, syncs = (c / 6) % 2 == 0
+                c /= 12
+                n += 1
+                note += "\(onPhone ? "phone" : "pad") \(action)\(syncs ? ", sync; " : "; ")"
+                let before = onPhone ? phone.records : pad.records
+                if onPhone { phone.tap(action, n) } else { pad.tap(action, n) }
+                if (onPhone ? phone.records : pad.records) != before { last = action }
+                if action == .skip { sawSkip = true }
+                if syncs { Self.sync(&phone, &pad, last: onPhone ? phone : pad) }
+            }
+            for stockOf in [phone, pad] {
+                var a = phone, b = pad
+                Self.sync(&a, &b, last: stockOf)
+                XCTAssertEqual(a.state, b.state, note)
+                XCTAssertEqual(a.stock.left, a.state == "taken" ? 9 : 10, note)
+                switch last {
+                case .take: XCTAssertEqual(a.state, "taken", note)
+                case .undo: XCTAssertEqual(a.state, "open", note)
+                case .skip: XCTAssertNotEqual(a.state, "open", note)
+                case nil: XCTAssertEqual(a.state, "open", note)
+                }
+                if !sawSkip { XCTAssertNotEqual(a.state, "skipped", note) }
+            }
+        }
+    }
+
+    // MARK: One device still on an older version
+
+    func testOldVersionCantTidyTheUndoAway() {
+        var phone = Device(), pad = Device()
+        phone.oldTake(0)
+        pad.tap(.take, 1)
+        pad.tap(.undo, 5)
+        Self.merge(&phone, &pad, stockOf: phone)
+        phone.oldTidy()
+        pad.settle()
+        Self.merge(&phone, &pad, stockOf: pad)
+        XCTAssertEqual(pad.state, "open")
+        XCTAssertEqual(phone.oldState, "open", "the old version shows it too, once the new one has tidied")
+    }
+
+    func testOldVersionsStockIsNotCountedTwice() {
+        var phone = Device(), pad = Device()
+        phone.oldTake(0)
+        Self.merge(&phone, &pad, stockOf: phone)
+        pad.settle()
+        XCTAssertEqual(pad.stock.left, 9)
+        pad.tap(.undo, 2)
+        XCTAssertEqual(pad.stock.left, 10)
+        pad.tap(.take, 3)
+        Self.merge(&phone, &pad, stockOf: pad)
+        XCTAssertEqual(phone.oldState, "taken")
+        phone.oldUndo()
+        Self.merge(&phone, &pad, stockOf: phone)
+        pad.settle()
+        XCTAssertEqual(pad.state, "open")
+        XCTAssertEqual(pad.stock.left, 10)
+        pad.tap(.take, 9)
+        XCTAssertEqual(pad.stock.left, 9)
+    }
+
+    func testBothTookItOneInAnOldVersion() {
+        for phoneLast in [true, false] {
+            var phone = Device(), pad = Device()
+            phone.oldTake(0)
+            pad.tap(.take, 1)
+            Self.merge(&phone, &pad, stockOf: phoneLast ? phone : pad)
+            pad.settle()
+            XCTAssertEqual(pad.stock.left, 9)
+        }
+    }
+
+    func testSkipFromAnOldVersionStands() {
+        XCTAssertTrue(DoseMark(skipped: true).stands(undone: Self.at(0)))
+        XCTAssertFalse(DoseMark().stands(undone: Self.at(0)))
+        // An old version changes the record it finds: when it was taken is what counts.
+        let changed = DoseMark(takenAt: Self.at(6), loggedAt: Self.at(1))
+        XCTAssertTrue(changed.stands(undone: Self.at(3)))
+        XCTAssertFalse(changed.notesStock)
+    }
+
+    // MARK: Taps
+
+    func testAWidgetTapHandledLateDoesNotBeatALaterUndo() {
+        let undone = DoseRecords(undos: [Self.at(5)])
+        XCTAssertNil(undone.after(.take, when: Self.at(1), now: Self.at(60)))
+        XCTAssertEqual(undone.after(.take, when: Self.at(7), now: Self.at(60))?.current?.takenAt, Self.at(7))
+    }
+
+    /// The other device's clock is a little ahead: a tap now is still the later one.
+    func testClocksThatDisagree() {
+        let undone = DoseRecords(undos: [Self.at(5)])
+        XCTAssertEqual(undone.after(.take, when: Self.at(4), now: Self.at(4))?.isTaken, true)
+        let taken = DoseRecords(marks: [DoseMark(takenAt: Self.at(5), loggedAt: Self.at(5))])
+        let after = taken.after(.undo, when: Self.at(4), now: Self.at(4))
+        XCTAssertEqual(after.map { DoseRecords(marks: taken.marks, undos: $0.undos).current == nil }, true)
+    }
+
+    func testTapsThatChangeNothing() {
+        let t = Self.at(0), later = Self.at(1)
+        XCTAssertNil(DoseRecords().after(.undo, when: t, now: t))
+        XCTAssertNil(DoseRecords(marks: [DoseMark(takenAt: t)]).after(.take, when: later, now: later))
+        XCTAssertNil(DoseRecords(marks: [DoseMark(skipped: true)]).after(.skip, when: later, now: later))
+    }
+
+    // MARK: Stock
+
+    /// Each device took another medicine time offline: only one device's number survives.
+    func testDifferentDosesOnTwoDevices() {
+        let evening = Self.slot.addingTimeInterval(12 * 3600)
+        func taken(_ t: Date) -> DoseRecords { DoseRecords(marks: [DoseMark(takenAt: t, loggedAt: t)]) }
+        let phone = DoseStock(left: 9, counted: [DoseStock.slot(Self.slot)])
+        let both = phone.settled([Self.slot: taken(Self.slot), evening: taken(evening)], units: 1, since: Self.since)
+        XCTAssertEqual(both.left, 8)
+        XCTAssertEqual(both.settled([Self.slot: taken(Self.slot), evening: taken(evening)], units: 1, since: Self.since), both)
+    }
+
+    func testStockNeverNotedIsRightAsItIs() {
+        let taken = DoseRecords(marks: [DoseMark(takenAt: Self.slot, loggedAt: Self.slot)])
+        let s = DoseStock(left: 10, saved: nil).settled([Self.slot: taken], units: 2, since: Self.since)
+        XCTAssertEqual(s, DoseStock(left: 10, counted: [DoseStock.slot(Self.slot)]))
+        XCTAssertEqual(DoseStock(left: nil, saved: "1").settled([Self.slot: taken], units: 2, since: Self.since), DoseStock(left: nil))
+    }
+
+    func testStockWaitsForARecordStillOnItsWay() {
+        let s = DoseStock(left: 9, counted: [DoseStock.slot(Self.slot)])
+        XCTAssertEqual(s.settled([:], units: 1, since: Self.since), s)
+    }
+
+    func testStockForgetsOldDoses() {
+        let old = Self.since.addingTimeInterval(-2 * 86_400)
+        let taken = DoseRecords(marks: [DoseMark(takenAt: old, loggedAt: old)])
+        XCTAssertEqual(DoseStock(left: 9, counted: [DoseStock.slot(old)]).settled([old: taken], units: 1, since: Self.since),
+                       DoseStock(left: 9, counted: []))
+    }
+
+    func testStockSavesAsText() {
+        XCTAssertEqual(DoseStock(left: 3, counted: [20, 5]).saved, "5,20")
+        XCTAssertEqual(DoseStock(left: 3, saved: "5,20"), DoseStock(left: 3, counted: [5, 20]))
+        XCTAssertEqual(DoseStock(left: 3, saved: ""), DoseStock(left: 3, counted: []))
+        XCTAssertNil(DoseStock(left: 3).saved)
+    }
+}

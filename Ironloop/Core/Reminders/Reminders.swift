@@ -7,44 +7,30 @@ import UserNotifications
 /// Logging a dose, shared by the Meds screen and the reminder buttons.
 @MainActor
 enum MedActions {
-    enum Action { case take, skip, undo }
+    typealias Action = DoseRecords.Action
 
-    static func apply(_ action: Action, med: Medication, scheduled: Date, context: ModelContext) {
-        let id = med.id
-        // Two for a moment, when both devices logged it offline: undoing or skipping means both.
-        let found = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
-        let existing = DoseLog.counting(found)
-        let log = existing ?? {
-            let l = DoseLog(medicationID: id, scheduledFor: scheduled)
-            context.insert(l)
-            return l
-        }()
-        let wasTaken = log.takenAt != nil
-        switch action {
-        case .take:
-            if wasTaken { return }
-            log.takenAt = .now
-            log.skipped = false
-            if let s = med.stock {
-                med.stock = max(0, s - med.unitsPerDose)
-                let perDay = med.schedule.dosesPerDay
-                let before = MedLogic.daysLeft(stock: s, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
-                let after = MedLogic.daysLeft(stock: med.stock, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
-                // Running out soon: put it on the shopping list once.
-                if before > med.refillWarnDays, after <= med.refillWarnDays { Shopping.add(med.name, context: context) }
-            }
-        case .skip:
-            if wasTaken, let s = med.stock { med.stock = s + med.unitsPerDose }
-            for l in found where l !== log { l.takenAt = nil; l.skipped = true }
-            log.takenAt = nil
-            log.skipped = true
-        case .undo:
-            if wasTaken, let s = med.stock { med.stock = s + med.unitsPerDose }
-            for l in found where l !== log { context.delete(l) }
-            context.delete(log)
+    /// `when` is the tap itself; a widget's can be handled later. Returns whether anything changed.
+    @discardableResult
+    static func apply(_ action: Action, med: Medication, scheduled: Date, when: Date = .now, context: ModelContext) -> Bool {
+        let id = med.id, now = Date()
+        // Several for a moment, when both devices logged it offline: a tap is about all of them.
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
+        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
+        let before = DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at))
+        guard let after = before.after(action, when: min(when, now), now: now) else { return false }
+        let had = med.stock
+        DoseSync.moveStock(of: med, at: scheduled, from: before, to: after, now: now, context: context)
+        DoseSync.replace(logs, undos, with: after, slot: DoseSlot(med: id, time: scheduled), context: context)
+        if action == .take, let had {
+            let perDay = med.schedule.dosesPerDay
+            let before = MedLogic.daysLeft(stock: had, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
+            let after = MedLogic.daysLeft(stock: med.stock, unitsPerDose: med.unitsPerDose, dosesPerDay: perDay) ?? .max
+            // Running out soon: put it on the shopping list once.
+            if before > med.refillWarnDays, after <= med.refillWarnDays { Shopping.add(med.name, context: context) }
         }
         try? context.save()
         MedNotifier.reschedule(context: context)
+        return true
     }
 }
 
@@ -181,8 +167,8 @@ enum Reminders {
             let ids = tap.meds
             var meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter { ids.contains($0.id) }
             // One you already logged, here or on another device, keeps what you logged.
-            let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor == scheduled }))) ?? []
-            let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map(\.medicationID))
+            let logs = DoseLog.standing(from: scheduled, context: context)
+            let logged = Set(logs.filter { $0.scheduledFor == scheduled && ($0.takenAt != nil || $0.skipped) }.map(\.medicationID))
             meds.removeAll { logged.contains($0.id) }
             switch tap.action {
             case "taken" where DoseWindow.isMissed(scheduled, at: .now):

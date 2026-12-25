@@ -56,7 +56,7 @@ enum WidgetSync {
         // Last night's late dose can still be taken just after midnight.
         let lastNight = now.addingTimeInterval(-DoseWindow.grace)
         let from = min(today, lastNight)
-        let logs = (try? ctx.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from }))) ?? []
+        let logs = DoseLog.standing(from: from, context: ctx)
         s.hasMeds = !meds.isEmpty
         for day in (-1..<WidgetSnapshot.horizonDays).compactMap({ cal.date(byAdding: .day, value: $0, to: today) }) {
             for m in meds {
@@ -148,9 +148,9 @@ enum WidgetSync {
     static func apply(_ action: WidgetAction, context ctx: ModelContext) {
         let cal = Calendar.current
         switch action {
-        case let .takeDose(medID, time, _):
+        case let .takeDose(medID, time, at):
             if let med = try? ctx.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == medID })).first {
-                MedActions.apply(.take, med: med, scheduled: time, context: ctx)
+                MedActions.apply(.take, med: med, scheduled: time, when: at, context: ctx)
             }
         case let .takeDue(at):
             takeDue(at: at, context: ctx)
@@ -180,7 +180,7 @@ enum WidgetSync {
     @discardableResult
     static func takeDue(at now: Date = .now, context ctx: ModelContext) -> (taken: [MedLogic.Marked], missed: [MedLogic.Marked]) {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
-        let logs = (try? ctx.fetch(FetchDescriptor<DoseLog>())) ?? []
+        let logs = DoseLog.standing(context: ctx)
         var marked: [MedLogic.Marked] = [], missed: [MedLogic.Marked] = []
         func logged(_ med: Medication, _ t: Date) -> Bool {
             logs.contains { $0.medicationID == med.id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
@@ -192,8 +192,9 @@ enum WidgetSync {
             for t in MedLogic.dueNow(med.schedule, addedAt: med.createdAt, now: now) {
                 if logged(med, t) { continue }
                 // Same path as the Meds screen: stock, shopping list, snoozes and notifications stay in step.
-                MedActions.apply(.take, med: med, scheduled: t, context: ctx)
-                marked.append(.init(name: med.name, time: t))
+                if MedActions.apply(.take, med: med, scheduled: t, when: now, context: ctx) {
+                    marked.append(.init(name: med.name, time: t))
+                }
             }
         }
         return (marked, missed)

@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 @testable import Ironloop
 
@@ -36,5 +37,37 @@ final class GymHistoryTests: XCTestCase {
         let free = WorkoutSession(dayID: GymPlan.freeDayID, startedAt: Date().addingTimeInterval(-3600))
         free.finishedAt = .now
         XCTAssertEqual(GymHistory([done, free]).lastDayID, "A")
+    }
+}
+
+@MainActor
+final class DoseSyncTests: XCTestCase {
+    /// Another device's copy of a dose undone here comes in: it goes, and the stock is as before it.
+    func testSettleClearsALateCopy() throws {
+        let schema = Schema(AppStore.models)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = container.mainContext
+        let time = Calendar.current.startOfDay(for: .now), slot = DoseStock.slot(time)
+        let med = Medication(name: "Vitamin D3")
+        med.stock = 9
+        med.stockDoses = "\(slot)"
+        context.insert(med)
+        context.insert(DoseLog(medicationID: med.id, scheduledFor: time, takenAt: time, loggedAt: time))
+        context.insert(DoseUndo(medicationID: med.id, scheduledFor: time, at: time.addingTimeInterval(60)))
+        try context.save()
+        XCTAssertTrue(DoseLog.standing(context: context).isEmpty)
+
+        DoseSync.settle(context: context)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<DoseLog>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<DoseUndo>()), 1)
+        XCTAssertEqual(med.stock, 10)
+
+        // Taken after all: the undo has done its work.
+        let later = time.addingTimeInterval(120)
+        context.insert(DoseLog(medicationID: med.id, scheduledFor: time, takenAt: later, loggedAt: later))
+        DoseSync.settle(context: context)
+        XCTAssertEqual(DoseLog.standing(context: context).count, 1)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<DoseUndo>()), 0)
+        XCTAssertEqual(med.stock, 9)
     }
 }

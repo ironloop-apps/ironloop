@@ -208,6 +208,7 @@ struct HomeDashboard: View {
     @Query(sort: \WorkoutDay.order) private var gymDays: [WorkoutDay]
     @Query private var meds: [Medication]
     @Query private var doseLogs: [DoseLog]
+    @Query private var doseUndos: [DoseUndo]
     @Query private var cabinet: [CabinetItem]
     @Query private var dues: [DueItem]
     @Query private var habits: [Habit]
@@ -308,11 +309,12 @@ struct HomeDashboard: View {
                 MedLogic.listed(m.schedule, addedAt: m.createdAt, now: now).map { (m.id, $0) }
             }
             let doses = listed.filter { Calendar.current.isDate($0.1, inSameDayAs: now) }
-            let taken = doses.filter { id, t in doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
+            let logs = DoseLog.standing(doseLogs, doseUndos)
+            let taken = doses.filter { id, t in logs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
             // The same words and times as on the Meds screen: due now from half an hour before until
             // two hours after, then missed.
             let open = listed.filter { id, t in
-                !doseLogs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
+                !logs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
             }
             let missed = open.filter { DoseWindow.isMissed($0.1, at: now) }.count
             let due = open.filter { DoseWindow.isDue($0.1, at: now) }.count

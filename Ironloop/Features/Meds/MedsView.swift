@@ -17,6 +17,7 @@ struct MedsView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Medication.name) private var meds: [Medication]
     @Query private var logs: [DoseLog]
+    @Query private var undos: [DoseUndo]
     @State private var editing: Medication?
     @State private var adding = false
     @State private var restocking: Medication?
@@ -29,7 +30,7 @@ struct MedsView: View {
     /// Today's doses, and around midnight those next to it that can be taken now.
     private func listed(now: Date) -> [DoseItem] {
         let from = Calendar.current.startOfDay(for: now).addingTimeInterval(-DoseWindow.grace)
-        let recent = logs.filter { $0.scheduledFor >= from }
+        let recent = DoseLog.standing(logs.filter { $0.scheduledFor >= from }, undos)
         return active.flatMap { med in
             MedLogic.listed(med.schedule, addedAt: med.createdAt, now: now).map { t in
                 DoseItem(med: med, time: t, log: DoseLog.counting(recent.filter { $0.medicationID == med.id && $0.scheduledFor == t }))

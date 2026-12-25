@@ -75,6 +75,8 @@ final class CloudSync: ObservableObject {
 @MainActor
 enum SyncTidy {
     static func run(context: ModelContext) {
+        // On every device, unlike the rest: it removes only what was undone, and before copies are compared.
+        DoseSync.settle(context: context)
         guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0
         func drop<T: PersistentModel>(_ extras: [T]) {
@@ -130,6 +132,7 @@ enum SyncTidy {
     /// iCloud, so once restored everything in it is sent up again, beside what was there. The first
     /// one stays: on the restored phone that is what was restored. Runs after changes arrive.
     static func sameRecords(context: ModelContext) {
+        DoseSync.settle(context: context)
         guard SyncLogic.tidiesHere(isPad: Hardware.isPad) else { return }
         var removed = 0
         func tidy<T: PersistentModel, K: Hashable>(_ type: T.Type, _ id: (T) -> K, score: (T) -> Int = { _ in 0 }) {
@@ -139,6 +142,7 @@ enum SyncTidy {
         }
         tidy(Medication.self, { $0.id })
         tidy(DoseLog.self, { $0.id }, score: { SyncLogic.doseScore(taken: $0.takenAt != nil, skipped: $0.skipped) })
+        tidy(DoseUndo.self, { $0.id })
         tidy(CabinetItem.self, { $0.id })
         tidy(DueItem.self, { $0.id })
         tidy(Habit.self, { $0.id })

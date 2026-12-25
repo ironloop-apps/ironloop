@@ -82,7 +82,8 @@ enum AskSource {
             if !m.instructions.isEmpty { t += ". \(m.instructions)" }
             add("med\(i)", "meds", nil, t)
         }
-        let doses = SyncLogic.single(all(FetchDescriptor<DoseLog>(sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])),
+        let doses = SyncLogic.single(DoseLog.standing(all(FetchDescriptor<DoseLog>(sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])),
+                                                      all(FetchDescriptor<DoseUndo>())),
                                      key: { ReminderPlan.doseKey($0.medicationID, $0.scheduledFor) },
                                      score: { SyncLogic.doseScore(taken: $0.takenAt != nil, skipped: $0.skipped) })
         for (i, d) in doses.prefix(1500).enumerated() {

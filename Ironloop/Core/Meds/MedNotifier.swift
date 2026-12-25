@@ -28,7 +28,7 @@ enum MedNotifier {
         guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         let since = Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: .now)) ?? .now
-        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= since }))) ?? []
+        let logs = DoseLog.standing(from: since, context: context)
         let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map { ReminderPlan.doseKey($0.medicationID, $0.scheduledFor) })
         let byID = Dictionary(meds.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let plan = ReminderPlan.meds(meds.map { .init(id: $0.id, schedule: $0.schedule, createdAt: $0.createdAt) },

@@ -1,5 +1,11 @@
 import Foundation
 
+/// Which habit and day a record is about.
+struct HabitSlot: Hashable {
+    let habit: UUID
+    let day: Date
+}
+
 /// Every record of one habit on one day, from all your devices: the habit side of `DoseRecords`.
 struct HabitTicks: Hashable {
     /// When it was ticked. Nil from an older version of the app, which keeps no time.

@@ -1,5 +1,11 @@
 import Foundation
 
+/// Which dose a record is about.
+struct DoseSlot: Hashable {
+    let med: UUID
+    let time: Date
+}
+
 /// What one record says about a dose, kept free of SwiftData so it can be unit tested.
 struct DoseMark: Hashable {
     var takenAt: Date?

@@ -104,7 +104,7 @@ enum LabLogic {
     }
 }
 
-enum BodyKind: String, CaseIterable, Identifiable {
+enum BodyKind: String, Codable, CaseIterable, Identifiable {
     case weight, bloodPressure, glucose, pulse, spo2, temperature
 
     var id: String { rawValue }

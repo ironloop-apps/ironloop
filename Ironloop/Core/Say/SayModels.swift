@@ -1,0 +1,181 @@
+import Foundation
+
+/// What the server read in one sentence. It only splits and names; every decision is made here.
+struct SayRead: Codable, Equatable {
+    var entries: [SayEntry]
+}
+
+struct SayEntry: Codable, Equatable {
+    enum Kind: String, Codable { case meal, dose, workout, body, habit, bill, shopping, stock, reminder, countdown, note }
+    enum Status: String, Codable { case done, skipped, missed, planned, bought, opened, finished }
+
+    var kind: Kind
+    /// The part of the sentence it comes from.
+    var said: String = ""
+    /// The thing, in the words used for it.
+    var name: String = ""
+    /// One of the names sent along, or empty.
+    var match: String = ""
+    var status: Status = .done
+    var time_words: String?
+    var at: String?
+    var slot: String?
+    var measure: String?
+    var amount: Double?
+    var amount2: Double?
+    var unit: String?
+    var minutes: Double?
+    var km: Double?
+    var incline: Double?
+    var sets: Double?
+    var reps: Double?
+    var load: Double?
+    var load_unit: String?
+    var since: Bool?
+    var yearly: Bool?
+    var list: String?
+}
+
+extension SayRead {
+    /// An entry of a kind this version doesn't know is left out, not the whole answer.
+    init(from decoder: Decoder) throws {
+        struct Maybe: Decodable {
+            let entry: SayEntry?
+            init(from decoder: Decoder) throws { entry = try? SayEntry(from: decoder) }
+        }
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try box.decode([Maybe].self, forKey: .entries).compactMap(\.entry)
+    }
+}
+
+/// One thing to write, decided to the last detail: whoever carries it out has nothing left to guess.
+enum SayAction: Codable, Equatable {
+    enum Dose: String, Codable { case take, skip, undo }
+
+    case meal(title: String, slot: MealSlot, date: Date, eaten: Bool)
+    /// One that was planned for today.
+    case mealEaten(id: UUID)
+    case dose(med: UUID, time: Date, at: Date, Dose)
+    case workout(SayWorkout)
+    case body(BodyKind, Double, Double?, date: Date)
+    case habit(id: UUID, day: Date)
+    case bill(id: UUID, due: Date, paidAt: Date)
+    case shopping(String)
+    /// Bought: these entries leave the shopping list.
+    case gotIt([UUID])
+    case note(text: String, list: String, remindAt: Date?)
+    case countdown(title: String, date: Date, since: Bool, yearly: Bool)
+    /// A "days since" that starts again.
+    case sinceAgain(id: UUID, date: Date)
+    case stock(id: UUID, by: Int)
+    case refill(med: UUID, by: Int)
+}
+
+/// Exercise done, as Gym keeps it.
+struct SayWorkout: Codable, Equatable {
+    var exerciseID: String
+    /// Reps, seconds or minutes, whichever the exercise is measured in.
+    var reps: Int
+    var sets = 1
+    /// In kg, as stored.
+    var weight = 0.0
+    var km: Double?
+    var incline: Double?
+    var end: Date
+    /// How long it took altogether.
+    var duration: TimeInterval
+    /// Into the workout that is open now, instead of one of its own.
+    var intoOpen = false
+}
+
+/// What was written, so Undo finds it again.
+enum SayRef: Codable, Equatable {
+    case meal(UUID)
+    case mealEaten(UUID, was: Date)
+    case dose(med: UUID, time: Date, SayAction.Dose, wasTaken: Bool)
+    case workout(UUID, exercise: String, sets: [UUID])
+    case body(UUID)
+    case habit(UUID, day: Date)
+    case bill(UUID, due: Date)
+    case item(UUID)
+    case gotIt([UUID])
+    case countdown(UUID)
+    case sinceAgain(UUID, was: Date)
+    case stock(UUID, by: Int)
+    case refill(UUID, by: Int)
+}
+
+/// One line on the card.
+struct SayRow: Codable, Equatable, Identifiable {
+    enum State: String, Codable {
+        /// Certain, and about to be written.
+        case sure
+        case logged
+        /// Not logged: one of `choices` has to be picked first.
+        case asking
+        /// Nothing to log, and `detail` says why.
+        case nothing
+        case undone
+        /// Asked, and you said no.
+        case left
+        case failed
+    }
+
+    struct Choice: Codable, Equatable {
+        var title: String
+        var action: SayAction
+        /// What the row says once it is picked.
+        var detail: String
+        /// When it's about another thing than the row's title says.
+        var name: String?
+    }
+
+    var id = UUID()
+    /// A module's raw value, or "lists".
+    var area: String
+    var title: String
+    var detail = ""
+    var state = State.sure
+    var action: SayAction?
+    var question = ""
+    var choices: [Choice] = []
+    var ref: SayRef?
+
+    static func sure(_ area: String, _ title: String, _ detail: String, _ action: SayAction) -> SayRow {
+        SayRow(area: area, title: title, detail: detail, action: action)
+    }
+
+    static func ask(_ area: String, _ title: String, _ question: String, _ choices: [Choice]) -> SayRow {
+        SayRow(area: area, title: title, state: .asking, question: question, choices: Array(choices.prefix(3)))
+    }
+
+    static func nothing(_ area: String, _ title: String, _ why: String) -> SayRow {
+        SayRow(area: area, title: title, detail: why, state: .nothing)
+    }
+}
+
+/// One sentence, from the moment it is sent until its card is gone. Kept on this device only: what it
+/// logs syncs like everything else, and two devices must never both log it.
+struct Saying: Codable, Equatable, Identifiable {
+    enum Phase: String, Codable {
+        case reading
+        /// No connection, or a busy server: sent again by itself.
+        case waiting
+        case done
+    }
+
+    /// Also the answer's id on the server, so asking again after the app was closed finds the same one.
+    var id = UUID()
+    var text: String
+    var at: Date
+    var phase = Phase.reading
+    var rows: [SayRow] = []
+    var doneAt: Date?
+    /// Said so long before it could be read that everything on it asks first.
+    var late = false
+    /// It couldn't be read, so it became an ordinary note.
+    var noteID: UUID?
+
+    var answerID: String { id.uuidString.lowercased() }
+    var asks: Bool { rows.contains { $0.state == .asking } }
+}

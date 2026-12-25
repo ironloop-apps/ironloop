@@ -107,12 +107,6 @@ final class DoseUndo {
     }
 }
 
-/// Which dose a record is about.
-struct DoseSlot: Hashable {
-    let med: UUID
-    let time: Date
-}
-
 /// Puts `DoseRecords` and `DoseStock` to work on the stored records.
 @MainActor
 enum DoseSync {

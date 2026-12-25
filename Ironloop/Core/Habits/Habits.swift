@@ -69,12 +69,6 @@ final class HabitUndo {
     }
 }
 
-/// Which habit and day a record is about.
-struct HabitSlot: Hashable {
-    let habit: UUID
-    let day: Date
-}
-
 /// Puts `HabitTicks` to work on the stored records. It only adds and deletes ticks and unticks: the
 /// habit itself is never saved here, so an old copy of it can't go over a newer one.
 @MainActor

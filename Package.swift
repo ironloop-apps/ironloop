@@ -43,6 +43,11 @@ let logic = [
     "Ironloop/Core/Recipes/RecipeLogic.swift",
     "Ironloop/Core/Reminders/ReminderPlan.swift",
     "Ironloop/Core/NumberText.swift",
+    "Ironloop/Core/Say/SayMatch.swift",
+    "Ironloop/Core/Say/SayModels.swift",
+    "Ironloop/Core/Say/SayPlan.swift",
+    "Ironloop/Core/Say/SayShelf.swift",
+    "Ironloop/Core/Say/SayTime.swift",
     "Ironloop/Core/ShoppingLogic.swift",
     "Ironloop/Shared/WidgetData.swift",
     "LinuxShims/ServerConfig.swift",
@@ -74,6 +79,8 @@ let tests = [
     "ReminderPlanTests.swift",
     "BackupSettingsTests.swift",
     "RestoreSwapTests.swift",
+    "SayPlanTests.swift",
+    "SayTimeTests.swift",
     "WidgetDataTests.swift",
 ]
 

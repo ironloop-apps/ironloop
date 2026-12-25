@@ -19,6 +19,8 @@ enum AskStamp {
         return f.date(from: s)
     }
 
+    static func parse(time s: String) -> Date? { formatter("yyyy-MM-dd'T'HH:mm").date(from: s) }
+
     private static func format(_ pattern: String, _ d: Date) -> String { formatter(pattern).string(from: d) }
 
     private static func formatter(_ pattern: String) -> DateFormatter {

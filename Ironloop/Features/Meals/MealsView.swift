@@ -35,8 +35,11 @@ struct MealsView: View {
                 buttons
                 if !today.isEmpty { MealDaySummary(meals: today, profile: profiles.first) }
                 ForEach(MealSlot.allCases) { slot in
-                    slotCard(slot, today.filter { $0.slot == slot })
+                    let rows = today.filter { $0.slot == slot }
+                    if !rows.isEmpty { slotCard(slot, rows) }
                 }
+                let emptySlots = MealSlot.allCases.filter { slot in !today.contains { $0.slot == slot } }
+                if !emptySlots.isEmpty { emptySlotPills(emptySlots) }
                 tools
             }
             .padding(.horizontal, 20)
@@ -80,7 +83,7 @@ struct MealsView: View {
             \.newItemAction,
             isFront && adding == nil && tool == nil && opened == nil
                 ? CommandAction(title: isFuture ? "Plan a meal" : "Log a meal") {
-                    adding = .init(day: day, slot: cal.isDateInToday(day) ? .at(.now) : .dinner)
+                    adding = .init(day: day, slot: MealLogic.defaultSlot(day: day, meals: dayMeals.map(\.facts)))
                 }
                 : nil
         )
@@ -149,7 +152,7 @@ struct MealsView: View {
     private var buttons: some View {
         HStack(spacing: 12) {
             Button {
-                adding = .init(day: day, slot: cal.isDateInToday(day) ? .at(.now) : .dinner)
+                adding = .init(day: day, slot: MealLogic.defaultSlot(day: day, meals: dayMeals.map(\.facts)))
             } label: {
                 Label(isFuture ? "Plan a meal" : "Log a meal", systemImage: "plus")
                     .font(.headline)
@@ -181,7 +184,9 @@ struct MealsView: View {
         ) { jpegs in
             let r = try await ServerAPI.readMeal(text: "", jpegs: jpegs)
             guard !r.unreadable, !r.items.isEmpty else { return false }
-            let slot = cal.isDateInToday(day) ? MealSlot.at(.now) : MealSlot(rawValue: r.slot) ?? .lunch
+            let slot = cal.isDateInToday(day)
+                ? MealLogic.defaultSlot(day: day, meals: dayMeals.map(\.facts))
+                : MealSlot(rawValue: r.slot) ?? .lunch
             let m = MealActions.meal(from: r, slot: slot, date: MealLogic.time(slot: slot, day: day))
             context.insert(m)
             try? context.save()
@@ -213,6 +218,24 @@ struct MealsView: View {
                     Divider().padding(.leading, 46)
                     MealRow(meal: m) { opened = m }
                 }
+            }
+        }
+    }
+
+    private func emptySlotPills(_ slots: [MealSlot]) -> some View {
+        WrapLayout(spacing: 8) {
+            ForEach(slots) { slot in
+                Button { adding = .init(day: day, slot: slot) } label: {
+                    Label(slot.title, systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add to \(slot.title.lowercased())")
+                .accessibilityIdentifier("meals.slot.\(slot.rawValue)")
             }
         }
     }
@@ -328,17 +351,18 @@ struct MealDaySummary: View {
     var body: some View {
         let t = MealLogic.totals(meals.map(\.facts))
         let unknown = meals.filter { $0.eaten && $0.kcal == nil }.count
-        if t.kcal != nil || t.protein != nil {
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 24) {
-                        tappable(.kcal) { figure("Calories", t.kcal, "kcal", profile?.kcalTarget) }
-                        tappable(.protein) { figure("Protein", t.protein, "g", profile?.proteinTarget) }
-                    }
-                    if unknown > 0 {
-                        Text(unknown == 1 ? "1 meal isn't counted yet: it has no estimate." : "\(unknown) meals aren't counted yet: they have no estimate.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 24) {
+                    tappable(.kcal) { figure("Calories", t.kcal, "kcal", profile?.kcalTarget) }
+                    tappable(.protein) { figure("Protein", t.protein, "g", profile?.proteinTarget) }
+                }
+                if unknown > 0 {
+                    Text(unknown == 1 ? "1 meal isn't counted yet: it has no estimate." : "\(unknown) meals aren't counted yet: they have no estimate.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if t.kcal == nil, t.protein == nil {
+                    Text("Planned meals aren't counted until marked eaten.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

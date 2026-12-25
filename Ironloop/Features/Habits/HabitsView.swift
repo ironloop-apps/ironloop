@@ -31,7 +31,8 @@ struct HabitsView: View {
                     if habits.contains(where: { $0.reminder != nil }) { PermissionNote(kind: .notifications) }
                     summary
                     VStack(spacing: 12) {
-                        ForEach(habits) { habit in
+                        let ordered = HabitLogic.ordered(habits, weekdays: \.weekdays, isDoneToday: { done($0).contains(today) }, today: today)
+                        ForEach(ordered) { habit in
                             HabitCard(habit: habit, done: done(habit), today: today, tint: tint,
                                       onToggle: { toggle(habit) }, onEdit: { editing = habit },
                                       onToggleDay: { toggle(habit, day: $0) })
@@ -116,7 +117,9 @@ struct HabitsView: View {
     private func toggle(_ habit: Habit, day: Date? = nil) {
         let day = day ?? today
         guard day <= today else { return }
-        HabitSync.set(habit.id, day: day, done: !done(habit).contains(day), context: context)
+        withAnimation(.snappy) {
+            HabitSync.set(habit.id, day: day, done: !done(habit).contains(day), context: context)
+        }
         HabitNotifier.reschedule(context: context)
     }
 }
@@ -143,9 +146,12 @@ private struct HabitCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Button(action: onEdit) {
-                        Text(habit.name).font(.headline).foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 4) {
+                            Text(habit.name).font(.headline).foregroundStyle(.primary)
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Edits this habit")
@@ -198,26 +204,26 @@ private struct WeekStrip: View {
         let _ = DayClock.shared.now
         let cal = Calendar.current
         let days = (0..<7).reversed().compactMap { cal.date(byAdding: .day, value: -$0, to: today) }
-        HStack {
+        HStack(spacing: 0) {
             ForEach(days, id: \.self) { day in
                 let scheduled = HabitLogic.isScheduled(weekdays, on: day)
                 let hit = done.contains(day)
-                VStack(spacing: 5) {
-                    Text(day.formatted(.dateTime.weekday(.narrow)))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(day == today ? tint : .secondary)
-                    Circle()
-                        .fill(hit ? tint : .clear)
-                        .overlay(Circle().stroke(hit ? tint : (scheduled ? Color.secondary.opacity(0.4) : Color.secondary.opacity(0.12)), lineWidth: 2))
-                        .frame(width: 18, height: 18)
+                Button { onTap(day) } label: {
+                    VStack(spacing: 5) {
+                        Text(day.formatted(.dateTime.weekday(.narrow)))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(day == today ? tint : .secondary)
+                        Circle()
+                            .fill(hit ? tint : .clear)
+                            .overlay(Circle().stroke(hit ? tint : (scheduled ? Color.secondary.opacity(0.4) : Color.secondary.opacity(0.12)), lineWidth: 2))
+                            .frame(width: 18, height: 18)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture { onTap(day) }
+                .buttonStyle(.plain)
                 .sensoryFeedback(.selection, trigger: hit)
-                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(day.formatted(.dateTime.weekday(.wide)) + (hit ? ", done" : ", not done"))
-                .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("habitday.\(name).\(cal.dateComponents([.day], from: today, to: day).day ?? 0)")
             }
         }
@@ -390,15 +396,20 @@ enum HabitNotifier {
             habits.map { .init(id: $0.id, weekdays: $0.weekdays, reminder: $0.reminder ?? 0) },
             doneToday: Set(checks.filter { $0.day == today }.map(\.habitID)), now: .now, budget: budget)
         let requests: [UNNotificationRequest] = plan.compactMap { item in
-            guard let id = item.subject, let h = byID[id] else { return nil }
             let content = UNMutableNotificationContent()
-            content.title = h.name
-            content.body = "Done? Tap and hold to tick it off."
             content.sound = .default
             content.threadIdentifier = "habits"
-            content.categoryIdentifier = Reminders.habitCategory
-            // The day it's for, so "Done" tapped after midnight still ticks that day.
-            content.userInfo = ["habit": id.uuidString, "slot": (item.slot ?? item.fireAt).timeIntervalSince1970]
+            if item.kind == .keepGoing {
+                content.title = "Open Ironloop for more habit reminders"
+                content.body = "Your habit reminders have reached the end of this batch. Open the app once to keep them coming."
+            } else {
+                guard let id = item.subject, let h = byID[id] else { return nil }
+                content.title = h.name
+                content.body = "Done? Tap and hold to tick it off."
+                content.categoryIdentifier = Reminders.habitCategory
+                // The day it's for, so "Done" tapped after midnight still ticks that day.
+                content.userInfo = ["habit": id.uuidString, "slot": (item.slot ?? item.fireAt).timeIntervalSince1970]
+            }
             let fire = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: item.fireAt)
             return UNNotificationRequest(identifier: item.id, content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: fire, repeats: false))

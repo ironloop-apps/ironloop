@@ -119,6 +119,17 @@ final class CardioTests: XCTestCase {
         XCTAssertEqual(CardioFormat.stored(500, max: 200), 200)
     }
 
+    func testCardioLastHintIncludesOnlyMissingValues() {
+        XCTAssertEqual(CardioFormat.lastHint(needDistance: true, needIncline: true, lastDistance: 1.9, lastIncline: 4),
+                       "Same as last time, 1.9 km · 4%")
+        XCTAssertEqual(CardioFormat.lastHint(needDistance: true, needIncline: false, lastDistance: 1.9, lastIncline: 4),
+                       "Same as last time, 1.9 km")
+        XCTAssertEqual(CardioFormat.lastHint(needDistance: false, needIncline: true, lastDistance: 1.9, lastIncline: 4),
+                       "Same as last time, 4%")
+        XCTAssertNil(CardioFormat.lastHint(needDistance: false, needIncline: false, lastDistance: 1.9, lastIncline: 4))
+        XCTAssertNil(CardioFormat.lastHint(needDistance: true, needIncline: true, lastDistance: nil, lastIncline: nil))
+    }
+
     func testPastWorkoutTicks() {
         // An hour with 20 minutes of cardio last: two sets share the other 40.
         let t = WorkoutSplit.spread(cardioMinutes: [nil, nil, 20], over: 3600)

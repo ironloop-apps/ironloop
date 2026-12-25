@@ -61,6 +61,21 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(MealSlot.at(at(22, 1), calendar: cal), .dinner)
     }
 
+    func testElevenToTwelveIsBreakfastWhenTodayHasNone() {
+        XCTAssertEqual(MealSlot.at(at(22, 11, 0), hasBreakfast: false, calendar: cal), .breakfast)
+        XCTAssertEqual(MealSlot.at(at(22, 11, 45), hasBreakfast: false, calendar: cal), .breakfast)
+        XCTAssertEqual(MealSlot.at(at(22, 11, 45), hasBreakfast: true, calendar: cal), .lunch)
+        XCTAssertEqual(MealSlot.at(at(22, 12, 0), hasBreakfast: false, calendar: cal), .lunch)
+
+        let today = at(22, 0)
+        XCTAssertEqual(MealLogic.defaultSlot(day: today, meals: [], now: at(22, 11, 30), calendar: cal), .breakfast)
+        XCTAssertEqual(
+            MealLogic.defaultSlot(day: today, meals: [meal("Poha", 22, .breakfast)], now: at(22, 11, 30), calendar: cal),
+            .lunch
+        )
+        XCTAssertEqual(MealLogic.defaultSlot(day: at(23, 0), meals: [], now: at(22, 11, 30), calendar: cal), .dinner)
+    }
+
     func testTotalsCountOnlyWhatWasEatenAndKeepUnknownsUnknown() {
         let t = MealLogic.totals([meal("Poha", 22, .breakfast, kcal: 300), meal("Dal", 22, .lunch, kcal: 500, protein: 20),
                                   meal("Pasta", 22, .dinner, eaten: false, kcal: 700)])

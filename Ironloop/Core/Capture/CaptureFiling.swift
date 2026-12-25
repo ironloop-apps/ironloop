@@ -6,14 +6,17 @@ import SwiftData
 /// later.
 @MainActor
 enum CaptureFiling {
-    /// `promised`: Siri says the time back, so it stands.
+    /// `promised`: Siri says the time back, so it stands. When `listKey` is a non-Inbox list,
+    /// the entry goes straight there without waiting for server sorting.
     @discardableResult
-    static func file(_ text: String, said: Date = .now, promised: Bool = false, context: ModelContext) -> CaptureItem {
+    static func file(_ text: String, in listKey: String? = nil, said: Date = .now, promised: Bool = false, context: ModelContext) -> CaptureItem {
         CaptureLists.seedIfNeeded(context)
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>())) ?? []
-        let item = CaptureItem(text: text, list: CaptureRules.guessKey(text, available: lists.map(\.key)))
+        let keys = lists.map(\.key)
+        let direct = listKey.flatMap { CaptureRules.directListKey(selected: $0, available: keys) }
+        let item = CaptureItem(text: text, list: direct ?? CaptureRules.guessKey(text, available: keys))
         item.createdAt = said
-        item.unsorted = text
+        item.unsorted = direct == nil ? text : nil
         item.remindAt = CaptureRules.remindDate(text, now: said).flatMap { $0 > .now ? $0 : nil }
         if item.remindAt != nil {
             item.text = CaptureRules.withoutDate(text)

@@ -39,6 +39,19 @@ final class HabitTests: XCTestCase {
         XCTAssertTrue(b.notes[0].hasPrefix("Today isn't ticked"))
         XCTAssertTrue(b.notes[1].hasPrefix("Last missed") && b.notes[1].contains("6"))
     }
+
+    func testOrderedPutsLeftTodayFirstThenRestDayThenDone() {
+        struct Item: Equatable { let name: String; let weekdays: [Int]; let done: Bool }
+        // 2026-03-10 is a Tuesday (weekday 3).
+        let items = [
+            Item(name: "Done", weekdays: [], done: true),
+            Item(name: "Rest", weekdays: [2], done: false),
+            Item(name: "Due1", weekdays: [], done: false),
+            Item(name: "Due2", weekdays: [3], done: false),
+        ]
+        let sorted = HabitLogic.ordered(items, weekdays: \.weekdays, isDoneToday: \.done, today: d(3, 10), calendar: cal)
+        XCTAssertEqual(sorted.map(\.name), ["Due1", "Due2", "Rest", "Done"])
+    }
 }
 
 /// One habit on one day, ticked and unticked on two devices. Times are minutes on one clock.

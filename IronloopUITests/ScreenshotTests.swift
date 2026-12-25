@@ -312,6 +312,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["template.pushPullLegs"].waitForExistence(timeout: 3), "split picker missing")
         snap("18-plan-templates")
         tap("template.pushPullLegs")
+        press("Add after current days")
         XCTAssertTrue(app.staticTexts["Push"].waitForExistence(timeout: 3), "push day not added")
         snap("18b-plan-with-ppl")
         tap("plan.build")
@@ -588,8 +589,7 @@ final class ScreenshotTests: XCTestCase {
         tap("body.kind.bloodPressure")
         snap("64-body-bp")
         back()
-        tap("body.add")
-        press("Weight")
+        tap("body.weighIn")
         snap("65-body-add")
     }
 

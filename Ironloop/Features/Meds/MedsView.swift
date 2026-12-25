@@ -49,27 +49,35 @@ struct MedsView: View {
 
     var body: some View {
         let _ = DayClock.shared.now
-        ScrollView {
-            VStack(spacing: 18) {
-                RemindersOffNote()
+        TimelineView(.periodic(from: .now, by: 60)) { ctx in
+            List {
+                RemindersOffNote(plain: true)
                 if meds.isEmpty {
                     emptyState
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 } else {
                     if !active.isEmpty {
-                        PermissionNote(kind: .notifications)
-                        TimelineView(.periodic(from: .now, by: 60)) { ctx in
-                            VStack(spacing: 18) {
-                                summary(now: ctx.date)
-                                if !lowStock.isEmpty { refillCard }
-                                doseList(now: ctx.date)
+                        PermissionNote(kind: .notifications, plain: true)
+                        Section {
+                            summary(now: ctx.date)
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
+                        }
+                        if !lowStock.isEmpty {
+                            Section {
+                                refillCard
+                                    .listRowInsets(EdgeInsets())
+                                    .listRowBackground(Color.clear)
                             }
                         }
+                        doseList(now: ctx.date)
                     }
                     medicineList
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .readableColumn()
         }
         .moduleBackground()
@@ -207,22 +215,45 @@ struct MedsView: View {
 
     private func doseList(now: Date) -> some View {
         let items = listed(now: now)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Schedule").font(.title3.bold()).padding(.leading, 4)
+        return Section {
             if items.isEmpty {
-                Card { Text("No doses scheduled today.").foregroundStyle(.secondary) }
+                Text("No doses scheduled today.").foregroundStyle(.secondary)
             }
             ForEach(items) { item in
-                DoseRow(item: item, state: item.state(now: now), lastNight: item.time < Calendar.current.startOfDay(for: now), tint: tint) { action in
+                let state = item.state(now: now)
+                let isTaken: Bool = if case .taken = state { true } else { false }
+                DoseRow(item: item, state: state, lastNight: item.time < Calendar.current.startOfDay(for: now), tint: tint) { action in
                     apply(action, to: item)
                 }
+                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .swipeActions(edge: .leading) {
+                    if isTaken {
+                        Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                            .tint(.secondary)
+                    } else {
+                        Button { apply(.take, to: item) } label: { Label("Taken", systemImage: "checkmark") }
+                            .tint(tint)
+                    }
+                }
+                .swipeActions(edge: .trailing) {
+                    if state == .skipped {
+                        Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                            .tint(.secondary)
+                    } else {
+                        Button { apply(.skip, to: item) } label: { Label("Skip", systemImage: "forward") }
+                            .tint(.orange)
+                    }
+                }
             }
+        } header: {
+            Text("Schedule").font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
         }
     }
 
     private var medicineList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Your medicines").font(.title3.bold()).padding(.leading, 4)
+        Section {
             Card(padding: 6) {
                 VStack(spacing: 0) {
                     ForEach(Array(meds.enumerated()), id: \.element.id) { i, med in
@@ -246,6 +277,10 @@ struct MedsView: View {
                     }
                 }
             }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } header: {
+            Text("Your medicines").font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
         }
     }
 

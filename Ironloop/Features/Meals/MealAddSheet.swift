@@ -131,7 +131,9 @@ struct MealAddSheet: View {
                         .accessibilityIdentifier("meal.save")
                 }
             }
-            .onAppear { focused = true }
+            .onAppear {
+                if repeats.isEmpty { focused = true }
+            }
         }
         .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
     }

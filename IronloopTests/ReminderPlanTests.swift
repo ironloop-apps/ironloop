@@ -80,8 +80,24 @@ final class ReminderPlanTests: XCTestCase {
         let plan = ReminderPlan.habits([daily, monday], doneToday: [daily.id], now: at(11, 10), budget: 14, calendar: cal)
         XCTAssertFalse(plan.contains { $0.subject == daily.id && $0.fireAt == at(11, 20) })
         XCTAssertTrue(plan.contains { $0.subject == daily.id && $0.fireAt == at(12, 20) })
+        XCTAssertFalse(plan.contains { $0.kind == .keepGoing })
         let mondays = plan.filter { $0.subject == monday.id }
         XCTAssertEqual(mondays.map(\.fireAt), [at(14, 7)])
+    }
+
+    func testHabitsExceedingBudgetEndWithKeepGoing() {
+        let habits = (0..<3).map { _ in ReminderPlan.HabitInput(id: UUID(), weekdays: [], reminder: 20 * 60) }
+        let plan = ReminderPlan.habits(habits, doneToday: [], now: at(11, 10), budget: 12, calendar: cal)
+        XCTAssertEqual(plan.count, 12)
+        XCTAssertTrue(plan.dropLast().allSatisfy { $0.kind == .habit })
+        XCTAssertEqual(plan.last?.kind, .keepGoing)
+        XCTAssertEqual(plan.last?.id, "habit-keepgoing")
+        XCTAssertEqual(plan.last?.fireAt, plan[10].fireAt.addingTimeInterval(3600))
+        XCTAssertEqual(Set(plan.map(\.id)).count, 12, "ids must be unique")
+
+        let tight = ReminderPlan.habits(habits, doneToday: [], now: at(11, 10), budget: 1, calendar: cal)
+        XCTAssertEqual(tight.map(\.kind), [.habit])
+        XCTAssertTrue(ReminderPlan.habits(habits, doneToday: [], now: at(11, 10), budget: 0, calendar: cal).isEmpty)
     }
 
     func testCaptureAvailableSlotsReservesRestTimer() {

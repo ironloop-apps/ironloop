@@ -111,6 +111,19 @@ enum CaptureRules {
         return keys.contains(g) ? g : CaptureBucket.inbox.rawValue
     }
 
+    /// A list picked outside Inbox receives the note directly; returns nil when Inbox is chosen
+    /// or the selected list no longer exists.
+    static func directListKey(selected: String, inbox: String = CaptureBucket.inbox.rawValue, available keys: [String]) -> String? {
+        selected != inbox && keys.contains(selected) ? selected : nil
+    }
+
+    /// Prompt in the capture composer: Inbox invites "Say it once" (or a quick note); any other
+    /// list tells you the entry goes straight there.
+    static func composerPlaceholder(selected: String, inbox: String = CaptureBucket.inbox.rawValue, listName: String, sayOn: Bool) -> String {
+        if selected != inbox { return "Add to \(listName)…" }
+        return sayOn ? "What did you do, eat, take, need?" : "Dump a thought…"
+    }
+
     /// Plain Return submits from a hardware keyboard; Shift-Return and modified Return are left
     /// to insert a new line or perform system shortcuts.
     static func shouldSubmitOnReturn(isReturn: Bool, hasShift: Bool, hasOtherModifiers: Bool) -> Bool {

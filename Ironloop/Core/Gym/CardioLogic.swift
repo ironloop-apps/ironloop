@@ -56,6 +56,15 @@ enum CardioFormat {
 
     /// What was typed, as stored: nothing for zero, never beyond the limit.
     static func stored(_ value: Double, max: Double) -> Double? { value > 0 ? min(value, max) : nil }
+
+    /// Label for the one-tap "Same as last time" action when at least one missing field has a prior value.
+    static func lastHint(needDistance: Bool, needIncline: Bool, lastDistance: Double?, lastIncline: Double?) -> String? {
+        var parts: [String] = []
+        if needDistance, let d = lastDistance { parts.append(distance(d)) }
+        if needIncline, let i = lastIncline { parts.append("\(WeightFormat.short(i))%") }
+        guard !parts.isEmpty else { return nil }
+        return "Same as last time, " + parts.joined(separator: " · ")
+    }
 }
 
 /// Splits a gym visit into the workouts Apple Health should have: each cardio set as its own

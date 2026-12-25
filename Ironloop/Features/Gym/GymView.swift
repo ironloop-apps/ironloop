@@ -30,6 +30,11 @@ struct GymView: View {
     @State private var pendingFocus: ProgramDay?
     /// Minutes you have today, when that's less than the full day; nil does it all.
     @State private var minutesCap: Int?
+    /// Exercises swapped for today's workout before starting, keyed by the plan slot's exercise id.
+    @State private var swapped: [String: String] = [:]
+    @State private var swappingID: String?
+
+    private struct SwapTarget: Identifiable { let id: String }
 
     private struct FocusRequest: Identifiable {
         let id = UUID()
@@ -48,9 +53,22 @@ struct GymView: View {
     private var suggestedDay: ProgramDay? { dayPick?.day }
     /// Today's day: your pick if you made one, otherwise the next in the rotation.
     private var nextDay: ProgramDay? { plan.first { $0.id == chosenDayID } ?? suggestedDay }
+    /// Today's day with any pre-start swaps applied.
+    private var effectiveNextDay: ProgramDay? {
+        guard let day = nextDay else { return nil }
+        guard !swapped.isEmpty else { return day }
+        let slots = day.slots.map { slot -> ProgramDay.Slot in
+            guard let replacementID = swapped[slot.exerciseID],
+                  let replacement = ExerciseLibrary.exercise(replacementID) else { return slot }
+            let originalMeasure = ExerciseLibrary.exercise(slot.exerciseID)?.measure
+            let prescription = replacement.measure == originalMeasure ? slot.prescription : replacement.measure.defaultPrescription
+            return ProgramDay.Slot(exerciseID: replacementID, prescription: prescription, restSeconds: slot.restSeconds)
+        }
+        return ProgramDay(id: day.id, title: day.title, slots: slots)
+    }
     /// Today's day cut to the time you have, if you said you're short on time.
     private var todayDay: ProgramDay? {
-        guard let day = nextDay, let minutesCap else { return nextDay }
+        guard let day = effectiveNextDay, let minutesCap else { return effectiveNextDay }
         return GymCoach.trim(day, to: minutesCap, status: GymCoach.status(history.done, now: .now))
     }
     private let tint = Module.gym.tint
@@ -100,12 +118,36 @@ struct GymView: View {
         .tint(tint)
         .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
         // A different day has its own length; start over at the full workout.
-        .onChange(of: chosenDayID) { _, _ in minutesCap = nil }
+        .onChange(of: chosenDayID) { _, _ in
+            minutesCap = nil
+            swapped = [:]
+        }
         .fullScreenCover(item: $open, onDismiss: {
             chosenDayID = nil
             minutesCap = nil
+            swapped = [:]
         }) { item in
             WorkoutView(session: item.session, history: history, past: item.past)
+        }
+        .sheet(item: Binding(get: { swappingID.map(SwapTarget.init) }, set: { swappingID = $0?.id })) { target in
+            NavigationStack {
+                SwapExerciseSheet(
+                    exerciseID: target.id,
+                    used: Set(todayDay?.slots.map(\.exerciseID) ?? []),
+                    history: history,
+                    canDoLater: false,
+                    onPick: { newID in
+                        if let original = swapped.first(where: { $0.value == target.id })?.key {
+                            swapped[original] = newID
+                        } else {
+                            swapped[target.id] = newID
+                        }
+                        swappingID = nil
+                    },
+                    onLater: {},
+                    onCancel: { swappingID = nil }
+                )
+            }
         }
         .sheet(isPresented: $loggingPast, onDismiss: {
             // Open the set list once the sheet is gone; two covers can't animate at once.
@@ -168,7 +210,6 @@ struct GymView: View {
                         if plan.count == 1, let day = plan.first {
                             Button(day.title.isEmpty ? "Untitled day" : day.title) { active = start(day) }
                         }
-                        Button { openFocus() } label: { Label("Pick muscles to train", systemImage: "figure.strengthtraining.traditional") }
                         Button { active = start(nil) } label: { Label("Empty workout", systemImage: "plus") }
                         Button { loggingPast = true } label: { Label("Log a past workout", systemImage: "calendar.badge.clock") }
                     } label: {
@@ -191,38 +232,47 @@ struct GymView: View {
         )
     }
 
-    /// Every plan day as a chip; tap one to do it today instead of the suggested day.
-    /// Chips wrap onto new lines so every day stays inside the card.
+    /// Every plan day as a single scrollable row of chips, keeping today's exercises above the fold.
     private var dayChips: some View {
-        WrapLayout(spacing: 8) {
-            Button { openFocus() } label: {
-                Label("Pick muscles", systemImage: "slider.horizontal.3")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.white.opacity(0.22), in: Capsule())
-                    .foregroundStyle(.white)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("gym.focus")
-            timeChip
-            ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
-                let selected = day.id == nextDay?.id
-                Button {
-                    withAnimation(.snappy) { chosenDayID = day.id == suggestedDay?.id ? nil : day.id }
-                } label: {
-                    Text(day.title.isEmpty ? "Untitled day" : day.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.22)), in: Capsule())
-                        .foregroundStyle(selected ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button { openFocus() } label: {
+                        Label("Pick muscles", systemImage: "slider.horizontal.3")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.white.opacity(0.22), in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("gym.focus")
+                    timeChip
+                    ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
+                        let selected = day.id == nextDay?.id
+                        Button {
+                            withAnimation(.snappy) { chosenDayID = day.id == suggestedDay?.id ? nil : day.id }
+                        } label: {
+                            Text(day.title.isEmpty ? "Untitled day" : day.title)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.22)), in: Capsule())
+                                .foregroundStyle(selected ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
+                        }
+                        .buttonStyle(.plain)
+                        .id(day.id)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("gym.day.\(i)")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("gym.day.\(i)")
+            }
+            .contentMargins(.horizontal, 22, for: .scrollContent)
+            .padding(.horizontal, -22)
+            .onChange(of: nextDay?.id, initial: true) { _, id in
+                if let id { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
             }
         }
     }
@@ -230,7 +280,7 @@ struct GymView: View {
     /// "Short on time?": cuts today's day to fit, keeping what's waited longest.
     @ViewBuilder
     private var timeChip: some View {
-        if let day = nextDay, !day.slots.isEmpty, !GymCoach.shorterLengths(for: day).isEmpty {
+        if let day = effectiveNextDay, !day.slots.isEmpty, !GymCoach.shorterLengths(for: day).isEmpty {
             Menu {
                 Picker("Time you have", selection: $minutesCap) {
                     Text("Full workout, about \(GymPlan.estimatedMinutes(day)) min").tag(Int?.none)
@@ -262,7 +312,7 @@ struct GymView: View {
             let n = unfinished.sets.filter(\.done).count
             return "\(n) of \(unfinished.sets.count) sets done"
         }
-        guard let nextDay, let today = todayDay, !today.slots.isEmpty else { return "Add exercises as you go, or set up a plan." }
+        guard let nextDay = effectiveNextDay, let today = todayDay, !today.slots.isEmpty else { return "Add exercises as you go, or set up a plan." }
         let line = "\(today.slots.count) exercises · about \(GymPlan.estimatedMinutes(today)) min"
         return minutesCap == nil ? line : line + " · cut from \(GymPlan.estimatedMinutes(nextDay))"
     }
@@ -273,27 +323,40 @@ struct GymView: View {
                 let rows = day.slots.compactMap { slot in ExerciseLibrary.exercise(slot.exerciseID).map { (slot, $0) } }
                 ForEach(Array(rows.enumerated()), id: \.element.0.id) { i, row in
                     let slot = row.0, ex = row.1
-                    // Tap an exercise for its form guide before you start.
-                    Button { guide = ex } label: {
-                        HStack(spacing: 14) {
-                            ExerciseThumb(exercise: ex, size: 40)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ex.name).font(.body.weight(.medium))
-                                Text(TargetFormat.short(history.target(for: slot), prescription: slot.prescription, measure: ex.measure))
-                                    .font(.footnote.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                    // Tap an exercise for its form guide before you start, or swap it for today.
+                    HStack(spacing: 8) {
+                        Button { guide = ex } label: {
+                            HStack(spacing: 14) {
+                                ExerciseThumb(exercise: ex, size: 40)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ex.name).font(.body.weight(.medium))
+                                    Text(TargetFormat.short(history.target(for: slot), prescription: slot.prescription, measure: ex.measure))
+                                        .font(.footnote.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("gym.exercise.\(i)")
+                        Button { swappingID = slot.exerciseID } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Swap \(ex.name)")
+                        .accessibilityIdentifier("gym.swap.\(i)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("gym.exercise.\(i)")
+                    .padding(.leading, 12)
+                    .padding(.trailing, 4)
+                    .padding(.vertical, 6)
+                    .contextMenu {
+                        Button("Swap for today", systemImage: "arrow.triangle.2.circlepath") { swappingID = slot.exerciseID }
+                    }
                     if i < rows.count - 1 {
                         Divider().padding(.leading, 66)
                     }

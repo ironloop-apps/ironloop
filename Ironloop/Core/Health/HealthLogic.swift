@@ -177,6 +177,17 @@ enum BodyLogic {
         return LabLogic.format(kind == .weight || kind == .temperature ? (value * 10).rounded() / 10 : value.rounded())
     }
 
+    /// Quick-nudge amounts for a body reading in its display unit.
+    static func nudges(for kind: BodyKind) -> [Double] {
+        kind.step < 1 ? [-0.5, -0.1, 0.1, 0.5] : [-5, -1, 1, 5]
+    }
+
+    /// Applies a quick nudge without floating-point drift or negative values.
+    static func nudged(_ value: Double, by delta: Double, kind: BodyKind) -> Double {
+        let next = max(0, value + delta)
+        return kind.step < 1 ? (next * 10).rounded() / 10 : next.rounded()
+    }
+
     /// Readings from one scan of a device display, as (kind, value, value2).
     static func readings(weight: Double?, systolic: Int?, diastolic: Int?, pulse: Int?, glucose: Double?, spo2: Int?, temperature: Double?) -> [(BodyKind, Double, Double?)] {
         var out: [(BodyKind, Double, Double?)] = []

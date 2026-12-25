@@ -757,9 +757,16 @@ private struct SetRow: View {
     @State private var entering: Field?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private enum Field: String, Identifiable {
-        case weight, reps, distance, incline
-        var id: String { rawValue }
+    private enum Field: Hashable, Identifiable {
+        case weight, reps, distance, cardio(incline: Bool)
+        var id: String {
+            switch self {
+            case .weight: "weight"
+            case .reps: "reps"
+            case .distance: "distance"
+            case .cardio(let incline): "cardio.\(incline)"
+            }
+        }
     }
 
     private func setWeight(_ new: Double) {
@@ -789,8 +796,11 @@ private struct SetRow: View {
         let big = dynamicTypeSize.isAccessibilitySize
         let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
-            pill(set.distanceKm.map(CardioFormat.distance), empty: "Distance", field: .distance)
-            if machine.hasIncline { pill(set.incline.map(CardioFormat.incline), empty: "Incline", field: .incline) }
+            pill(set.distanceKm.map(CardioFormat.distance), empty: "Distance",
+                 field: machine.hasIncline ? .cardio(incline: false) : .distance, id: "distance")
+            if machine.hasIncline {
+                pill(set.incline.map(CardioFormat.incline), empty: "Incline", field: .cardio(incline: true), id: "incline")
+            }
             if let speed = CardioFormat.speedLine(km: set.distanceKm, minutes: set.reps) {
                 Text(speed)
                     .font(.footnote.monospacedDigit())
@@ -803,7 +813,7 @@ private struct SetRow: View {
         .opacity(set.done ? 0.75 : 1)
     }
 
-    private func pill(_ value: String?, empty: String, field: Field) -> some View {
+    private func pill(_ value: String?, empty: String, field: Field, id: String) -> some View {
         Button { entering = field } label: {
             HStack(spacing: 4) {
                 if value == nil { Image(systemName: "plus").font(.caption.weight(.bold)) }
@@ -817,7 +827,7 @@ private struct SetRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(value ?? "Add \(empty.lowercased())")
-        .accessibilityIdentifier("\(field.rawValue).\(exercise.id).\(set.index)")
+        .accessibilityIdentifier("\(id).\(exercise.id).\(set.index)")
     }
 
     private var mainRow: some View {
@@ -880,9 +890,13 @@ private struct SetRow: View {
             case .distance:
                 ValueEntrySheet(title: "Distance", unit: "km", current: set.distanceKm, last: lastCardio?.km, decimals: true,
                                 nudges: [-0.5, -0.1, 0.1, 0.5]) { set.distanceKm = CardioFormat.stored($0, max: CardioFormat.maxKm) }
-            case .incline:
-                ValueEntrySheet(title: "Incline", unit: "%", current: set.incline, last: lastCardio?.incline, decimals: true,
-                                nudges: [-1, -0.5, 0.5, 1]) { set.incline = CardioFormat.stored($0, max: CardioFormat.maxIncline) }
+            case .cardio(let focusIncline):
+                CardioEntrySheet(currentDistance: set.distanceKm, currentIncline: set.incline,
+                                 lastDistance: lastCardio?.km, lastIncline: lastCardio?.incline,
+                                 focusIncline: focusIncline) { km, incline in
+                    if let km { set.distanceKm = CardioFormat.stored(km, max: CardioFormat.maxKm) }
+                    if let incline { set.incline = CardioFormat.stored(incline, max: CardioFormat.maxIncline) }
+                }
             }
         }
     }
@@ -979,45 +993,64 @@ private struct ValueEntrySheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 22) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    TextField(WeightFormat.short(current ?? last ?? 0), text: $text)
-                        .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
-                        .multilineTextAlignment(.center)
-                        .keyboardType(decimals ? .decimalPad : .numberPad)
-                        .focused($focused)
-                        .frame(maxWidth: 200)
-                        .onSubmit(commit)
-                        .accessibilityIdentifier("entry.field")
-                    Text(unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                if entryResult == .invalid {
-                    Text("Enter a number").font(.footnote).foregroundStyle(.orange)
-                }
-                HStack(spacing: 8) {
-                    ForEach(nudges, id: \.self) { n in
-                        Button {
-                            text = WeightFormat.short(max(0, result + n))
-                        } label: {
-                            Text((n > 0 ? "+" : "−") + WeightFormat.short(abs(n)))
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .frame(maxWidth: .infinity, minHeight: 40)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
+            ScrollView {
+                VStack(spacing: 22) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        TextField(WeightFormat.short(current ?? last ?? 0), text: $text)
+                            .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
+                            .multilineTextAlignment(.center)
+                            .keyboardType(decimals ? .decimalPad : .numberPad)
+                            .focused($focused)
+                            .frame(maxWidth: 200)
+                            .onSubmit(commit)
+                            .accessibilityIdentifier("entry.field")
+                        Text(unit).font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    if entryResult == .invalid {
+                        Text("Enter a number").font(.footnote).foregroundStyle(.orange)
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(nudges, id: \.self) { n in
+                            Button {
+                                text = WeightFormat.short(max(0, result + n))
+                            } label: {
+                                Text((n > 0 ? "+" : "−") + WeightFormat.short(abs(n)))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(Color(.tertiarySystemFill), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                    }
+                    if current == nil, typed == nil, let last {
+                        Button("Same as last time, \(WeightFormat.short(last)) \(unit)") { text = WeightFormat.short(last) }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("entry.last")
                     }
                 }
-                if current == nil, typed == nil, let last {
-                    Button("Same as last time, \(WeightFormat.short(last)) \(unit)") { text = WeightFormat.short(last) }
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.borderless)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("entry.last")
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .frame(maxHeight: .infinity, alignment: .top)
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                Button(action: commit) {
+                    Text("Done")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(entryResult == .invalid ? Color(.tertiarySystemFill) : Module.gym.tint, in: Capsule())
+                        .foregroundStyle(entryResult == .invalid ? Color.secondary : Color.white)
+                }
+                .buttonStyle(.plain)
+                .disabled(entryResult == .invalid)
+                .shortcut(.save, when: !confirmDiscard)
+                .accessibilityIdentifier("entry.done")
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+            }
             .moduleBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -1025,13 +1058,6 @@ private struct ValueEntrySheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { commit() }
-                        .fontWeight(.semibold)
-                        .disabled(entryResult == .invalid)
-                        .shortcut(.save, when: !confirmDiscard)
-                        .accessibilityIdentifier("entry.done")
                 }
             }
             .onAppear { focused = true }
@@ -1058,6 +1084,180 @@ private struct ValueEntrySheet: View {
     }
 }
 
+/// Distance and incline together for a treadmill set. Empty means keep.
+private struct CardioEntrySheet: View {
+    let currentDistance: Double?
+    let currentIncline: Double?
+    var lastDistance: Double?
+    var lastIncline: Double?
+    let focusIncline: Bool
+    let onDone: (Double?, Double?) -> Void
+
+    private enum ActiveField: Hashable { case distance, incline }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var distanceText = ""
+    @State private var inclineText = ""
+    @State private var activeField: ActiveField
+    @State private var committed = false
+    @State private var confirmDiscard = false
+    @FocusState private var focused: ActiveField?
+
+    init(currentDistance: Double?, currentIncline: Double?, lastDistance: Double?, lastIncline: Double?,
+         focusIncline: Bool, onDone: @escaping (Double?, Double?) -> Void) {
+        self.currentDistance = currentDistance
+        self.currentIncline = currentIncline
+        self.lastDistance = lastDistance
+        self.lastIncline = lastIncline
+        self.focusIncline = focusIncline
+        self.onDone = onDone
+        _activeField = State(initialValue: focusIncline ? .incline : .distance)
+    }
+
+    private var distanceResult: NumberText.ValueEntryResult { NumberText.valueEntry(distanceText) }
+    private var inclineResult: NumberText.ValueEntryResult { NumberText.valueEntry(inclineText) }
+    private var typedDistance: Double? { if case .apply(let v) = distanceResult { return v }; return nil }
+    private var typedIncline: Double? { if case .apply(let v) = inclineResult { return v }; return nil }
+    private var isInvalid: Bool { distanceResult == .invalid || inclineResult == .invalid }
+    private var hasChanges: Bool { distanceResult != .keepExisting || inclineResult != .keepExisting }
+    private var activeNudges: [Double] { activeField == .incline ? [-1, -0.5, 0.5, 1] : [-0.5, -0.1, 0.1, 0.5] }
+    private var lastHint: String? {
+        CardioFormat.lastHint(
+            needDistance: currentDistance == nil && typedDistance == nil,
+            needIncline: currentIncline == nil && typedIncline == nil,
+            lastDistance: lastDistance,
+            lastIncline: lastIncline
+        )
+    }
+
+    var body: some View {
+        let big = dynamicTypeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    layout {
+                        fieldBox(title: "Distance", unit: "km", placeholder: WeightFormat.short(currentDistance ?? lastDistance ?? 0),
+                                 text: $distanceText, field: .distance, id: "entry.field")
+                        fieldBox(title: "Incline", unit: "%", placeholder: WeightFormat.short(currentIncline ?? lastIncline ?? 0),
+                                 text: $inclineText, field: .incline, id: "entry.inclineField")
+                    }
+                    if isInvalid {
+                        Text("Enter a number").font(.footnote).foregroundStyle(.orange)
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(activeNudges, id: \.self) { n in
+                            Button { nudge(by: n) } label: {
+                                Text((n > 0 ? "+" : "−") + WeightFormat.short(abs(n)))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(Color(.tertiarySystemFill), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    if let lastHint {
+                        Button(lastHint) { applyLast() }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("entry.last")
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                Button(action: commit) {
+                    Text("Done")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(isInvalid ? Color(.tertiarySystemFill) : Module.gym.tint, in: Capsule())
+                        .foregroundStyle(isInvalid ? Color.secondary : Color.white)
+                }
+                .buttonStyle(.plain)
+                .disabled(isInvalid)
+                .shortcut(.save, when: !confirmDiscard)
+                .accessibilityIdentifier("entry.done")
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+            }
+            .moduleBackground()
+            .navigationTitle("Treadmill")
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(hasChanges)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                }
+            }
+            .onAppear { focused = focusIncline ? .incline : .distance }
+            .onChange(of: focused) { _, now in
+                if let now { activeField = now }
+            }
+        }
+        .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
+        .tint(Module.gym.tint)
+        .presentationDetents([.medium, .large])
+        .countsAsModal()
+    }
+
+    private func fieldBox(title: String, unit: String, placeholder: String, text: Binding<String>, field: ActiveField, id: String) -> some View {
+        VStack(spacing: 4) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                TextField(placeholder, text: text)
+                    .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
+                    .multilineTextAlignment(.center)
+                    .keyboardType(.decimalPad)
+                    .focused($focused, equals: field)
+                    .onSubmit(commit)
+                    .accessibilityIdentifier(id)
+                Text(unit).font(.headline).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(activeField == field ? Module.gym.tint : .clear, lineWidth: 1.5))
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func nudge(by delta: Double) {
+        switch activeField {
+        case .distance:
+            let base = max(0, typedDistance ?? currentDistance ?? lastDistance ?? 0)
+            distanceText = WeightFormat.short(max(0, base + delta))
+        case .incline:
+            let base = max(0, typedIncline ?? currentIncline ?? lastIncline ?? 0)
+            inclineText = WeightFormat.short(max(0, base + delta))
+        }
+    }
+
+    private func applyLast() {
+        if currentDistance == nil, typedDistance == nil, let lastDistance {
+            distanceText = WeightFormat.short(lastDistance)
+        }
+        if currentIncline == nil, typedIncline == nil, let lastIncline {
+            inclineText = WeightFormat.short(lastIncline)
+        }
+    }
+
+    private func commit() {
+        guard !committed, !isInvalid else { return }
+        committed = true
+        let km: Double? = if case .apply(let v) = distanceResult { v } else { nil }
+        let inc: Double? = if case .apply(let v) = inclineResult { v } else { nil }
+        onDone(km, inc)
+        dismiss()
+    }
+}
+
 private struct RestBanner: View {
     private static let uiTesting = ProcessInfo.processInfo.arguments.contains("-uiTesting")
     let ends: Date
@@ -1065,6 +1265,7 @@ private struct RestBanner: View {
     let tint: Color
     let onAdjust: (Int) -> Void
     let onDone: () -> Void
+    @State private var endedCount = 0
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -1090,13 +1291,13 @@ private struct RestBanner: View {
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .accessibilityLabel("15 seconds less")
-                        .controlSize(.small)
+                        .controlSize(.regular)
                         .accessibilityIdentifier("rest.less")
                     Button { onAdjust(15) } label: { Text("+15").monospacedDigit() }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .accessibilityLabel("15 seconds more")
-                        .controlSize(.small)
+                        .controlSize(.regular)
                         .accessibilityIdentifier("rest.more")
                 }
                 Button(left > 0 ? "Skip" : "Done") {
@@ -1124,6 +1325,10 @@ private struct RestBanner: View {
             // Keep the buttons' own ids; only the container is "rest.banner".
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("rest.banner")
+            .onChange(of: left) { old, new in
+                if old > 0, new == 0 { endedCount += 1 }
+            }
+            .sensoryFeedback(.warning, trigger: endedCount)
         }
     }
 }

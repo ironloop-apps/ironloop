@@ -56,6 +56,16 @@ final class LabLogicTests: XCTestCase {
         XCTAssertEqual(BodyLogic.status(.bloodPressure, value: 142, value2: 85), .high)
         XCTAssertEqual(BodyLogic.status(.spo2, value: 97), .normal)
     }
+
+    func testBodyNudgesMatchKindPrecisionAndAvoidDrift() {
+        XCTAssertEqual(BodyLogic.nudges(for: .weight), [-0.5, -0.1, 0.1, 0.5])
+        XCTAssertEqual(BodyLogic.nudges(for: .temperature), [-0.5, -0.1, 0.1, 0.5])
+        XCTAssertEqual(BodyLogic.nudges(for: .pulse), [-5, -1, 1, 5])
+        XCTAssertEqual(BodyLogic.nudged(73.1, by: 0.1, kind: .weight), 73.2)
+        XCTAssertEqual(BodyLogic.nudged(73.1, by: -0.5, kind: .weight), 72.6)
+        XCTAssertEqual(BodyLogic.nudged(0.2, by: -0.5, kind: .weight), 0)
+        XCTAssertEqual(BodyLogic.nudged(72, by: 5, kind: .pulse), 77)
+    }
 }
 
 final class RecipeLogicTests: XCTestCase {

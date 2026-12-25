@@ -153,7 +153,10 @@ enum ReminderPlan {
     }
 
     /// One reminder per scheduled day for the next week; today's is left out once done.
+    /// When more reminders fall in the week than `budget` allows, the last slot nudges you to
+    /// open the app so reminders keep coming.
     static func habits(_ habits: [HabitInput], doneToday: Set<UUID>, now: Date, budget: Int, calendar: Calendar = .current) -> [Item] {
+        guard budget > 0 else { return [] }
         var items: [Item] = []
         let today = calendar.startOfDay(for: now)
         for day in 0..<7 {
@@ -164,7 +167,14 @@ enum ReminderPlan {
                 items.append(Item(id: "habit-\(h.id.uuidString)@\(Int(d.timeIntervalSince1970))", kind: .habit, fireAt: at, subject: h.id, slot: d))
             }
         }
-        return Array(items.sorted { $0.fireAt < $1.fireAt }.prefix(budget))
+        items.sort { ($0.fireAt, $0.id) < ($1.fireAt, $1.id) }
+        guard !items.isEmpty else { return [] }
+        if items.count <= budget { return items }
+        var kept = Array(items.prefix(max(1, budget - 1)))
+        if budget > 1, let last = kept.last {
+            kept.append(Item(id: "habit-keepgoing", kind: .keepGoing, fireAt: last.fireAt.addingTimeInterval(3600), subject: nil, slot: nil))
+        }
+        return kept
     }
 
     /// Capture reminders, soonest first. When more items are waiting than `budget` allows,

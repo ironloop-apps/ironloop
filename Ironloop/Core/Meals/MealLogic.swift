@@ -36,6 +36,12 @@ enum MealSlot: String, CaseIterable, Identifiable, Codable {
         default: .dinner
         }
     }
+
+    /// 11:00–12:00 is Breakfast when today has none yet; otherwise follows the clock.
+    static func at(_ date: Date, hasBreakfast: Bool, calendar: Calendar = .current) -> MealSlot {
+        if !hasBreakfast, calendar.component(.hour, from: date) == 11 { return .breakfast }
+        return at(date, calendar: calendar)
+    }
 }
 
 /// One food within a meal. Numbers are for the whole amount eaten; nil means unknown.
@@ -106,6 +112,13 @@ enum MealLogic {
     static func on(_ day: Date, _ meals: [MealFacts], calendar: Calendar = .current) -> [MealFacts] {
         meals.filter { calendar.isDate($0.date, inSameDayAs: day) }
             .sorted { ($0.slot.order, $0.date) < ($1.slot.order, $1.date) }
+    }
+
+    /// Default slot when tapping "Log a meal" / "Plan a meal" on `day`.
+    static func defaultSlot(day: Date, meals: [MealFacts], now: Date = .now, calendar: Calendar = .current) -> MealSlot {
+        guard calendar.isDate(day, inSameDayAs: now) else { return .dinner }
+        let hasBreakfast = meals.contains { $0.slot == .breakfast && calendar.isDate($0.date, inSameDayAs: now) }
+        return MealSlot.at(now, hasBreakfast: hasBreakfast, calendar: calendar)
     }
 
     /// Seven days starting on the calendar's first weekday, containing `date`.

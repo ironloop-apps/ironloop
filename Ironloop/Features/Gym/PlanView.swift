@@ -54,9 +54,14 @@ struct PlanView: View {
         .toolbar { if !days.isEmpty { EditButton() } }
         .tint(Module.gym.tint)
         .sheet(isPresented: $choosingTemplate) {
-            TemplatePicker { template in
+            TemplatePicker(hasExistingDays: !days.isEmpty) { template, replace in
                 let familiar = FocusWorkout.familiarity(GymHistory(sessions).sessions.map { $0.sets.filter(\.done).map(\.exerciseID) })
-                GymSeed.addDays(template.days(familiar: familiar), context: context)
+                let newDays = template.days(familiar: familiar)
+                if replace {
+                    GymSeed.replaceDays(newDays, context: context)
+                } else {
+                    GymSeed.addDays(newDays, context: context)
+                }
                 choosingTemplate = false
             }
             .presentationDetents([.medium, .large])
@@ -93,17 +98,21 @@ struct PlanView: View {
     }
 }
 
-/// Ready-made splits; the days are added after yours.
+/// Ready-made splits; replace the current plan or add after existing days.
 private struct TemplatePicker: View {
     @Environment(\.dismiss) private var dismiss
-    let onPick: (PlanTemplate) -> Void
+    let hasExistingDays: Bool
+    let onPick: (PlanTemplate, Bool) -> Void
+    @State private var picked: PlanTemplate?
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     ForEach(PlanTemplate.allCases) { t in
-                        Button { onPick(t) } label: {
+                        Button {
+                            if hasExistingDays { picked = t } else { onPick(t, false) }
+                        } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(t.title).font(.headline).foregroundStyle(.primary)
                                 Text(t.subtitle).font(.footnote).foregroundStyle(.secondary)
@@ -117,7 +126,9 @@ private struct TemplatePicker: View {
                         .accessibilityIdentifier("template.\(t.rawValue)")
                     }
                 } footer: {
-                    Text("The days are added after your current ones, nothing is removed. Change any exercise afterwards.")
+                    Text(hasExistingDays
+                         ? "Replace your current plan or add these days after it. Change any exercise afterwards."
+                         : "Change any exercise afterwards.")
                 }
             }
             .navigationTitle("Ready-made splits")
@@ -125,8 +136,20 @@ private struct TemplatePicker: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
+                        .shortcut(.cancelAction)
                 }
+            }
+            .confirmationDialog(
+                picked.map { "Use \($0.title)?" } ?? "",
+                isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
+                titleVisibility: .visible,
+                presenting: picked
+            ) { template in
+                Button("Replace current plan", role: .destructive) { onPick(template, true) }
+                Button("Add after current days") { onPick(template, false) }
+                Button("Cancel", role: .cancel) { picked = nil }
+            } message: { _ in
+                Text("Past workouts stay in your history either way.")
             }
         }
         .tint(Module.gym.tint)
@@ -140,6 +163,7 @@ struct DayEditView: View {
     @State private var picking = false
     @State private var editing: DaySlot?
     @State private var swapping: DaySlot?
+    @State private var guide: Exercise?
 
     var body: some View {
         List {
@@ -150,22 +174,29 @@ struct DayEditView: View {
             Section {
                 ForEach(day.sortedSlots) { slot in
                     let ex = ExerciseLibrary.exercise(slot.exerciseID)
-                    Button { editing = slot } label: {
-                        HStack(spacing: 12) {
-                            if let ex { ExerciseThumb(exercise: ex, size: 56) }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ex?.name ?? "Deleted exercise").foregroundStyle(.primary)
-                                Text(slotLine(slot, ex)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
+                    HStack(spacing: 12) {
+                        if let ex {
+                            Button { guide = ex } label: { ExerciseThumb(exercise: ex, size: 56) }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Form guide for \(ex.name)")
+                                .accessibilityIdentifier("day.guide.\(slot.order)")
                         }
-                        .contentShape(Rectangle())
+                        Button { editing = slot } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ex?.name ?? "Deleted exercise").foregroundStyle(.primary)
+                                    Text(slotLine(slot, ex)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("day.slot.\(slot.order)")
                     }
-                    .buttonStyle(.plain)
                     .swipeActions(edge: .leading) {
                         Button("Swap") { swapping = slot }.tint(.blue)
                     }
-                    .accessibilityIdentifier("day.slot.\(slot.order)")
                 }
                 .onMove(perform: move)
                 .onDelete(perform: delete)
@@ -174,11 +205,12 @@ struct DayEditView: View {
             } header: {
                 Text("Exercises")
             } footer: {
-                Text("Tap an exercise to change its sets, reps and rest. Swipe right to swap it, left to remove it.")
+                Text("Tap a photo for how to do it, tap an exercise to change its sets, reps and rest. Swipe right to swap it, left to remove it.")
             }
         }
         .navigationTitle(day.name.isEmpty ? "Day" : day.name)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
         .toolbar { EditButton() }
         .tint(Module.gym.tint)
         .onDisappear { try? context.save() }

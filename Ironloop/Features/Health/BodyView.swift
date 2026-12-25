@@ -11,6 +11,7 @@ struct BodyView: View {
     @State private var adding: BodyKind?
     @State private var saved: String?
     @State private var isFront = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let tint = Module.body.tint
 
@@ -18,30 +19,48 @@ struct BodyView: View {
 
     var body: some View {
         let _ = DayClock.shared.now
+        let big = dynamicTypeSize.isAccessibilitySize
+        let actionLayout = big ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    Button { scanning = true } label: {
-                        Label("Scan a reading", systemImage: "camera.viewfinder")
+                actionLayout {
+                    Button { adding = .weight } label: {
+                        Label("Weigh In", systemImage: "scalemass.fill")
                             .font(.headline)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                             .background(tint, in: Capsule())
                             .foregroundStyle(.white)
                     }
-                    .accessibilityIdentifier("body.scan")
-                    Menu {
-                        ForEach(BodyKind.allCases) { k in
-                            Button(k.title, systemImage: k.symbol) { adding = k }
+                    .accessibilityIdentifier("body.weighIn")
+                    HStack(spacing: 10) {
+                        Button { scanning = true } label: {
+                            Label("Scan", systemImage: "camera.viewfinder")
+                                .font(.headline)
+                                .lineLimit(1)
+                                .padding(.vertical, 14)
+                                .padding(.horizontal, 18)
+                                .frame(maxWidth: big ? .infinity : nil)
+                                .background(tint.opacity(0.15), in: Capsule())
                         }
-                    } label: {
-                        Label("Add", systemImage: "plus")
-                            .font(.headline)
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 20)
-                            .background(tint.opacity(0.15), in: Capsule())
+                        .accessibilityLabel("Scan a reading")
+                        .accessibilityIdentifier("body.scan")
+                        Menu {
+                            ForEach(BodyKind.allCases) { k in
+                                Button(k.title, systemImage: k.symbol) { adding = k }
+                            }
+                        } label: {
+                            Label("Add", systemImage: "plus")
+                                .font(.headline)
+                                .lineLimit(1)
+                                .padding(.vertical, 14)
+                                .padding(.horizontal, 18)
+                                .frame(maxWidth: big ? .infinity : nil)
+                                .background(tint.opacity(0.15), in: Capsule())
+                        }
+                        .accessibilityIdentifier("body.add")
                     }
-                    .accessibilityIdentifier("body.add")
                 }
                 .padding(.top, 4)
                 if let saved {
@@ -152,14 +171,27 @@ struct BodyEntrySheet: View {
     var editing: BodyReading?
     var onReplace: (BodyReading) -> Void = { _ in }
 
-    @State private var value: Double = 0
-    @State private var value2: Double = 80
-    @State private var date = Date()
+    @State private var value: Double
+    @State private var value2: Double
+    @State private var date: Date
     @State private var confirmDiscard = false
     @State private var saving = false
-    @State private var loaded = false
-    @State private var initial: Snapshot?
+    @State private var initial: Snapshot
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(kind: BodyKind, last: BodyReading?, editing: BodyReading? = nil, onReplace: @escaping (BodyReading) -> Void = { _ in }) {
+        self.kind = kind
+        self.last = last
+        self.editing = editing
+        self.onReplace = onReplace
+        let initialValue = (editing ?? last)?.value ?? kind.start
+        let initialValue2 = (editing ?? last)?.value2 ?? 80
+        let initialDate = editing?.date ?? Date()
+        _value = State(initialValue: initialValue)
+        _value2 = State(initialValue: initialValue2)
+        _date = State(initialValue: initialDate)
+        _initial = State(initialValue: Self.snapshot(value: initialValue, value2: initialValue2, date: initialDate))
+    }
 
     private struct Snapshot: Equatable {
         let value: Double
@@ -167,7 +199,7 @@ struct BodyEntrySheet: View {
         let minute: DateComponents
     }
 
-    private var currentSnapshot: Snapshot {
+    private static func snapshot(value: Double, value2: Double, date: Date) -> Snapshot {
         Snapshot(
             value: (value * 1000).rounded() / 1000,
             value2: (value2 * 1000).rounded() / 1000,
@@ -175,15 +207,33 @@ struct BodyEntrySheet: View {
         )
     }
 
-    private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
+    private var currentSnapshot: Snapshot { Self.snapshot(value: value, value2: value2, date: date) }
+
+    private var hasChanges: Bool { currentSnapshot != initial }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    numberRow(kind == .bloodPressure ? "Systolic" : kind.title, value: $value, step: kind.step)
+                    numberRow(kind == .bloodPressure ? "Systolic" : kind.title, value: $value, step: kind.step, autoFocus: true, id: "body.value")
                     if kind == .bloodPressure {
-                        numberRow("Diastolic", value: $value2, step: 1)
+                        numberRow("Diastolic", value: $value2, step: 1, autoFocus: false, id: "body.value2")
+                    } else {
+                        HStack(spacing: 8) {
+                            ForEach(BodyLogic.nudges(for: kind), id: \.self) { delta in
+                                Button {
+                                    value = BodyLogic.nudged(value, by: delta, kind: kind)
+                                } label: {
+                                    Text((delta > 0 ? "+" : "−") + WeightFormat.short(abs(delta)))
+                                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                                        .frame(maxWidth: .infinity, minHeight: 40)
+                                        .background(Color(.tertiarySystemFill), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(delta > 0 ? "Add" : "Subtract") \(WeightFormat.short(abs(delta))) \(kind.unit)")
+                                .accessibilityIdentifier("body.nudge.\(delta)")
+                            }
+                        }
                     }
                     DatePicker("When", selection: $date, in: ...Date())
                 } footer: {
@@ -207,14 +257,6 @@ struct BodyEntrySheet: View {
                     .accessibilityIdentifier("body.save")
                 }
             }
-            .onAppear {
-                guard !loaded else { return }
-                loaded = true
-                value = (editing ?? last)?.value ?? kind.start
-                value2 = (editing ?? last)?.value2 ?? 80
-                if let editing { date = editing.date }
-                initial = currentSnapshot
-            }
         }
         .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
     }
@@ -232,11 +274,12 @@ struct BodyEntrySheet: View {
         dismiss()
     }
 
-    private func numberRow(_ title: String, value: Binding<Double>, step: Double) -> some View {
-        let field = NumberField("0", value: value, decimals: 1)
+    private func numberRow(_ title: String, value: Binding<Double>, step: Double, autoFocus: Bool, id: String) -> some View {
+        let field = NumberField("0", value: value, decimals: kind.step < 1 ? 1 : 0, autoFocus: autoFocus, selectAllOnFocus: true)
             .multilineTextAlignment(.trailing)
             .font(.title3.monospacedDigit().weight(.semibold))
             .frame(width: 90)
+            .accessibilityIdentifier(id)
         // Never below zero.
         let stepper = Stepper("", value: value, in: 0...100_000, step: step).labelsHidden()
         return Group {

@@ -5,6 +5,21 @@ enum HabitLogic {
         weekdays.isEmpty || weekdays.contains(calendar.component(.weekday, from: day))
     }
 
+    /// Orders habits with what is left today first (incomplete and scheduled today), then rest-day
+    /// habits, then completed habits, preserving the existing order within each group.
+    static func ordered<T>(_ items: [T], weekdays: (T) -> [Int], isDoneToday: (T) -> Bool, today: Date = .now, calendar: Calendar = .current) -> [T] {
+        func rank(_ item: T) -> Int {
+            if isDoneToday(item) { return 2 }
+            return isScheduled(weekdays(item), on: today, calendar: calendar) ? 0 : 1
+        }
+        return items.enumerated()
+            .sorted { a, b in
+                let ra = rank(a.element), rb = rank(b.element)
+                return ra != rb ? ra < rb : a.offset < b.offset
+            }
+            .map(\.element)
+    }
+
     /// Consecutive scheduled days done, counting back from today. Today only breaks the
     /// streak once it is over, so an unticked today still shows yesterday's streak.
     static func streak(done: Set<Date>, weekdays: [Int], created: Date, today: Date = .now, calendar: Calendar = .current) -> Int {

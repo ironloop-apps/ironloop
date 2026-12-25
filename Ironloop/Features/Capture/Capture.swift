@@ -362,7 +362,7 @@ struct CaptureView: View {
                 .transition(.opacity)
             }
             HStack(spacing: 10) {
-                TextField(SayEngine.isOn ? "What did you do, eat, take, need?" : "Dump a thought…", text: $draft, axis: .vertical)
+                TextField(CaptureRules.composerPlaceholder(selected: selected, listName: name(selected), sayOn: SayEngine.isOn), text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($typing)
                     .padding(.horizontal, 14)
@@ -397,6 +397,12 @@ struct CaptureView: View {
         warning = nil
         draft = ""
         withAnimation {
+            if selected != CaptureBucket.inbox.rawValue {
+                filed = nil
+                CaptureFiling.file(text, in: selected, context: context)
+                CaptureNotifier.reschedule(context: context)
+                return
+            }
             switch engine.send(text) {
             case .reading: filed = nil
             case .answered(let reply): say(reply)

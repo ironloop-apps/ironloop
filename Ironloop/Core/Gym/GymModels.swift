@@ -274,8 +274,9 @@ enum GymSeed {
     /// Adds days after the current ones. Nothing is removed.
     @MainActor
     static func addDays(_ templates: [ProgramDay], context: ModelContext) {
-        let start = ((try? context.fetch(FetchDescriptor<WorkoutDay>()))?.map(\.order).max() ?? -1) + 1
-        let taken = Set(((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.id))
+        let existing = (try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []
+        let start = (existing.map(\.order).max() ?? -1) + 1
+        let taken = Set(existing.map(\.id))
         for (i, template) in templates.enumerated() {
             // Keep ids like "A"/"B" the first time so earlier workouts still line up with their day.
             let fresh = taken.contains(template.id) || template.id == GymPlan.freeDayID
@@ -286,6 +287,15 @@ enum GymSeed {
             }
         }
         try? context.save()
+    }
+
+    /// Replaces the current plan days with `templates`. Past sessions keep their stored titles.
+    @MainActor
+    static func replaceDays(_ templates: [ProgramDay], context: ModelContext) {
+        let existing = (try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []
+        for day in existing { context.delete(day) }
+        try? context.save()
+        addDays(templates, context: context)
     }
 }
 

@@ -29,6 +29,8 @@ final class SayEngine {
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
     /// Siri is still waiting to say these out loud, so no notification repeats them.
     @ObservationIgnored private var withSiri: Set<UUID> = []
+    /// What became an ordinary note while Siri was waiting, by sentence: she answers as she always did.
+    @ObservationIgnored private var plain: [UUID: UUID] = [:]
     @ObservationIgnored private var sending = false
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private let network = NWPathMonitor()
@@ -126,7 +128,8 @@ final class SayEngine {
                 keepAsNote(id, because: "Couldn't be read just now")
             case .notConfigured, .badToken, .notThere:
                 // No assistant, or an older server: a plain note, as before.
-                filedIn = note(s.text, said: s.at, promised: withSiri.contains(id)).bucketRaw
+                let item = note(s.text, said: s.at, promised: withSiri.contains(id))
+                if withSiri.contains(id) { plain[id] = item.id } else { filedIn = item.bucketRaw }
                 sayings.removeAll { $0.id == id }
                 save()
             }
@@ -323,6 +326,11 @@ final class SayEngine {
 
     /// Comes back once the sentence is settled one way or the other.
     func settled(_ id: UUID) async { await running[id]?.value }
+
+    /// The plain note it became, without an assistant to read it.
+    func plainNote(_ id: UUID) -> CaptureItem? {
+        plain.removeValue(forKey: id).flatMap { SayDoer.item($0, context) }
+    }
 
     /// What Siri answers, and from then on the card speaks for itself.
     func spoken(_ id: UUID) -> String {

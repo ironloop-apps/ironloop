@@ -58,7 +58,9 @@ struct CaptureIntent: AppIntent {
             let reading = Task { await SayEngine.shared.settled(id) }
             _ = await Patience.wait(9, for: reading)
             WidgetSync.refresh()
-            return .result(dialog: "\(SayEngine.shared.spoken(id))")
+            let reply = SayEngine.shared.spoken(id)
+            guard let note = SayEngine.shared.plainNote(id) else { return .result(dialog: "\(reply)") }
+            item = note
         case .note(let note):
             item = note // the app sorts it when it next opens
         }

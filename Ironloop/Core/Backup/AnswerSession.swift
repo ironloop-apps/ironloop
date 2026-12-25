@@ -304,9 +304,16 @@ final class AnswerCenter {
         var initialError: AnswerErrorKind = .other
         var hasRetriedPost = false
         var sawWorking202 = false
+        /// `notFoundCount` and `transientErrorsInARow` belong to the foreground poll; the background
+        /// GET keeps its own, so two 404s from different paths can't arrive back to back.
         var notFoundCount = 0
+        var backgroundNotFoundCount = 0
+        var postOpenNotFoundCount = 0
         var transientErrorsInARow = 0
+        var backgroundTransientErrorsInARow = 0
         var pollErrorsInARow = 0
+        /// The status a GET answered with when it ended the call; nil when it ended without an answer.
+        var answeredStatus: Int?
         var notified = false
         var deleteSent = false
         var isResolved = false
@@ -387,8 +394,45 @@ final class AnswerCenter {
         })
     }
 
+    /// A kept id is handed out once (single-use), so two calls with the same body never share an id:
+    /// the second gets a fresh one even before the first has registered in `calls`.
     func retryID(for key: String) -> (id: String, started: Date) {
-        retryCache.idForAttempt(key: key) { UUID().uuidString.lowercased() }
+        deleteDroppedRetryIDs(retryCache.prune())
+        return retryCache.idForAttempt(key: key) { UUID().uuidString.lowercased() }
+    }
+
+    /// A kept id that leaves the retry cache unused may still be running on the server.
+    private func deleteDroppedRetryIDs(_ ids: [String]) {
+        for id in ids where calls[id] == nil {
+            sendDelete(id: id)
+        }
+    }
+
+    private func dropRetryEntry(key: String, except id: String) {
+        if let entry = retryCache.clear(key: key), entry.id != id, calls[entry.id] == nil {
+            sendDelete(id: entry.id)
+        }
+    }
+
+    /// Keeps the id for "Try again" or deletes it, per `AnswerLogic.endPlan`.
+    private func endWithoutAnswer(call: ActiveCall, answeredStatus: Int?, cancelled: Bool) {
+        let plan = AnswerLogic.endPlan(
+            answeredStatus: answeredStatus,
+            reachedServer: call.reachedServer,
+            cancelled: cancelled,
+            hasRetryKey: call.retryKey != nil
+        )
+        if let key = call.retryKey {
+            if plan.keepForRetry {
+                deleteDroppedRetryIDs(retryCache.recordFailure(key: key, id: call.id, started: call.retryStarted))
+            } else {
+                dropRetryEntry(key: key, except: call.id)
+            }
+        }
+        if plan.sendDelete, !call.deleteSent {
+            call.deleteSent = true
+            sendDelete(id: call.id)
+        }
     }
 
     // MARK: Persistence helpers for views
@@ -396,7 +440,7 @@ final class AnswerCenter {
     func pruneExpired() {
         guard !isTesting else { return }
         store.prune()
-        retryCache.prune()
+        deleteDroppedRetryIDs(retryCache.prune())
     }
 
     func takeFinished(kind: AnswerKind) -> AnswerRecord? {
@@ -588,7 +632,8 @@ final class AnswerCenter {
             }
         }
 
-        if waiter.continuations.isEmpty && waiter.isResolved {
+        // Only this waiter: a newer one for the same id keeps its continuations.
+        if waiter.continuations.isEmpty && waiter.isResolved && resumeWaiters[record.id] === waiter {
             resumeWaiters[record.id] = nil
         }
         return try result.get()
@@ -613,6 +658,7 @@ final class AnswerCenter {
 
     private func startBackgroundDownloadsForOpenWork() {
         for call in calls.values where !call.isResolved && (call.requestSent || call.waitingForID) {
+            call.postOpenNotFoundCount = 0
             AnswerBackgroundSession.shared.startDownload(id: call.id)
         }
         for (id, waiter) in resumeWaiters where !waiter.isResolved {
@@ -711,7 +757,9 @@ final class AnswerCenter {
                         call.sawWorking202 = true
                         continue
                     case .retryPoll:
-                        try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: status))
+                        try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(
+                            statusCode: status, transientErrorsInARow: call.transientErrorsInARow
+                        ))
                         continue
                     case .retryPostSameID(let left):
                         call.hasRetriedPost = true
@@ -719,6 +767,7 @@ final class AnswerCenter {
                         self.resolveWait(call: call, outcome: outcome)
                         return
                     case .fail(let reason):
+                        call.answeredStatus = status
                         self.resolveWait(call: call, outcome: .failure(reason))
                         return
                     }
@@ -804,7 +853,7 @@ final class AnswerCenter {
         switch outcome {
         case .response(let status, let data):
             if status == 200 {
-                if let key = call?.retryKey { retryCache.clear(key: key) }
+                if let call, let key = call.retryKey { dropRetryEntry(key: key, except: id) }
                 if let call, call.persist, call.kind.isRestorable {
                     store.markCompleted(id: id, data: data)
                 } else {
@@ -828,14 +877,8 @@ final class AnswerCenter {
                 }
             } else {
                 store.remove(id: id)
-                if let call, let key = call.retryKey {
-                    retryCache.recordFailure(key: key, id: id, started: call.retryStarted)
-                }
-                if let call, !call.deleteSent,
-                   AnswerLogic.shouldDelete(statusCode: status, reachedServer: call.reachedServer, cancelled: false) {
-                    call.deleteSent = true
-                    sendDelete(id: id)
-                }
+                // The server answered: the next try is a new run, and this id is deleted as before.
+                if let call { endWithoutAnswer(call: call, answeredStatus: status, cancelled: false) }
             }
             for cont in attached.values {
                 if status == 200 {
@@ -848,16 +891,9 @@ final class AnswerCenter {
 
         case .failure(let reason):
             store.remove(id: id)
-            let cancelled = (reason == .cancelled)
-            if cancelled {
-                if let key = call?.retryKey { retryCache.clear(key: key) }
-            } else if let call, let key = call.retryKey {
-                retryCache.recordFailure(key: key, id: id, started: call.retryStarted)
-            }
-            if call?.deleteSent != true,
-               AnswerLogic.shouldDelete(statusCode: nil, reachedServer: call?.reachedServer ?? false, cancelled: cancelled) {
-                call?.deleteSent = true
-                sendDelete(id: id)
+            // No call here means `cancelCall` already ended it and sent the DELETE: don't send it twice.
+            if let call {
+                endWithoutAnswer(call: call, answeredStatus: call.answeredStatus, cancelled: reason == .cancelled)
             }
             let thrown: Error = switch reason {
             case .cancelled: CancellationError()
@@ -890,7 +926,7 @@ final class AnswerCenter {
             call.postTask = nil
             call.pollTask?.cancel()
             call.pollTask = nil
-            if let key = call.retryKey { retryCache.clear(key: key) }
+            if let key = call.retryKey { dropRetryEntry(key: key, except: id) }
             if let cont = call.continuation {
                 call.continuation = nil
                 cont.resume(returning: .failure(.cancelled))
@@ -924,6 +960,14 @@ final class AnswerCenter {
         if let call = calls[id] {
             guard !call.isResolved else { return false }
             let inBg = UIApplication.shared.applicationState == .background
+            if AnswerLogic.ignoresBackgroundResult(
+                appActive: UIApplication.shared.applicationState == .active,
+                foregroundPollRunning: call.pollTask != nil,
+                statusCode: statusCode,
+                isError: error != nil
+            ) {
+                return false
+            }
             if let error {
                 let errKind = AnswerErrorKind(error: error)
                 if errKind == .cancelled { return false }
@@ -961,14 +1005,19 @@ final class AnswerCenter {
             call.pollErrorsInARow = 0
             if statusCode == 405, call.postOpen { return false }
             if statusCode == 404 {
-                if !call.postOpen { call.notFoundCount += 1 }
+                if call.postOpen {
+                    call.postOpenNotFoundCount += 1
+                } else {
+                    call.backgroundNotFoundCount += 1
+                }
             } else {
-                call.notFoundCount = 0
+                call.backgroundNotFoundCount = 0
+                call.postOpenNotFoundCount = 0
             }
             if statusCode == 502 || statusCode == 503 || statusCode == 504 {
-                call.transientErrorsInARow += 1
+                call.backgroundTransientErrorsInARow += 1
             } else {
-                call.transientErrorsInARow = 0
+                call.backgroundTransientErrorsInARow = 0
             }
             let elapsed = Date().timeIntervalSince(call.started)
             switch AnswerLogic.pollDecision(
@@ -977,8 +1026,8 @@ final class AnswerCenter {
                 initialError: call.initialError,
                 hasRetriedPost: call.hasRetriedPost,
                 postOpen: call.postOpen,
-                notFoundCount: call.notFoundCount,
-                transientErrorsInARow: call.transientErrorsInARow,
+                notFoundCount: call.backgroundNotFoundCount,
+                transientErrorsInARow: call.backgroundTransientErrorsInARow,
                 elapsed: elapsed,
                 postTimeout: call.postTimeout,
                 inBackground: inBg
@@ -992,7 +1041,14 @@ final class AnswerCenter {
                 if inBg || call.postOpen { AnswerBackgroundSession.shared.startDownload(id: id) }
                 return false
             case .retryPoll:
-                try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: statusCode))
+                if statusCode == 404, call.postOpen,
+                   !AnswerLogic.rearmsAfterNotFoundWhilePostOpen(call.postOpenNotFoundCount) {
+                    // The POST is still open and will answer itself; stop the 3-second GET loop.
+                    return false
+                }
+                try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(
+                    statusCode: statusCode, transientErrorsInARow: call.backgroundTransientErrorsInARow
+                ))
                 guard !call.isResolved else { return false }
                 if UIApplication.shared.applicationState == .background || call.postOpen {
                     AnswerBackgroundSession.shared.startDownload(id: id)
@@ -1008,6 +1064,7 @@ final class AnswerCenter {
                 resolveWait(call: call, outcome: outcome)
                 return true
             case .fail(let reason):
+                call.answeredStatus = statusCode
                 call.onFinalize.append(onFinalize)
                 resolveWait(call: call, outcome: .failure(reason))
                 return true
@@ -1016,11 +1073,32 @@ final class AnswerCenter {
 
         // Case 2: App was terminated and woken in background (or resumed via `resume(record:)`).
         guard let record = store.record(id: id) else { return false }
+        if let error, AnswerErrorKind(error: error) == .cancelled { return false }
         let inBg = UIApplication.shared.applicationState == .background
         let waiter = resumeWaiters[id]
+        // Already completed (e.g. POST won the race in Case 1): keep the stored record and do not notify twice.
+        if record.responseData != nil { return false }
+        // Nothing would show a finished lab, recipe or scan answer now: stop here instead of polling for it.
+        if case .discard(let delete) = AnswerLogic.unwaitedDecision(
+            kind: record.kind,
+            hasWaiter: waiter != nil,
+            statusCode: error == nil ? statusCode : nil
+        ) {
+            store.remove(id: id)
+            if delete { sendDelete(id: id) }
+            return false
+        }
+        // Same rule as case 1: a reopened screen's own poll decides while the app is active.
+        if AnswerLogic.ignoresBackgroundResult(
+            appActive: UIApplication.shared.applicationState == .active,
+            foregroundPollRunning: waiter?.pollTask != nil,
+            statusCode: statusCode,
+            isError: error != nil
+        ) {
+            return false
+        }
         if let error {
             let errKind = AnswerErrorKind(error: error)
-            if errKind == .cancelled { return false }
             let errors = (waiter?.pollErrorsInARow ?? 0) + 1
             waiter?.pollErrorsInARow = errors
             switch AnswerLogic.pollErrorDecision(
@@ -1042,9 +1120,6 @@ final class AnswerCenter {
 
         guard let statusCode else { return false }
         waiter?.pollErrorsInARow = 0
-
-        // Already completed (e.g. POST won the race in Case 1): keep the stored record and do not notify twice.
-        if record.responseData != nil { return false }
 
         if statusCode == 200, let data {
             if let waiter, !waiter.isResolved {
@@ -1086,7 +1161,8 @@ final class AnswerCenter {
 
         let nf = statusCode == 404 ? (waiter?.notFoundCount ?? record.notFoundCount ?? 0) + 1 : 0
         waiter?.notFoundCount = nf
-        let te = (statusCode == 502 || statusCode == 503 || statusCode == 504) ? (waiter?.transientErrorsInARow ?? 0) + 1 : 0
+        let te = (statusCode == 502 || statusCode == 503 || statusCode == 504)
+            ? (waiter?.transientErrorsInARow ?? record.transientErrorCount ?? 0) + 1 : 0
         waiter?.transientErrorsInARow = te
 
         switch AnswerLogic.pollDecision(
@@ -1103,15 +1179,24 @@ final class AnswerCenter {
         ) {
         case .waitAgain:
             waiter?.sawWorking202 = true
-            if inBg { AnswerBackgroundSession.shared.startDownload(id: id) }
-        case .retryPoll:
-            if statusCode == 404 {
+            if record.notFoundCount != nil || record.transientErrorCount != nil {
                 var updated = record
-                updated.notFoundCount = nf
+                updated.notFoundCount = nil
+                updated.transientErrorCount = nil
                 store.save(updated)
             }
-            try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: statusCode))
-            guard store.record(id: id)?.responseData == nil else { return false }
+            if inBg { AnswerBackgroundSession.shared.startDownload(id: id) }
+        case .retryPoll:
+            // Persisted so the 404 and 5xx caps survive a relaunch between re-arms.
+            var updated = record
+            updated.notFoundCount = nf
+            updated.transientErrorCount = te
+            store.save(updated)
+            try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(
+                statusCode: statusCode, transientErrorsInARow: te
+            ))
+            // A record removed meanwhile (cancelled, consumed) must not be re-armed.
+            guard let current = store.record(id: id), current.responseData == nil else { return false }
             if UIApplication.shared.applicationState == .background {
                 AnswerBackgroundSession.shared.startDownload(id: id)
             }
@@ -1200,7 +1285,9 @@ final class AnswerCenter {
                         waiter.sawWorking202 = true
                         continue
                     case .retryPoll:
-                        try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: status))
+                        try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(
+                            statusCode: status, transientErrorsInARow: waiter.transientErrorsInARow
+                        ))
                         continue
                     case .done(let finalStatus):
                         self.store.remove(id: record.id)
@@ -1293,8 +1380,9 @@ final class AnswerCenter {
     private func sendDelete(id: String) {
         guard !isTesting, var req = ServerConfig.request("v1/answers/\(id)", method: "DELETE") else { return }
         req.timeoutInterval = 10
+        let request = req
         Task.detached(priority: .utility) {
-            _ = try? await URLSession.shared.data(for: req)
+            _ = try? await URLSession.shared.data(for: request)
         }
     }
 }

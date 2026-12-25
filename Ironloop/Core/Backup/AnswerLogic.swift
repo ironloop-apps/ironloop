@@ -124,6 +124,19 @@ enum AnswerPollErrorDecision: Equatable, Sendable {
     case fail(AnswerFailureReason)
 }
 
+/// What to do with a call's id when it ends without a delivered answer.
+struct AnswerEndPlan: Equatable, Sendable {
+    /// Keep the id so "Try again" asks the server for the same job instead of starting a new one.
+    let keepForRetry: Bool
+    let sendDelete: Bool
+}
+
+/// What a background result for a relaunched app (no call in memory) should do.
+enum AnswerUnwaitedDecision: Equatable, Sendable {
+    case carryOn
+    case discard(sendDelete: Bool)
+}
+
 /// Pure decision logic for answer-id polling, background fetch, notification gating,
 /// and 30-minute answer restoration.
 enum AnswerLogic {
@@ -138,6 +151,10 @@ enum AnswerLogic {
     static let retryDelayNanoseconds: UInt64 = 500_000_000
     static let pollErrorDelayNanoseconds: UInt64 = 1_000_000_000
     static let notFoundRetryDelayNanoseconds: UInt64 = 3_000_000_000
+    /// Pauses before each new GET after a 502/503/504 from the GET; one more 5xx after the last ends the call.
+    static let transientRetryDelaysSeconds: [UInt64] = [1, 3, 9]
+    /// 404s from the background GET while the POST is still open before it stops re-arming.
+    static let maxNotFoundWhilePostOpen = 5
 
     /// What to do when the initial POST throws an error.
     static func initialDecision(
@@ -191,7 +208,9 @@ enum AnswerLogic {
             }
             return .fail(.busy)
         case 502, 503, 504:
-            if elapsed < restoreWindow, elapsed < maxWaitDuration || transientErrorsInARow <= 5 {
+            // The GET answers 202 from the moment the POST arrives, so a 5xx from it is the job's own
+            // error (a finished job's 503 is replayed for two minutes): a few quick tries, then say so.
+            if transientErrorsInARow <= transientRetryDelaysSeconds.count {
                 return .retryPoll
             }
             return .fail(statusCode == 502 ? .unreachable : .busy)
@@ -220,8 +239,38 @@ enum AnswerLogic {
         }
     }
 
-    static func pollRetryDelayNanoseconds(statusCode: Int) -> UInt64 {
-        statusCode == 404 ? notFoundRetryDelayNanoseconds : pollErrorDelayNanoseconds
+    /// `transientErrorsInARow` counts the 502/503/504 just received, so 1, 2 and 3 pause 1, 3 and 9 s.
+    static func pollRetryDelayNanoseconds(statusCode: Int, transientErrorsInARow: Int = 1) -> UInt64 {
+        switch statusCode {
+        case 404:
+            return notFoundRetryDelayNanoseconds
+        case 502, 503, 504:
+            let index = min(max(transientErrorsInARow, 1), transientRetryDelaysSeconds.count) - 1
+            return transientRetryDelaysSeconds[index] * 1_000_000_000
+        default:
+            return pollErrorDelayNanoseconds
+        }
+    }
+
+    /// While the POST is open a 404 from the background GET means "not registered yet", which with
+    /// a current server lasts only a moment, so the 3-second re-arm loop stops after a few.
+    static func rearmsAfterNotFoundWhilePostOpen(_ notFoundCount: Int) -> Bool {
+        notFoundCount < maxNotFoundWhilePostOpen
+    }
+
+    /// Whether a background-session result for a call in memory is ignored: while the app is
+    /// active and the foreground poll runs, that poll is the one that decides, so a leftover
+    /// background GET's transport error or 404 must not end a healthy call.
+    static func ignoresBackgroundResult(appActive: Bool, foregroundPollRunning: Bool, statusCode: Int?, isError: Bool) -> Bool {
+        guard appActive, foregroundPollRunning else { return false }
+        return isError || statusCode == 404
+    }
+
+    /// A relaunched app with no screen waiting throws a finished lab, recipe or scan answer away,
+    /// so it stops polling for one at once and tells the server, instead of waiting up to 30 minutes.
+    static func unwaitedDecision(kind: AnswerKind, hasWaiter: Bool, statusCode: Int?) -> AnswerUnwaitedDecision {
+        guard !hasWaiter, !kind.isRestorable else { return .carryOn }
+        return .discard(sendDelete: statusCode != 200)
     }
 
     static func pollWaitSeconds(elapsed: TimeInterval, isFirstResumePoll: Bool, inBackground: Bool) -> Int {
@@ -267,6 +316,31 @@ enum AnswerLogic {
         if cancelled { return true }
         if let statusCode, statusCode != 404, statusCode != 405 { return true }
         return reachedServer
+    }
+
+    /// What happens to a call's id when it ends. `answeredStatus` is the status the server answered
+    /// with, nil when no answer came (transport failure). Only an unanswered call keeps its id for
+    /// "Try again", and a kept id is not deleted: DELETE makes the server forget it, so a retry would
+    /// run again. A server that answered gets a fresh id next time, and the old one is deleted as before.
+    static func endPlan(answeredStatus: Int?, reachedServer: Bool, cancelled: Bool, hasRetryKey: Bool) -> AnswerEndPlan {
+        if answeredStatus == 200 { return AnswerEndPlan(keepForRetry: false, sendDelete: false) }
+        if cancelled { return AnswerEndPlan(keepForRetry: false, sendDelete: true) }
+        if answeredStatus == nil, hasRetryKey { return AnswerEndPlan(keepForRetry: true, sendDelete: false) }
+        return AnswerEndPlan(
+            keepForRetry: false,
+            sendDelete: shouldDelete(statusCode: answeredStatus, reachedServer: reachedServer, cancelled: false)
+        )
+    }
+
+    /// The body a retry is matched on: the meal context's "now" (to the minute) is left out, as Ask
+    /// leaves out its own, so "Try again" a minute later still finds the first try's id. Nil when
+    /// there is nothing to leave out.
+    static func retryKeyBody(_ body: [String: Any]) -> [String: Any]? {
+        guard var context = body["context"] as? [String: Any], context["now"] != nil else { return nil }
+        context.removeValue(forKey: "now")
+        var key = body
+        key["context"] = context
+        return key
     }
 
     /// Stable, compact signature for matching repeated identical requests within the 30-minute window.
@@ -325,8 +399,13 @@ enum AnswerLogic {
     }
 }
 
-/// Remembers the `X-Answer-Id` of a failed request for up to 30 minutes so "Try again"
+/// Remembers the `X-Answer-Id` of a request that got no answer for up to 30 minutes so "Try again"
 /// can reuse the same id and avoid reading photos twice.
+///
+/// An entry is single-use: handing it out removes it, so two calls with the same body never share
+/// one id (a second one gets a fresh id), and a failed retry records it again. Every id that leaves
+/// the cache without being handed out (expired, cleared, replaced or too old to keep) is returned,
+/// because the server may still be running it and the caller deletes it there.
 struct AnswerRetryCache: Sendable {
     struct Entry: Equatable, Sendable {
         let id: String
@@ -335,26 +414,43 @@ struct AnswerRetryCache: Sendable {
 
     private var entries: [String: Entry] = [:]
 
+    /// Ids of entries that expired here are dropped silently; call `prune` first to collect them.
     mutating func idForAttempt(key: String, now: Date = .now, makeID: () -> String) -> (id: String, started: Date) {
         prune(now: now)
-        if let existing = entries[key] {
+        if let existing = entries.removeValue(forKey: key) {
             return (existing.id, existing.started)
         }
         return (makeID(), now)
     }
 
-    mutating func recordFailure(key: String, id: String, started: Date, now: Date = .now) {
-        prune(now: now)
-        guard now.timeIntervalSince(started) < AnswerLogic.restoreWindow else { return }
+    /// Keeps `id` for the next try. Returns the ids that are not kept: an older entry it replaces,
+    /// expired entries, and `id` itself when it started too long ago to be kept.
+    @discardableResult
+    mutating func recordFailure(key: String, id: String, started: Date, now: Date = .now) -> [String] {
+        var dropped = prune(now: now)
+        if let replaced = entries.removeValue(forKey: key), replaced.id != id {
+            dropped.append(replaced.id)
+        }
+        guard now.timeIntervalSince(started) < AnswerLogic.restoreWindow else {
+            dropped.append(id)
+            return dropped
+        }
         entries[key] = Entry(id: id, started: started)
+        return dropped
     }
 
-    mutating func clear(key: String) {
+    @discardableResult
+    mutating func clear(key: String) -> Entry? {
         entries.removeValue(forKey: key)
     }
 
-    mutating func prune(now: Date = .now) {
-        entries = entries.filter { now.timeIntervalSince($0.value.started) < AnswerLogic.restoreWindow }
+    /// Removes entries past the 30-minute window and returns their ids.
+    @discardableResult
+    mutating func prune(now: Date = .now) -> [String] {
+        let expired = entries.filter { now.timeIntervalSince($0.value.started) >= AnswerLogic.restoreWindow }
+        guard !expired.isEmpty else { return [] }
+        for key in expired.keys { entries.removeValue(forKey: key) }
+        return expired.values.map(\.id).sorted()
     }
 }
 
@@ -368,6 +464,8 @@ struct AnswerRecord: Codable, Equatable, Sendable, Identifiable {
     var completedAt: Date?
     var responseData: Data?
     var notFoundCount: Int?
+    /// 502/503/504s in a row from the background GET after a relaunch, so the try cap survives it.
+    var transientErrorCount: Int?
 
     init(
         id: String,
@@ -376,7 +474,8 @@ struct AnswerRecord: Codable, Equatable, Sendable, Identifiable {
         question: String? = nil,
         completedAt: Date? = nil,
         responseData: Data? = nil,
-        notFoundCount: Int? = nil
+        notFoundCount: Int? = nil,
+        transientErrorCount: Int? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -385,6 +484,7 @@ struct AnswerRecord: Codable, Equatable, Sendable, Identifiable {
         self.completedAt = completedAt
         self.responseData = responseData
         self.notFoundCount = notFoundCount
+        self.transientErrorCount = transientErrorCount
     }
 }
 

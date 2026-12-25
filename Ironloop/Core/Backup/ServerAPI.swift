@@ -334,7 +334,9 @@ enum ServerAPI {
     ) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
         let bodyData = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-        let keyData = try retryKeyBody.map { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) } ?? bodyData
+        // Matched without the meal context's "now" too, so a retry a minute later reuses the first try's id.
+        let keyBody = retryKeyBody ?? AnswerLogic.retryKeyBody(body)
+        let keyData = try keyBody.map { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) } ?? bodyData
         let retryKey = AnswerLogic.requestSignature(path: path, body: keyData)
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -185,50 +185,98 @@ final class AnswerLogicTests: XCTestCase {
         )
     }
 
-    func testPoll502And503And504RetryUntilWindowOrErrorCap() {
+    func testPoll5xxRetriesThreeTimesWithOneThreeNineSecondPausesThenFails() {
+        // A finished job's 503 is replayed by the GET, so "busy" must show within seconds,
+        // however early or late it is.
         for status in [502, 503, 504] {
-            XCTAssertEqual(
-                AnswerLogic.pollDecision(
-                    statusCode: status, hasPhotos: true, initialError: .networkConnectionLost,
-                    hasRetriedPost: false, transientErrorsInARow: 1,
-                    elapsed: 50, postTimeout: 95, inBackground: true
-                ),
-                .retryPoll
-            )
-            XCTAssertEqual(
-                AnswerLogic.pollDecision(
-                    statusCode: status, hasPhotos: true, initialError: .networkConnectionLost,
-                    hasRetriedPost: false, transientErrorsInARow: 5,
-                    elapsed: 300, postTimeout: 95, inBackground: false
-                ),
-                .retryPoll
-            )
+            for count in 1...3 {
+                for elapsed: TimeInterval in [5, 300, 1805] {
+                    XCTAssertEqual(
+                        AnswerLogic.pollDecision(
+                            statusCode: status, hasPhotos: true, initialError: .networkConnectionLost,
+                            hasRetriedPost: false, transientErrorsInARow: count,
+                            elapsed: elapsed, postTimeout: 95, inBackground: count == 2
+                        ),
+                        .retryPoll
+                    )
+                }
+            }
             XCTAssertEqual(AnswerLogic.pollRetryDelayNanoseconds(statusCode: status), 1_000_000_000)
+            XCTAssertEqual(AnswerLogic.pollRetryDelayNanoseconds(statusCode: status, transientErrorsInARow: 1), 1_000_000_000)
+            XCTAssertEqual(AnswerLogic.pollRetryDelayNanoseconds(statusCode: status, transientErrorsInARow: 2), 3_000_000_000)
+            XCTAssertEqual(AnswerLogic.pollRetryDelayNanoseconds(statusCode: status, transientErrorsInARow: 3), 9_000_000_000)
         }
-        XCTAssertEqual(
-            AnswerLogic.pollDecision(
-                statusCode: 502, hasPhotos: true, initialError: .networkConnectionLost,
-                hasRetriedPost: false, transientErrorsInARow: 6,
-                elapsed: 300, postTimeout: 95, inBackground: false
-            ),
-            .fail(.unreachable)
-        )
-        XCTAssertEqual(
-            AnswerLogic.pollDecision(
-                statusCode: 503, hasPhotos: true, initialError: .networkConnectionLost,
-                hasRetriedPost: false, transientErrorsInARow: 6,
-                elapsed: 300, postTimeout: 95, inBackground: false
-            ),
-            .fail(.busy)
-        )
-        XCTAssertEqual(
-            AnswerLogic.pollDecision(
-                statusCode: 504, hasPhotos: true, initialError: .networkConnectionLost,
-                hasRetriedPost: false, transientErrorsInARow: 1,
-                elapsed: 1805, postTimeout: 95, inBackground: false
-            ),
-            .fail(.busy)
-        )
+        for elapsed: TimeInterval in [5, 50] {
+            XCTAssertEqual(
+                AnswerLogic.pollDecision(
+                    statusCode: 502, hasPhotos: true, initialError: .networkConnectionLost,
+                    hasRetriedPost: false, transientErrorsInARow: 4,
+                    elapsed: elapsed, postTimeout: 95, inBackground: false
+                ),
+                .fail(.unreachable)
+            )
+            XCTAssertEqual(
+                AnswerLogic.pollDecision(
+                    statusCode: 503, hasPhotos: true, initialError: .networkConnectionLost,
+                    hasRetriedPost: false, transientErrorsInARow: 4,
+                    elapsed: elapsed, postTimeout: 95, inBackground: true
+                ),
+                .fail(.busy)
+            )
+            XCTAssertEqual(
+                AnswerLogic.pollDecision(
+                    statusCode: 504, hasPhotos: false, initialError: .other,
+                    hasRetriedPost: false, postOpen: true, transientErrorsInARow: 4,
+                    elapsed: elapsed, postTimeout: 95, inBackground: false
+                ),
+                .fail(.busy)
+            )
+        }
+        // Other retry delays are unchanged.
+        XCTAssertEqual(AnswerLogic.pollRetryDelayNanoseconds(statusCode: 404, transientErrorsInARow: 3), 3_000_000_000)
+        XCTAssertEqual(AnswerLogic.pollRetryDelayNanoseconds(statusCode: 405), 1_000_000_000)
+    }
+
+    func testBackgroundNotFoundLoopWhilePostOpenStopsAfterFive() {
+        for count in 1...4 {
+            XCTAssertTrue(AnswerLogic.rearmsAfterNotFoundWhilePostOpen(count))
+        }
+        XCTAssertFalse(AnswerLogic.rearmsAfterNotFoundWhilePostOpen(5))
+        XCTAssertFalse(AnswerLogic.rearmsAfterNotFoundWhilePostOpen(6))
+    }
+
+    func testBackgroundErrorsAnd404sAreIgnoredWhileTheForegroundPollRuns() {
+        // Active with the foreground poll running: transport errors and 404s from a leftover background GET don't count.
+        XCTAssertTrue(AnswerLogic.ignoresBackgroundResult(appActive: true, foregroundPollRunning: true, statusCode: nil, isError: true))
+        XCTAssertTrue(AnswerLogic.ignoresBackgroundResult(appActive: true, foregroundPollRunning: true, statusCode: 404, isError: false))
+        XCTAssertTrue(AnswerLogic.ignoresBackgroundResult(appActive: true, foregroundPollRunning: true, statusCode: 200, isError: true))
+        // An answer, a 202 or a 5xx still counts.
+        for status in [200, 202, 422, 503] {
+            XCTAssertFalse(AnswerLogic.ignoresBackgroundResult(appActive: true, foregroundPollRunning: true, statusCode: status, isError: false))
+        }
+        // In the background, or with no foreground poll, the background GET is the one that decides.
+        XCTAssertFalse(AnswerLogic.ignoresBackgroundResult(appActive: false, foregroundPollRunning: true, statusCode: 404, isError: false))
+        XCTAssertFalse(AnswerLogic.ignoresBackgroundResult(appActive: false, foregroundPollRunning: true, statusCode: nil, isError: true))
+        XCTAssertFalse(AnswerLogic.ignoresBackgroundResult(appActive: true, foregroundPollRunning: false, statusCode: 404, isError: false))
+        XCTAssertFalse(AnswerLogic.ignoresBackgroundResult(appActive: true, foregroundPollRunning: false, statusCode: nil, isError: true))
+    }
+
+    func testRelaunchedAppDiscardsUnwaitedNonRestorableAnswersAtOnce() {
+        for kind in [AnswerKind.labReport, .mealRead, .mealChoice, .recipe, .mealPlanSlot, .medicineScan, .captureSort] {
+            XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: kind, hasWaiter: false, statusCode: 202), .discard(sendDelete: true))
+            XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: kind, hasWaiter: false, statusCode: 503), .discard(sendDelete: true))
+            XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: kind, hasWaiter: false, statusCode: nil), .discard(sendDelete: true))
+            // Finished: nothing left to cancel on the server.
+            XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: kind, hasWaiter: false, statusCode: 200), .discard(sendDelete: false))
+            XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: kind, hasWaiter: true, statusCode: 202), .carryOn)
+        }
+        // Ask and meal plans are kept for the screen that reopens.
+        for kind in [AnswerKind.ask, .mealPlan] {
+            for waiting in [false, true] {
+                XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: kind, hasWaiter: waiting, statusCode: 202), .carryOn)
+                XCTAssertEqual(AnswerLogic.unwaitedDecision(kind: kind, hasWaiter: waiting, statusCode: 200), .carryOn)
+            }
+        }
     }
 
     func testOlderServer405KeepsPreviousBehaviour() {
@@ -488,11 +536,121 @@ final class AnswerLogicTests: XCTestCase {
         XCTAssertEqual(afterClear.id, "id-5")
     }
 
+    func testEndPlanKeepsTheIDOnlyWhenTheServerNeverAnswered() {
+        // No answer (transport failure): keep the id for "Try again" and don't DELETE it.
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: nil, reachedServer: true, cancelled: false, hasRetryKey: true),
+            AnswerEndPlan(keepForRetry: true, sendDelete: false)
+        )
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: nil, reachedServer: false, cancelled: false, hasRetryKey: true),
+            AnswerEndPlan(keepForRetry: true, sendDelete: false)
+        )
+        // Without a retry key nothing can be kept: delete as before.
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: nil, reachedServer: true, cancelled: false, hasRetryKey: false),
+            AnswerEndPlan(keepForRetry: false, sendDelete: true)
+        )
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: nil, reachedServer: false, cancelled: false, hasRetryKey: false),
+            AnswerEndPlan(keepForRetry: false, sendDelete: false)
+        )
+        // The server answered: the next try is a new run, and the id is deleted as before.
+        for status in [500, 503, 422, 202] {
+            XCTAssertEqual(
+                AnswerLogic.endPlan(answeredStatus: status, reachedServer: true, cancelled: false, hasRetryKey: true),
+                AnswerEndPlan(keepForRetry: false, sendDelete: true)
+            )
+        }
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: 404, reachedServer: false, cancelled: false, hasRetryKey: true),
+            AnswerEndPlan(keepForRetry: false, sendDelete: false)
+        )
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: 404, reachedServer: true, cancelled: false, hasRetryKey: true),
+            AnswerEndPlan(keepForRetry: false, sendDelete: true)
+        )
+        // Delivered: nothing kept, nothing deleted. Cancelled: deleted, never kept.
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: 200, reachedServer: true, cancelled: false, hasRetryKey: true),
+            AnswerEndPlan(keepForRetry: false, sendDelete: false)
+        )
+        XCTAssertEqual(
+            AnswerLogic.endPlan(answeredStatus: nil, reachedServer: false, cancelled: true, hasRetryKey: true),
+            AnswerEndPlan(keepForRetry: false, sendDelete: true)
+        )
+    }
+
+    func testRetryCacheHandsAKeptIDOutOnceAndReportsIDsItDrops() {
+        var cache = AnswerRetryCache()
+        let t0 = Date(timeIntervalSince1970: 5_000_000)
+        XCTAssertEqual(cache.recordFailure(key: "k", id: "id-1", started: t0, now: t0.addingTimeInterval(10)), [])
+
+        // Single-use: the first call gets id-1, a second call with the same body at the same time gets a fresh id.
+        XCTAssertEqual(cache.idForAttempt(key: "k", now: t0.addingTimeInterval(60)) { "id-2" }.id, "id-1")
+        XCTAssertEqual(cache.idForAttempt(key: "k", now: t0.addingTimeInterval(61)) { "id-3" }.id, "id-3")
+
+        // Both fail without an answer: the later one replaces the earlier, which is reported for DELETE.
+        XCTAssertEqual(cache.recordFailure(key: "k", id: "id-3", started: t0.addingTimeInterval(61), now: t0.addingTimeInterval(90)), [])
+        XCTAssertEqual(cache.recordFailure(key: "k", id: "id-1", started: t0, now: t0.addingTimeInterval(95)), ["id-3"])
+        // Recording the same id again drops nothing.
+        XCTAssertEqual(cache.recordFailure(key: "k", id: "id-1", started: t0, now: t0.addingTimeInterval(96)), [])
+
+        // Clearing returns the entry so its id can be deleted.
+        XCTAssertEqual(cache.clear(key: "k"), AnswerRetryCache.Entry(id: "id-1", started: t0))
+        XCTAssertNil(cache.clear(key: "k"))
+
+        // Expired entries are reported by prune, and an id too old to keep is reported at once.
+        cache.recordFailure(key: "a", id: "id-a", started: t0, now: t0.addingTimeInterval(100))
+        cache.recordFailure(key: "b", id: "id-b", started: t0.addingTimeInterval(600), now: t0.addingTimeInterval(700))
+        XCTAssertEqual(cache.prune(now: t0.addingTimeInterval(1799)), [])
+        XCTAssertEqual(cache.prune(now: t0.addingTimeInterval(1800)), ["id-a"])
+        XCTAssertEqual(cache.prune(now: t0.addingTimeInterval(2400)), ["id-b"])
+        XCTAssertEqual(cache.recordFailure(key: "c", id: "id-c", started: t0, now: t0.addingTimeInterval(1800)), ["id-c"])
+        XCTAssertEqual(cache.idForAttempt(key: "c", now: t0.addingTimeInterval(1801)) { "id-fresh" }.id, "id-fresh")
+    }
+
+    func testRetryKeyLeavesOutTheMealContextNowOnly() throws {
+        func body(now: String, images: [String] = []) -> [String: Any] {
+            ["text": "Coffee", "images": images, "context": ["now": now, "weekday": "Friday", "people": 2] as [String: Any]]
+        }
+        func signature(_ b: [String: Any]) throws -> String {
+            let key = AnswerLogic.retryKeyBody(b) ?? b
+            return AnswerLogic.requestSignature(
+                path: "v1/meal/choose",
+                body: try JSONSerialization.data(withJSONObject: key, options: [.sortedKeys])
+            )
+        }
+
+        let key = try XCTUnwrap(AnswerLogic.retryKeyBody(body(now: "2026-12-25 09:41")))
+        let context = try XCTUnwrap(key["context"] as? [String: Any])
+        XCTAssertNil(context["now"])
+        XCTAssertEqual(context["weekday"] as? String, "Friday")
+        XCTAssertEqual(context["people"] as? Int, 2)
+        XCTAssertEqual(key["text"] as? String, "Coffee")
+
+        // A minute later still matches; another request or other photos do not.
+        XCTAssertEqual(try signature(body(now: "2026-12-25 09:41")), try signature(body(now: "2026-12-25 09:42")))
+        XCTAssertNotEqual(try signature(body(now: "2026-12-25 09:41", images: ["a"])), try signature(body(now: "2026-12-25 09:42", images: ["b"])))
+
+        // Nothing to leave out: no key body, so the request body itself is the key.
+        XCTAssertNil(AnswerLogic.retryKeyBody(["text": "Coffee", "images": [String](), "context": [String: Any]()]))
+        XCTAssertNil(AnswerLogic.retryKeyBody(["text": "Coffee", "now": "2026-12-25 09:41"]))
+    }
+
+    func testAnswerRecordKeepsItsTransientErrorCount() throws {
+        let record = AnswerRecord(id: "r2", kind: .ask, started: Date(timeIntervalSince1970: 1000), notFoundCount: 1, transientErrorCount: 2)
+        let decoded = try JSONDecoder().decode(AnswerRecord.self, from: JSONEncoder().encode(record))
+        XCTAssertEqual(decoded, record)
+        XCTAssertEqual(decoded.transientErrorCount, 2)
+    }
+
     func testAnswerRecordDecodesLegacyJSONWithoutNotFoundCount() throws {
         let json = #"{"id":"r1","kind":"ask","started":1000}"#
         let decoded = try JSONDecoder().decode(AnswerRecord.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.id, "r1")
         XCTAssertEqual(decoded.kind, .ask)
         XCTAssertNil(decoded.notFoundCount)
+        XCTAssertNil(decoded.transientErrorCount)
     }
 }

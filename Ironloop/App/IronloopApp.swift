@@ -18,7 +18,10 @@ struct IronloopApp: App {
         }
         // UI test runs share the simulator's defaults: always start with every section shown.
         if testing { UserDefaults.standard.removeObject(forKey: Module.hiddenKey) }
-        if !testing { BackupManager.applyPendingRestore() }
+        if !testing {
+            BackupManager.applyPendingRestore()
+            _ = AnswerCenter.shared
+        }
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
         TapToCloseKeyboard.shared.start()
         WidgetSync.start(container: container)
@@ -37,8 +40,6 @@ struct IronloopApp: App {
             // Widgets: apply taps made while the app was away and refresh what they show.
             if now != .inactive { WidgetSync.refresh() }
             guard now == .active else { return }
-            AnswerNotifier.clear()
-            AnswerCenter.shared.pruneExpired()
             Reminders.refreshAll(context: container.mainContext)
             // Notes that never got their list: written offline, through Siri, or just before leaving.
             Task { await CaptureSorter.run(context: container.mainContext) }

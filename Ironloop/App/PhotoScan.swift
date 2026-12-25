@@ -44,6 +44,8 @@ struct PhotoScanSheet: View {
     var initial: [UIImage] = []
     /// How far a long read has got, shown on the button.
     var progress: String?
+    /// Above this many photos, the work runs in several sequential parts so leaving is not safe.
+    var carryOnLimit: Int = .max
     let read: ([Data]) async throws -> Bool
 
     @State private var photos: [UIImage] = []
@@ -120,8 +122,15 @@ struct PhotoScanSheet: View {
                     .accessibilityIdentifier("scan.read")
 
                     if reading {
-                        CarryOnNote()
-                            .frame(maxWidth: .infinity, alignment: .center)
+                        if photos.count <= carryOnLimit {
+                            CarryOnNote()
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        } else {
+                            Text("Keep Ironloop open while this report reads.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
                     }
 
                     Text("Photos go only to your own server, where Claude reads them. The server doesn't keep them.")

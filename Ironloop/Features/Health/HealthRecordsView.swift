@@ -80,12 +80,13 @@ struct HealthRecordsView: View {
         .sheet(isPresented: $scanning, onDismiss: { pdfPages = []; partsRead = [:]; progress = nil }) {
             PhotoScanSheet(
                 title: "Scan a report",
-                hint: "Photograph each page that has results. Flat, well lit and the whole page in frame works best. A long report takes a few minutes. You can leave Ironloop while it reads.",
+                hint: "Photograph each page that has results. Flat, well lit and the whole page in frame works best. A long report takes a few minutes. Up to 4 pages can finish if you leave Ironloop; keep it open for longer reports (parts already read are kept).",
                 tint: tint,
                 maxPhotos: LabLogic.maxPages,
                 maxSide: 2200,
                 initial: pdfPages,
-                progress: progress
+                progress: progress,
+                carryOnLimit: LabLogic.pagesPerPart
             ) { jpegs in
                 guard let r = try await readAll(jpegs) else { return false }
                 opened = save(r, pages: jpegs)

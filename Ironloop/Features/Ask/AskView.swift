@@ -20,6 +20,8 @@ struct AskView: View {
     /// Loaded when you start typing, so results follow every letter without rereading the database.
     @State private var entries: [AskEntry] = []
     @State private var found: [AskEntry] = []
+    @State private var isVisible = false
+    @State private var resumeTask: Task<Void, Never>?
     @FocusState private var focused: Bool
 
     private let tint = Color.indigo
@@ -101,10 +103,16 @@ struct AskView: View {
             found = AskLogic.search(q, in: entries)
         }
         .onAppear {
+            isVisible = true
             // Something may have changed on the screen you came back from.
             entries = question.isEmpty ? [] : AskSource.entries(context)
             found = AskLogic.search(question, in: entries)
             restoreOrResume()
+        }
+        .onDisappear {
+            isVisible = false
+            resumeTask?.cancel()
+            resumeTask = nil
         }
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
@@ -161,18 +169,25 @@ struct AskView: View {
         if question.isEmpty { question = q }
         asking = true
         error = nil
-        Task {
-            defer { asking = false }
+        resumeTask?.cancel()
+        resumeTask = Task {
+            defer {
+                asking = false
+                resumeTask = nil
+            }
             do {
-                let data = try await AnswerCenter.shared.resume(record: pending)
+                let data = try await AnswerCenter.shared.resume(record: pending, cancelOnTaskCancel: false)
+                guard isVisible else { return }
                 let decoded: ServerAPI.AskAnswer = try ServerAPI.decodeResponse(data: data, statusCode: 200)
                 let resolved = AskSource.resolve(decoded, context: context)
+                AnswerCenter.shared.consumeFinished(id: pending.id)
                 withAnimation {
                     replies.insert(Reply(question: q, answer: resolved.answer, used: Array(resolved.used.prefix(8))), at: 0)
                 }
                 if typed == q { question = "" }
             } catch is CancellationError {
             } catch {
+                guard isVisible else { return }
                 self.error = error.localizedDescription
             }
         }
@@ -187,10 +202,13 @@ struct AskView: View {
         defer { asking = false }
         do {
             let a = try await AskSource.ask(q, context: context)
+            guard isVisible else { return }
+            _ = AnswerCenter.shared.takeFinished(kind: .ask)
             withAnimation { replies.insert(Reply(question: q, answer: a.answer, used: Array(a.used.prefix(8))), at: 0) }
             // keep a follow-up typed while it was answering
             if typed == q { question = "" }
         } catch {
+            guard isVisible else { return }
             self.error = error.localizedDescription
         }
     }

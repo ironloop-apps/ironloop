@@ -114,6 +114,7 @@ enum AnswerInitialDecision: Equatable, Sendable {
 enum AnswerPollDecision: Equatable, Sendable {
     case done(statusCode: Int)
     case waitAgain(waitSeconds: Int)
+    case retryPoll
     case retryPostSameID(timeoutLeft: TimeInterval)
     case fail(AnswerFailureReason)
 }
@@ -126,15 +127,17 @@ enum AnswerPollErrorDecision: Equatable, Sendable {
 /// Pure decision logic for answer-id polling, background fetch, notification gating,
 /// and 30-minute answer restoration.
 enum AnswerLogic {
+    /// Threshold after which a reopened screen probes with wait=0 before continuing long-polls.
     static let maxWaitDuration: TimeInterval = 240
     static let foregroundPollWaitSeconds = 25
     static let foregroundPollTimeout: TimeInterval = 40
-    static let backgroundPollWaitSeconds = 90
-    static let backgroundPollTimeout: TimeInterval = 110
+    static let backgroundPollWaitSeconds = 50
+    static let backgroundPollTimeout: TimeInterval = 70
     static let restoreWindow: TimeInterval = 30 * 60
     static let minimumRetryTimeLeft: TimeInterval = 10
     static let retryDelayNanoseconds: UInt64 = 500_000_000
     static let pollErrorDelayNanoseconds: UInt64 = 1_000_000_000
+    static let notFoundRetryDelayNanoseconds: UInt64 = 3_000_000_000
 
     /// What to do when the initial POST throws an error.
     static func initialDecision(
@@ -174,17 +177,29 @@ enum AnswerLogic {
         hasPhotos: Bool,
         initialError: AnswerErrorKind,
         hasRetriedPost: Bool,
+        postOpen: Bool = false,
+        notFoundCount: Int = 2,
+        transientErrorsInARow: Int = 1,
         elapsed: TimeInterval,
         postTimeout: TimeInterval,
         inBackground: Bool
     ) -> AnswerPollDecision {
         switch statusCode {
         case 202:
-            if elapsed < maxWaitDuration {
+            if elapsed < restoreWindow {
                 return .waitAgain(waitSeconds: inBackground ? backgroundPollWaitSeconds : foregroundPollWaitSeconds)
             }
             return .fail(.busy)
+        case 502, 503, 504:
+            if elapsed < restoreWindow, elapsed < maxWaitDuration || transientErrorsInARow <= 5 {
+                return .retryPoll
+            }
+            return .fail(statusCode == 502 ? .unreachable : .busy)
         case 404:
+            // While the initial POST is still open, 404 means the server hasn't registered the id yet.
+            if postOpen { return .retryPoll }
+            // Elsewhere require two 404s a few seconds apart before retrying or failing.
+            if notFoundCount < 2 { return .retryPoll }
             if initialError == .timedOut { return .fail(.busy) }
             let left = postTimeout - elapsed
             if !hasPhotos, !hasRetriedPost, left > minimumRetryTimeLeft {
@@ -193,6 +208,7 @@ enum AnswerLogic {
             return .fail(.unreachable)
         case 405:
             // Older server without `/v1/answers/{id}`: keep previous behaviour.
+            if postOpen { return .retryPoll }
             if initialError == .timedOut { return .fail(.busy) }
             let left = postTimeout - elapsed
             if initialError == .networkConnectionLost, !hasPhotos, !hasRetriedPost, left > minimumRetryTimeLeft {
@@ -202,6 +218,15 @@ enum AnswerLogic {
         default:
             return .done(statusCode: statusCode)
         }
+    }
+
+    static func pollRetryDelayNanoseconds(statusCode: Int) -> UInt64 {
+        statusCode == 404 ? notFoundRetryDelayNanoseconds : pollErrorDelayNanoseconds
+    }
+
+    static func pollWaitSeconds(elapsed: TimeInterval, isFirstResumePoll: Bool, inBackground: Bool) -> Int {
+        if isFirstResumePoll, elapsed >= maxWaitDuration { return 0 }
+        return inBackground ? backgroundPollWaitSeconds : foregroundPollWaitSeconds
     }
 
     /// What to do when `GET v1/answers/{id}?wait=N` fails at the transport layer.
@@ -214,7 +239,7 @@ enum AnswerLogic {
     ) -> AnswerPollErrorDecision {
         if error == .cancelled { return .fail(.cancelled) }
         // Back after a long time, the network needs a moment: a few tries, however late it is.
-        if error.isRecoverableAfterSend, elapsed < maxWaitDuration || errorsInARow <= 5 {
+        if error.isRecoverableAfterSend, elapsed < restoreWindow, elapsed < maxWaitDuration || errorsInARow <= 5 {
             return .retryPoll
         }
         return .fail(sawWorking202 || initialError == .timedOut ? .busy : .unreachable)
@@ -227,11 +252,36 @@ enum AnswerLogic {
         isAppInFront: Bool,
         isTesting: Bool,
         notificationsAllowed: Bool,
-        alreadyNotified: Bool
+        alreadyNotified: Bool,
+        notify: Bool = true,
+        keptOrWaiting: Bool = true
     ) -> Bool {
-        guard !isTesting, !isAppInFront, !alreadyNotified else { return false }
+        guard notify, keptOrWaiting, !isTesting, !isAppInFront, !alreadyNotified else { return false }
         guard kind.shouldNotify, notificationsAllowed else { return false }
         return statusCode == 200
+    }
+
+    /// Whether `DELETE v1/answers/{id}` should be sent when a call finishes without delivering 200.
+    static func shouldDelete(statusCode: Int?, reachedServer: Bool, cancelled: Bool) -> Bool {
+        if statusCode == 200 { return false }
+        if cancelled { return true }
+        if let statusCode, statusCode != 404, statusCode != 405 { return true }
+        return reachedServer
+    }
+
+    /// Stable, compact signature for matching repeated identical requests within the 30-minute window.
+    static func requestSignature(path: String, body: Data) -> String {
+        var h1: UInt64 = 14_695_981_039_346_656_037
+        var h2: UInt64 = 14_695_981_039_346_656_037
+        for b in body {
+            h1 ^= UInt64(b)
+            h1 &*= 1_099_511_628_211
+        }
+        for b in body.reversed() {
+            h2 ^= UInt64(b)
+            h2 &*= 1_099_511_628_211
+        }
+        return "\(path)|\(body.count)|\(h1)|\(h2)"
     }
 
     /// Builds `GET v1/answers/{id}?wait=N` using the same auth header as `baseRequest`.
@@ -261,17 +311,50 @@ enum AnswerLogic {
             .first
     }
 
-    /// Most recent still-open record for a restorable screen within the 4-minute polling window.
+    /// Most recent still-open record for a restorable screen within the 30-minute window.
     static func activeRecord(_ records: [AnswerRecord], kind: AnswerKind, now: Date = .now) -> AnswerRecord? {
         guard kind.isRestorable else { return nil }
         return pruned(records, now: now)
-            .filter { $0.kind == kind && $0.responseData == nil && now.timeIntervalSince($0.started) < maxWaitDuration }
+            .filter { $0.kind == kind && $0.responseData == nil && now.timeIntervalSince($0.started) < restoreWindow }
             .sorted { $0.started > $1.started }
             .first
     }
 
     static func shouldContinuePolling(_ record: AnswerRecord, now: Date = .now) -> Bool {
-        record.responseData == nil && now.timeIntervalSince(record.started) < maxWaitDuration
+        record.responseData == nil && now.timeIntervalSince(record.started) < restoreWindow
+    }
+}
+
+/// Remembers the `X-Answer-Id` of a failed request for up to 30 minutes so "Try again"
+/// can reuse the same id and avoid reading photos twice.
+struct AnswerRetryCache: Sendable {
+    struct Entry: Equatable, Sendable {
+        let id: String
+        let started: Date
+    }
+
+    private var entries: [String: Entry] = [:]
+
+    mutating func idForAttempt(key: String, now: Date = .now, makeID: () -> String) -> (id: String, started: Date) {
+        prune(now: now)
+        if let existing = entries[key] {
+            return (existing.id, existing.started)
+        }
+        return (makeID(), now)
+    }
+
+    mutating func recordFailure(key: String, id: String, started: Date, now: Date = .now) {
+        prune(now: now)
+        guard now.timeIntervalSince(started) < AnswerLogic.restoreWindow else { return }
+        entries[key] = Entry(id: id, started: started)
+    }
+
+    mutating func clear(key: String) {
+        entries.removeValue(forKey: key)
+    }
+
+    mutating func prune(now: Date = .now) {
+        entries = entries.filter { now.timeIntervalSince($0.value.started) < AnswerLogic.restoreWindow }
     }
 }
 
@@ -284,14 +367,24 @@ struct AnswerRecord: Codable, Equatable, Sendable, Identifiable {
     var question: String?
     var completedAt: Date?
     var responseData: Data?
+    var notFoundCount: Int?
 
-    init(id: String, kind: AnswerKind, started: Date, question: String? = nil, completedAt: Date? = nil, responseData: Data? = nil) {
+    init(
+        id: String,
+        kind: AnswerKind,
+        started: Date,
+        question: String? = nil,
+        completedAt: Date? = nil,
+        responseData: Data? = nil,
+        notFoundCount: Int? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.started = started
         self.question = kind == .ask ? question : nil
         self.completedAt = completedAt
         self.responseData = responseData
+        self.notFoundCount = notFoundCount
     }
 }
 

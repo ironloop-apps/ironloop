@@ -151,7 +151,7 @@ struct LogMealIntent: AppIntent {
         try ctx.save()
         // Siri gives up after a while and says it went wrong, though the meal is saved: then you
         // would say it again and have it twice. So the answer doesn't wait long for the numbers.
-        let estimate = Task { _ = await MealEstimator.shared.run(meal, context: ctx, adoptSlot: true) }
+        let estimate = Task { _ = await MealEstimator.shared.run(meal, context: ctx, adoptSlot: true, notify: false, persist: false) }
         let inTime: Void? = await Patience.wait(8, for: estimate)
         WidgetSync.refresh()
         if inTime == nil {
@@ -174,7 +174,7 @@ struct AskIronloopIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let context = IntentStore.container.mainContext, question = self.question
         let asking = Task { () -> String in
-            do { return try await AskSource.ask(question, context: context).answer } catch { return error.localizedDescription }
+            do { return try await AskSource.ask(question, context: context, notify: false, persist: false).answer } catch { return error.localizedDescription }
         }
         guard let answer = await Patience.wait(20, for: asking) else {
             asking.cancel()

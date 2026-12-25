@@ -9,6 +9,7 @@ struct CoachView: View {
     @State private var answer: String?
     @State private var error: String?
     @State private var asking = false
+    @State private var task: Task<Void, Never>?
     @FocusState private var focused: Bool
 
     private let tint = Module.gym.tint
@@ -26,13 +27,13 @@ struct CoachView: View {
                         TextField("Ask about your training…", text: $question, axis: .vertical)
                             .lineLimit(2...5)
                             .focused($focused)
-                            .onReturnSubmit { Task { await ask() } }
+                            .onReturnSubmit { task = Task { await ask() } }
                             .accessibilityIdentifier("coach.field")
                         HStack {
                             Text("Shares your last 6 workouts with your server.").font(.caption).foregroundStyle(.secondary)
                             Spacer()
                             Button {
-                                Task { await ask() }
+                                task = Task { await ask() }
                             } label: {
                                 if asking { ProgressView() } else { Text("Ask").fontWeight(.semibold) }
                             }
@@ -84,6 +85,10 @@ struct CoachView: View {
         .moduleBackground()
         .navigationTitle("Ask the coach")
         .tint(tint)
+        .onDisappear {
+            task?.cancel()
+            task = nil
+        }
     }
 
     private func ask() async {
@@ -95,6 +100,7 @@ struct CoachView: View {
         defer { asking = false }
         do {
             answer = try await ServerAPI.gymAdvice(question: q, history: summary()).answer
+        } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
         }

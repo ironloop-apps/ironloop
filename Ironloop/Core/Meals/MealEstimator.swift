@@ -26,7 +26,7 @@ final class MealEstimator {
 
     /// Returns what went wrong on the way to the server, if anything.
     @discardableResult
-    func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false) async -> Error? {
+    func run(_ meal: Meal, context: ModelContext, adoptSlot: Bool = false, notify: Bool = true, persist: Bool = true) async -> Error? {
         let id = meal.id, text = meal.title
         let numbers = meal.nutrition, slot = meal.slot, date = meal.date
         guard !working.contains(id), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
@@ -36,7 +36,7 @@ final class MealEstimator {
         if ServerConfig.isConfigured, numbers == MealNutrition() { remember(meal, adoptSlot: adoptSlot) }
         defer { working.remove(id) }
         do {
-            let r = try await ServerAPI.readMeal(text: text)
+            let r = try await ServerAPI.readMeal(text: text, notify: notify, persist: persist)
             // Deleted or given numbers by hand while waiting: leave it alone.
             guard meal.modelContext != nil, !meal.isDeleted, meal.nutrition == numbers else {
                 forget(id)
@@ -112,7 +112,7 @@ final class MealEstimator {
             guard !working.contains(id) else { continue }
             let adopt = entry.adoptSlot
                 && MealLogic.mayMove(slot: meal.slot, date: meal.date, loggedSlot: entry.slot, loggedDate: entry.date)
-            guard let problem = await run(meal, context: context, adoptSlot: adopt) else { continue }
+            guard let problem = await run(meal, context: context, adoptSlot: adopt, notify: false, persist: false) else { continue }
             switch problem as? ServerAPI.Failure {
             case .busy?:
                 // One slow meal doesn't hold up the others; a busy server does.

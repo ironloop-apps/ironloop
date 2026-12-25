@@ -36,7 +36,7 @@ enum ServerAPI {
         // "Tomorrow" means the day after it was written, however late it is sorted.
         let now = AskStamp.time(written)
         let body: [String: Any] = ["text": text, "now": now, "lists": lists.map { ["key": $0.key, "name": $0.name] }]
-        return try await post("v1/capture/sort", body, kind: .captureSort)
+        return try await post("v1/capture/sort", body, kind: .captureSort, notify: false, persist: false)
     }
 
     struct Advice: Decodable { let answer: String }
@@ -202,9 +202,9 @@ enum ServerAPI {
     }
 
     /// Turns "2 parathas and curd", photos of the plate, or both into foods with estimates.
-    static func readMeal(text: String, jpegs: [Data] = []) async throws -> MealRead {
+    static func readMeal(text: String, jpegs: [Data] = [], notify: Bool = true, persist: Bool = true) async throws -> MealRead {
         if testing { return MealSamples.read }
-        return try await post("v1/meal/read", meal(text, jpegs, [:]), timeout: 95, kind: .mealRead)
+        return try await post("v1/meal/read", meal(text, jpegs, [:]), timeout: 95, kind: .mealRead, notify: notify, persist: persist)
     }
 
     struct MealPick: Decodable, Equatable, Hashable {
@@ -310,29 +310,39 @@ enum ServerAPI {
         var used: [String]
     }
 
-    static func ask(_ question: String, entries: [AskEntry], coverage: [String: String]) async throws -> AskAnswer {
+    static func ask(_ question: String, entries: [AskEntry], coverage: [String: String],
+                    notify: Bool = true, persist: Bool = true) async throws -> AskAnswer {
         if testing { return MealSamples.answer(entries) }
-        return try await post("v1/ask", [
-            "question": String(question.prefix(1500)),
-            "now": AskStamp.time(.now),
-            "coverage": coverage,
-            "entries": entries.map { ["id": $0.id, "area": $0.area, "date": $0.date.map(AskStamp.time) ?? "", "text": $0.text] },
-        ] as [String: Any], timeout: 95, kind: .ask, question: String(question.prefix(1500)))
+        let trimmed = String(question.prefix(1500))
+        let mappedEntries = entries.map { ["id": $0.id, "area": $0.area, "date": $0.date.map(AskStamp.time) ?? "", "text": $0.text] }
+        let keyBody: [String: Any] = ["question": trimmed, "coverage": coverage, "entries": mappedEntries]
+        var body = keyBody
+        body["now"] = AskStamp.time(.now)
+        return try await post("v1/ask", body, timeout: 95, kind: .ask, question: trimmed,
+                              notify: notify, persist: persist, retryKeyBody: keyBody)
     }
 
-    private static func post<T: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60,
-                                           kind: AnswerKind = .ask, question: String? = nil) async throws -> T {
+    private static func post<T: Decodable>(
+        _ path: String,
+        _ body: [String: Any],
+        timeout: TimeInterval = 60,
+        kind: AnswerKind,
+        question: String? = nil,
+        notify: Bool = true,
+        persist: Bool = true,
+        retryKeyBody: [String: Any]? = nil
+    ) async throws -> T {
         guard var req = ServerConfig.request(path, method: "POST") else { throw Failure.notConfigured }
-        let answerID = UUID().uuidString.lowercased()
+        let bodyData = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        let keyData = try retryKeyBody.map { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) } ?? bodyData
+        let retryKey = AnswerLogic.requestSignature(path: path, body: keyData)
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(answerID, forHTTPHeaderField: "X-Answer-Id")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        req.httpBody = bodyData
         let hasPhotos = !(body["images"] as? [String] ?? []).isEmpty
         #if canImport(UIKit)
-        // Claude takes a few seconds; leaving the app meanwhile doesn't throw the answer away.
-        let hold = await BackgroundHold("Claude")
-        defer { Task { @MainActor in hold.end() } }
+        let (answerID, retryStarted) = await AnswerCenter.shared.retryID(for: retryKey)
+        req.setValue(answerID, forHTTPHeaderField: "X-Answer-Id")
         let (data, status) = try await AnswerCenter.shared.performPost(
             request: req,
             answerID: answerID,
@@ -340,11 +350,17 @@ enum ServerAPI {
             question: question,
             hasPhotos: hasPhotos,
             started: Date(),
-            postTimeout: timeout
+            postTimeout: timeout,
+            notify: notify,
+            persist: persist,
+            retryKey: retryKey,
+            retryStarted: retryStarted
         )
         try Task.checkCancellation()
         return try decodeResponse(data: data, statusCode: status)
         #else
+        let answerID = UUID().uuidString.lowercased()
+        req.setValue(answerID, forHTTPHeaderField: "X-Answer-Id")
         let started = Date()
         let data: Data, resp: URLResponse
         do {
@@ -366,6 +382,16 @@ enum ServerAPI {
         try Task.checkCancellation()
         return try decodeResponse(data: data, statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0)
         #endif
+    }
+
+    static func failure(forStatusCode statusCode: Int) -> Failure {
+        switch statusCode {
+        case 401: .badToken
+        case 503: .busy
+        case 422: .pageUnreadable
+        case 404, 405: .unreachable
+        default: .oddAnswer
+        }
     }
 
     static func decodeResponse<T: Decodable>(data: Data, statusCode: Int) throws -> T {

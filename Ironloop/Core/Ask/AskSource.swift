@@ -9,11 +9,11 @@ enum AskSource {
     static let areas = ["gym", "body", "habits", "meds", "health", "medCabinet", "emergency", "dues", "meals", "recipes", "homeCabinet", "countdowns", "goals", "lists"]
 
     /// The answer and the entries it rests on.
-    static func ask(_ question: String, context: ModelContext) async throws -> (answer: String, used: [AskEntry]) {
+    static func ask(_ question: String, context: ModelContext, notify: Bool = true, persist: Bool = true) async throws -> (answer: String, used: [AskEntry]) {
         let all = entries(context)
         let sent = AskLogic.fit(all)
         let coverage = AskLogic.coverage(all: all, sent: sent, areas: areas, stamp: AskStamp.day)
-        let a = try await ServerAPI.ask(question, entries: sent, coverage: coverage)
+        let a = try await ServerAPI.ask(question, entries: sent, coverage: coverage, notify: notify, persist: persist)
         return (a.answer, a.used.compactMap { id in sent.first { $0.id == id } })
     }
 

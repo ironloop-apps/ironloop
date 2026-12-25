@@ -10,7 +10,14 @@ enum AnswerNotifier {
     private static var isTesting: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
 
     @MainActor
-    static func notifyIfReady(kind: AnswerKind, id: String, statusCode: Int, alreadyNotified: Bool) async -> Bool {
+    static func notifyIfReady(
+        kind: AnswerKind,
+        id: String,
+        statusCode: Int,
+        alreadyNotified: Bool,
+        notify: Bool = true,
+        keptOrWaiting: Bool = true
+    ) async -> Bool {
         let inFront = UIApplication.shared.applicationState == .active
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
@@ -23,23 +30,12 @@ enum AnswerNotifier {
             isAppInFront: inFront,
             isTesting: isTesting,
             notificationsAllowed: allowed,
-            alreadyNotified: alreadyNotified
+            alreadyNotified: alreadyNotified,
+            notify: notify,
+            keptOrWaiting: keptOrWaiting
         ) else { return false }
 
         let pending = await center.pendingNotificationRequests()
-        let others = pending.filter { !$0.identifier.hasPrefix(prefix) }
-        let plan = ReminderPlan.swapPlan(
-            prefix: prefix,
-            capturePrefix: CaptureNotifier.prefix,
-            restID: RestNotifier.id,
-            others: others.map { ReminderPlan.OtherRequest(id: $0.identifier, fireAt: nextDate($0)) },
-            requestCount: 1
-        )
-        if !plan.evictCaptureIDs.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: plan.evictCaptureIDs)
-        }
-        guard plan.keepCount > 0 else { return false }
-
         let stalePending = pending.map(\.identifier).filter { $0.hasPrefix(prefix) && $0 != readyID }
         if !stalePending.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stalePending) }
         let delivered = await center.deliveredNotifications()
@@ -59,25 +55,15 @@ enum AnswerNotifier {
 
     static func clear() {
         guard !isTesting else { return }
-        let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { requests in
-            let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
-            if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            let pending = await center.pendingNotificationRequests()
+            let pendingIDs = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
+            if !pendingIDs.isEmpty { center.removePendingNotificationRequests(withIdentifiers: pendingIDs) }
+            let delivered = await center.deliveredNotifications()
+            let deliveredIDs = delivered.map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+            if !deliveredIDs.isEmpty { center.removeDeliveredNotifications(withIdentifiers: deliveredIDs) }
         }
-        center.getDeliveredNotifications { delivered in
-            let ids = delivered.map(\.request.identifier).filter { $0.hasPrefix(prefix) }
-            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
-        }
-    }
-
-    private static func nextDate(_ request: UNNotificationRequest) -> Date {
-        if let cal = request.trigger as? UNCalendarNotificationTrigger {
-            return cal.nextTriggerDate() ?? .distantFuture
-        }
-        if let interval = request.trigger as? UNTimeIntervalNotificationTrigger {
-            return interval.nextTriggerDate() ?? .distantFuture
-        }
-        return .distantFuture
     }
 }
 
@@ -134,6 +120,7 @@ final class AnswerBackgroundSession: NSObject, URLSessionDownloadDelegate, @unch
     private var completionHandler: (() -> Void)?
     private var didFinishSessionEvents = false
     private var pendingWorkCount = 0
+    private var finishedDownloads: Set<Int> = []
 
     private override init() {
         super.init()
@@ -150,7 +137,7 @@ final class AnswerBackgroundSession: NSObject, URLSessionDownloadDelegate, @unch
         config.sessionSendsLaunchEvents = true
         config.waitsForConnectivity = true
         config.timeoutIntervalForRequest = AnswerLogic.backgroundPollTimeout
-        config.timeoutIntervalForResource = AnswerLogic.maxWaitDuration + 30
+        config.timeoutIntervalForResource = AnswerLogic.restoreWindow
         let created = URLSession(configuration: config, delegate: self, delegateQueue: .main)
         _session = created
         lock.unlock()
@@ -164,7 +151,11 @@ final class AnswerBackgroundSession: NSObject, URLSessionDownloadDelegate, @unch
         }
         _ = session
         lock.lock()
-        self.completionHandler = completionHandler
+        let previous = self.completionHandler
+        self.completionHandler = {
+            previous?()
+            completionHandler()
+        }
         self.didFinishSessionEvents = false
         lock.unlock()
     }
@@ -180,7 +171,9 @@ final class AnswerBackgroundSession: NSObject, URLSessionDownloadDelegate, @unch
               ) else { return }
 
         let currentSession = session
+        beginWork()
         currentSession.getTasksWithCompletionHandler { _, _, downloads in
+            defer { self.endWork() }
             guard !downloads.contains(where: { Self.answerID(of: $0) == id && $0.state == .running }) else { return }
             let task = currentSession.downloadTask(with: req)
             task.taskDescription = id
@@ -193,7 +186,10 @@ final class AnswerBackgroundSession: NSObject, URLSessionDownloadDelegate, @unch
         lock.lock()
         existing = _session
         lock.unlock()
-        existing?.getTasksWithCompletionHandler { _, _, downloads in
+        guard let existing else { return }
+        beginWork()
+        existing.getTasksWithCompletionHandler { _, _, downloads in
+            defer { self.endWork() }
             for task in downloads where Self.answerID(of: task) == id {
                 task.cancel()
             }
@@ -229,24 +225,45 @@ final class AnswerBackgroundSession: NSObject, URLSessionDownloadDelegate, @unch
     // MARK: URLSessionDownloadDelegate
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        lock.lock()
+        finishedDownloads.insert(downloadTask.taskIdentifier)
+        lock.unlock()
         guard let id = Self.answerID(of: downloadTask) else { return }
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode
         // URLSession deletes the temporary file as soon as this delegate returns, so read it synchronously.
         let data = try? Data(contentsOf: location)
         beginWork()
         Task { @MainActor in
-            defer { AnswerBackgroundSession.shared.endWork() }
-            await AnswerCenter.shared.handleBackgroundResult(id: id, statusCode: status, data: data, error: nil)
+            var handedOff = false
+            defer { if !handedOff { AnswerBackgroundSession.shared.endWork() } }
+            handedOff = await AnswerCenter.shared.handleBackgroundResult(
+                id: id,
+                statusCode: status,
+                data: data,
+                error: nil,
+                onFinalize: { AnswerBackgroundSession.shared.endWork() }
+            )
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        guard let error, let id = Self.answerID(of: task) else { return }
+        lock.lock()
+        let alreadyFinished = finishedDownloads.remove(task.taskIdentifier) != nil
+        lock.unlock()
+        if error == nil, alreadyFinished { return }
+        guard let id = Self.answerID(of: task) else { return }
         let status = (task.response as? HTTPURLResponse)?.statusCode
         beginWork()
         Task { @MainActor in
-            defer { AnswerBackgroundSession.shared.endWork() }
-            await AnswerCenter.shared.handleBackgroundResult(id: id, statusCode: status, data: nil, error: error)
+            var handedOff = false
+            defer { if !handedOff { AnswerBackgroundSession.shared.endWork() } }
+            handedOff = await AnswerCenter.shared.handleBackgroundResult(
+                id: id,
+                statusCode: status,
+                data: nil,
+                error: error,
+                onFinalize: { AnswerBackgroundSession.shared.endWork() }
+            )
         }
     }
 
@@ -277,46 +294,87 @@ final class AnswerCenter {
         let started: Date
         let postTimeout: TimeInterval
         let basePostRequest: URLRequest
+        let notify: Bool
+        let persist: Bool
+        let retryKey: String?
+        let retryStarted: Date
+        var postOpen = true
         var requestSent = false
+        var reachedServer: Bool { requestSent || sawWorking202 || waitingForID }
         var initialError: AnswerErrorKind = .other
         var hasRetriedPost = false
         var sawWorking202 = false
+        var notFoundCount = 0
+        var transientErrorsInARow = 0
+        var pollErrorsInARow = 0
         var notified = false
+        var deleteSent = false
         var isResolved = false
         var waitingForID = false
         var earlyResult: WaitOutcome?
         var postTask: Task<(Data, URLResponse), Error>?
         var pollTask: Task<Void, Never>?
         var continuation: CheckedContinuation<WaitOutcome, Never>?
+        var attachedContinuations: [UUID: CheckedContinuation<Result<Data, Error>, Never>] = [:]
+        var onFinalize: [() -> Void] = []
 
-        init(id: String, kind: AnswerKind, hasPhotos: Bool, started: Date, postTimeout: TimeInterval, basePostRequest: URLRequest) {
+        init(
+            id: String,
+            kind: AnswerKind,
+            hasPhotos: Bool,
+            started: Date,
+            postTimeout: TimeInterval,
+            basePostRequest: URLRequest,
+            notify: Bool,
+            persist: Bool,
+            retryKey: String?,
+            retryStarted: Date
+        ) {
             self.id = id
             self.kind = kind
             self.hasPhotos = hasPhotos
             self.started = started
             self.postTimeout = postTimeout
             self.basePostRequest = basePostRequest
+            self.notify = notify
+            self.persist = persist
+            self.retryKey = retryKey
+            self.retryStarted = retryStarted
+        }
+
+        func finishWork() {
+            let callbacks = onFinalize
+            onFinalize.removeAll()
+            for cb in callbacks { cb() }
         }
     }
 
     private final class ResumeWaiter {
-        var continuation: CheckedContinuation<Result<Data, Error>, Never>?
+        var continuations: [UUID: CheckedContinuation<Result<Data, Error>, Never>] = [:]
         var pollTask: Task<Void, Never>?
         var isResolved = false
+        var resolvedResult: Result<Data, Error>?
         var sawWorking202 = false
+        var notFoundCount = 0
+        var transientErrorsInARow = 0
+        var pollErrorsInARow = 0
     }
 
     private let store = AnswerRecordStore.defaultStore()
     private var calls: [String: ActiveCall] = [:]
     private var resumeWaiters: [String: ResumeWaiter] = [:]
     private var observers: [NSObjectProtocol] = []
-    /// Handed over while the app was away. Kept on disk until it is in front again, in case iOS
-    /// ends it before the answer was seen.
-    private var deliveredAway: Set<String> = []
+    private var retryCache = AnswerRetryCache()
+    private var notifiedIDs: Set<String> = []
 
     private var isTesting: Bool { ProcessInfo.processInfo.arguments.contains("-uiTesting") }
 
     private init() {
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { AnswerCenter.shared.appWillResignActive() }
+        })
         observers.append(NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
         ) { _ in
@@ -329,11 +387,16 @@ final class AnswerCenter {
         })
     }
 
+    func retryID(for key: String) -> (id: String, started: Date) {
+        retryCache.idForAttempt(key: key) { UUID().uuidString.lowercased() }
+    }
+
     // MARK: Persistence helpers for views
 
     func pruneExpired() {
         guard !isTesting else { return }
         store.prune()
+        retryCache.prune()
     }
 
     func takeFinished(kind: AnswerKind) -> AnswerRecord? {
@@ -341,12 +404,14 @@ final class AnswerCenter {
         return store.takeFinished(kind: kind)
     }
 
+    func consumeFinished(id: String) {
+        guard !isTesting else { return }
+        store.remove(id: id)
+    }
+
     func inProgress(kind: AnswerKind) -> AnswerRecord? {
         guard !isTesting else { return nil }
-        guard let record = store.inProgress(kind: kind) else { return nil }
-        // Already running in this process; no need to resume separately.
-        if calls[record.id] != nil { return nil }
-        return record
+        return store.inProgress(kind: kind)
     }
 
     func hasRestorableOrActiveMealPlan() -> Bool {
@@ -363,7 +428,11 @@ final class AnswerCenter {
         question: String?,
         hasPhotos: Bool,
         started: Date,
-        postTimeout: TimeInterval
+        postTimeout: TimeInterval,
+        notify: Bool = true,
+        persist: Bool = true,
+        retryKey: String? = nil,
+        retryStarted: Date? = nil
     ) async throws -> (data: Data, statusCode: Int) {
         try Task.checkCancellation()
         guard !isTesting else {
@@ -378,10 +447,16 @@ final class AnswerCenter {
             hasPhotos: hasPhotos,
             started: started,
             postTimeout: postTimeout,
-            basePostRequest: request
+            basePostRequest: request,
+            notify: notify,
+            persist: persist,
+            retryKey: retryKey,
+            retryStarted: retryStarted ?? started
         )
         calls[answerID] = call
-        store.save(AnswerRecord(id: answerID, kind: kind, started: started, question: question))
+        if persist {
+            store.save(AnswerRecord(id: answerID, kind: kind, started: started, question: question))
+        }
         // Time to hand the waiting over to iOS when the app is left; short answers still come in here.
         let hold = BackgroundHold("Claude")
         defer { hold.end() }
@@ -393,6 +468,7 @@ final class AnswerCenter {
             try await URLSession.shared.data(for: request, delegate: delegate)
         }
         call.postTask = postTask
+        call.postOpen = true
 
         do {
             let (data, resp) = try await withTaskCancellationHandler {
@@ -401,11 +477,25 @@ final class AnswerCenter {
                 postTask.cancel()
                 Task { @MainActor in AnswerCenter.shared.cancelCall(id: answerID) }
             }
+            call.postOpen = false
+            call.requestSent = true
             try Task.checkCancellation()
+            if let early = call.earlyResult {
+                return try await finalizeCall(id: answerID, outcome: early)
+            }
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 202 {
+                call.sawWorking202 = true
+                let outcome = await waitByID(call: call)
+                return try await finalizeCall(id: answerID, outcome: outcome)
+            }
             return try await finalizeCall(id: answerID, outcome: .response(status, data))
         } catch {
-            try Task.checkCancellation()
+            call.postOpen = false
+            if Task.isCancelled {
+                cancelCall(id: answerID)
+                throw CancellationError()
+            }
             if let early = call.earlyResult {
                 return try await finalizeCall(id: answerID, outcome: early)
             }
@@ -439,47 +529,69 @@ final class AnswerCenter {
         }
     }
 
-    /// Resumes waiting for a restorable record after the app was terminated and reopened.
-    func resume(record: AnswerRecord) async throws -> Data {
+    /// Resumes waiting for a restorable record, attaching to an in-process call if still running
+    /// or sharing a single poll across reopened screens.
+    func resume(record: AnswerRecord, cancelOnTaskCancel: Bool = true) async throws -> Data {
         try Task.checkCancellation()
         if let existing = store.record(id: record.id), let data = existing.responseData {
-            store.remove(id: record.id)
             return data
         }
 
-        let waiter = ResumeWaiter()
-        resumeWaiters[record.id] = waiter
-        defer { resumeWaiters[record.id] = nil }
+        // Attach to an active in-process call when the screen was closed and reopened quickly.
+        if let call = calls[record.id], !call.isResolved {
+            let token = UUID()
+            let id = record.id
+            let result: Result<Data, Error> = await withTaskCancellationHandler {
+                await withCheckedContinuation { cont in
+                    if call.isResolved {
+                        if let existing = store.record(id: id), let data = existing.responseData {
+                            cont.resume(returning: .success(data))
+                        } else {
+                            cont.resume(returning: .failure(ServerAPI.Failure.unreachable))
+                        }
+                        return
+                    }
+                    call.attachedContinuations[token] = cont
+                }
+            } onCancel: {
+                Task { @MainActor in
+                    AnswerCenter.shared.detachOrCancelCall(id: id, token: token, cancelServer: cancelOnTaskCancel)
+                }
+            }
+            return try result.get()
+        }
+
+        let waiter = resumeWaiters[record.id] ?? {
+            let created = ResumeWaiter()
+            resumeWaiters[record.id] = created
+            return created
+        }()
+        let token = UUID()
+        let id = record.id
 
         let result: Result<Data, Error> = await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
-                if waiter.isResolved {
-                    if let existing = store.record(id: record.id), let data = existing.responseData {
-                        store.remove(id: record.id)
-                        cont.resume(returning: .success(data))
-                    } else {
-                        cont.resume(returning: .failure(ServerAPI.Failure.unreachable))
-                    }
+                if waiter.isResolved, let resolved = waiter.resolvedResult {
+                    cont.resume(returning: resolved)
                     return
                 }
-                waiter.continuation = cont
+                waiter.continuations[token] = cont
                 if UIApplication.shared.applicationState == .background {
-                    AnswerBackgroundSession.shared.startDownload(id: record.id)
-                } else {
+                    AnswerBackgroundSession.shared.startDownload(id: id)
+                } else if waiter.pollTask == nil {
                     startResumePoll(record: record, waiter: waiter)
                 }
             }
         } onCancel: {
-            Task { @MainActor in AnswerCenter.shared.cancelResume(id: record.id) }
+            Task { @MainActor in
+                AnswerCenter.shared.detachOrCancelResume(id: id, token: token, cancelServer: cancelOnTaskCancel)
+            }
         }
 
-        switch result {
-        case .success(let data):
-            store.remove(id: record.id)
-            return data
-        case .failure(let error):
-            throw error
+        if waiter.continuations.isEmpty && waiter.isResolved {
+            resumeWaiters[record.id] = nil
         }
+        return try result.get()
     }
 
     // MARK: Lifecycle
@@ -487,23 +599,28 @@ final class AnswerCenter {
     private func markRequestSent(id: String) {
         guard let call = calls[id], !call.isResolved else { return }
         call.requestSent = true
-        if UIApplication.shared.applicationState == .background {
-            AnswerBackgroundSession.shared.startDownload(id: id)
-        }
+        // Start the background GET while still active so iOS does not mark it discretionary.
+        AnswerBackgroundSession.shared.startDownload(id: id)
+    }
+
+    private func appWillResignActive() {
+        startBackgroundDownloadsForOpenWork()
     }
 
     private func appDidEnterBackground() {
+        startBackgroundDownloadsForOpenWork()
+    }
+
+    private func startBackgroundDownloadsForOpenWork() {
         for call in calls.values where !call.isResolved && (call.requestSent || call.waitingForID) {
             AnswerBackgroundSession.shared.startDownload(id: call.id)
         }
-        for id in resumeWaiters.keys {
+        for (id, waiter) in resumeWaiters where !waiter.isResolved {
             AnswerBackgroundSession.shared.startDownload(id: id)
         }
     }
 
     private func appDidBecomeActive() {
-        for id in deliveredAway { store.remove(id: id) }
-        deliveredAway = []
         AnswerNotifier.clear()
         pruneExpired()
         for call in calls.values where call.waitingForID && !call.isResolved && call.pollTask == nil {
@@ -520,6 +637,7 @@ final class AnswerCenter {
 
     private func waitByID(call: ActiveCall) async -> WaitOutcome {
         call.waitingForID = true
+        let id = call.id
         return await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
                 if let early = call.earlyResult {
@@ -532,13 +650,13 @@ final class AnswerCenter {
                 }
                 call.continuation = cont
                 if UIApplication.shared.applicationState == .background {
-                    AnswerBackgroundSession.shared.startDownload(id: call.id)
+                    AnswerBackgroundSession.shared.startDownload(id: id)
                 } else {
                     startForegroundPoll(call: call)
                 }
             }
         } onCancel: {
-            Task { @MainActor in AnswerCenter.shared.cancelCall(id: call.id) }
+            Task { @MainActor in AnswerCenter.shared.cancelCall(id: id) }
         }
     }
 
@@ -546,11 +664,10 @@ final class AnswerCenter {
         call.pollTask?.cancel()
         call.pollTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            var errors = 0
+            defer { if !call.isResolved { call.pollTask = nil } }
             while !Task.isCancelled, !call.isResolved {
                 if UIApplication.shared.applicationState == .background {
                     AnswerBackgroundSession.shared.startDownload(id: call.id)
-                    call.pollTask = nil
                     return
                 }
                 guard let base = ServerConfig.request("v1/answers/\(call.id)"),
@@ -567,12 +684,22 @@ final class AnswerCenter {
                     let (data, resp) = try await URLSession.shared.data(for: req)
                     guard !call.isResolved else { return }
                     let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                    call.pollErrorsInARow = 0
+                    if status == 404 { call.notFoundCount += 1 } else { call.notFoundCount = 0 }
+                    if status == 502 || status == 503 || status == 504 {
+                        call.transientErrorsInARow += 1
+                    } else {
+                        call.transientErrorsInARow = 0
+                    }
                     let elapsed = Date().timeIntervalSince(call.started)
                     switch AnswerLogic.pollDecision(
                         statusCode: status,
                         hasPhotos: call.hasPhotos,
                         initialError: call.initialError,
                         hasRetriedPost: call.hasRetriedPost,
+                        postOpen: call.postOpen,
+                        notFoundCount: call.notFoundCount,
+                        transientErrorsInARow: call.transientErrorsInARow,
                         elapsed: elapsed,
                         postTimeout: call.postTimeout,
                         inBackground: false
@@ -582,6 +709,9 @@ final class AnswerCenter {
                         return
                     case .waitAgain:
                         call.sawWorking202 = true
+                        continue
+                    case .retryPoll:
+                        try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: status))
                         continue
                     case .retryPostSameID(let left):
                         call.hasRetriedPost = true
@@ -593,18 +723,19 @@ final class AnswerCenter {
                         return
                     }
                 } catch {
-                    if Task.isCancelled || AnswerErrorKind(error: error) == .cancelled {
-                        return
-                    }
+                    if Task.isCancelled { return }
                     guard !call.isResolved else { return }
+                    let rawKind = AnswerErrorKind(error: error)
+                    // Spurious URLError.cancelled from URLSession must not stall the poll loop forever.
+                    let errKind: AnswerErrorKind = rawKind == .cancelled ? .networkConnectionLost : rawKind
                     let elapsed = Date().timeIntervalSince(call.started)
-                    errors += 1
+                    call.pollErrorsInARow += 1
                     switch AnswerLogic.pollErrorDecision(
-                        error: AnswerErrorKind(error: error),
+                        error: errKind,
                         elapsed: elapsed,
                         sawWorking202: call.sawWorking202,
                         initialError: call.initialError,
-                        errorsInARow: errors
+                        errorsInARow: call.pollErrorsInARow
                     ) {
                     case .retryPoll:
                         try? await Task.sleep(nanoseconds: AnswerLogic.pollErrorDelayNanoseconds)
@@ -642,6 +773,7 @@ final class AnswerCenter {
     private func resolveWait(call: ActiveCall, outcome: WaitOutcome) {
         guard !call.isResolved else { return }
         call.isResolved = true
+        call.postOpen = false
         call.postTask?.cancel()
         call.postTask = nil
         call.pollTask?.cancel()
@@ -657,184 +789,348 @@ final class AnswerCenter {
 
     private func finalizeCall(id: String, outcome: WaitOutcome) async throws -> (Data, Int) {
         let call = calls.removeValue(forKey: id)
+        defer { call?.finishWork() }
         call?.isResolved = true
+        call?.postOpen = false
         call?.postTask?.cancel()
         call?.postTask = nil
         call?.pollTask?.cancel()
         call?.pollTask = nil
         AnswerBackgroundSession.shared.cancelDownload(id: id)
-        if case .response(200, let data) = outcome, let call, call.kind.isRestorable,
-           UIApplication.shared.applicationState == .background {
-            store.markCompleted(id: id, data: data)
-            deliveredAway.insert(id)
-        } else {
-            store.remove(id: id)
-        }
+
+        let attached = call?.attachedContinuations ?? [:]
+        call?.attachedContinuations.removeAll()
 
         switch outcome {
         case .response(let status, let data):
-            if let call, !call.notified {
-                let hold = BackgroundHold("AnswerNotify")
-                call.notified = await AnswerNotifier.notifyIfReady(
-                    kind: call.kind,
-                    id: id,
-                    statusCode: status,
-                    alreadyNotified: call.notified
-                )
-                hold.end()
+            if status == 200 {
+                if let key = call?.retryKey { retryCache.clear(key: key) }
+                if let call, call.persist, call.kind.isRestorable {
+                    store.markCompleted(id: id, data: data)
+                } else {
+                    store.remove(id: id)
+                }
+                if let call, !call.notified, !notifiedIDs.contains(id) {
+                    let hold = BackgroundHold("AnswerNotify")
+                    let didNotify = await AnswerNotifier.notifyIfReady(
+                        kind: call.kind,
+                        id: id,
+                        statusCode: status,
+                        alreadyNotified: call.notified || notifiedIDs.contains(id),
+                        notify: call.notify,
+                        keptOrWaiting: true
+                    )
+                    if didNotify {
+                        call.notified = true
+                        notifiedIDs.insert(id)
+                    }
+                    hold.end()
+                }
+            } else {
+                store.remove(id: id)
+                if let call, let key = call.retryKey {
+                    retryCache.recordFailure(key: key, id: id, started: call.retryStarted)
+                }
+                if let call, !call.deleteSent,
+                   AnswerLogic.shouldDelete(statusCode: status, reachedServer: call.reachedServer, cancelled: false) {
+                    call.deleteSent = true
+                    sendDelete(id: id)
+                }
+            }
+            for cont in attached.values {
+                if status == 200 {
+                    cont.resume(returning: .success(data))
+                } else {
+                    cont.resume(returning: .failure(ServerAPI.failure(forStatusCode: status)))
+                }
             }
             return (data, status)
+
         case .failure(let reason):
-            switch reason {
-            case .cancelled:
-                sendDelete(id: id)
-                throw CancellationError()
-            case .busy:
-                throw ServerAPI.Failure.busy
-            case .unreachable:
-                throw ServerAPI.Failure.unreachable
+            store.remove(id: id)
+            let cancelled = (reason == .cancelled)
+            if cancelled {
+                if let key = call?.retryKey { retryCache.clear(key: key) }
+            } else if let call, let key = call.retryKey {
+                retryCache.recordFailure(key: key, id: id, started: call.retryStarted)
             }
+            if call?.deleteSent != true,
+               AnswerLogic.shouldDelete(statusCode: nil, reachedServer: call?.reachedServer ?? false, cancelled: cancelled) {
+                call?.deleteSent = true
+                sendDelete(id: id)
+            }
+            let thrown: Error = switch reason {
+            case .cancelled: CancellationError()
+            case .busy: ServerAPI.Failure.busy
+            case .unreachable: ServerAPI.Failure.unreachable
+            }
+            for cont in attached.values {
+                cont.resume(returning: .failure(thrown))
+            }
+            throw thrown
         }
+    }
+
+    private func detachOrCancelCall(id: String, token: UUID, cancelServer: Bool) {
+        if cancelServer {
+            cancelCall(id: id)
+            return
+        }
+        guard let call = calls[id], let cont = call.attachedContinuations.removeValue(forKey: token) else { return }
+        cont.resume(returning: .failure(CancellationError()))
     }
 
     private func cancelCall(id: String) {
         let call = calls.removeValue(forKey: id)
+        defer { call?.finishWork() }
         if let call {
             call.isResolved = true
+            call.postOpen = false
             call.postTask?.cancel()
             call.postTask = nil
             call.pollTask?.cancel()
             call.pollTask = nil
+            if let key = call.retryKey { retryCache.clear(key: key) }
             if let cont = call.continuation {
                 call.continuation = nil
                 cont.resume(returning: .failure(.cancelled))
             }
+            let attached = call.attachedContinuations
+            call.attachedContinuations.removeAll()
+            for cont in attached.values {
+                cont.resume(returning: .failure(CancellationError()))
+            }
+            if call.persist { store.remove(id: id) }
+            if !call.deleteSent {
+                call.deleteSent = true
+                sendDelete(id: id)
+            }
+        } else {
+            store.remove(id: id)
         }
         AnswerBackgroundSession.shared.cancelDownload(id: id)
-        store.remove(id: id)
-        sendDelete(id: id)
     }
 
     // MARK: Background URLSession Delivery
 
-    func handleBackgroundResult(id: String, statusCode: Int?, data: Data?, error: Error?) async {
+    func handleBackgroundResult(
+        id: String,
+        statusCode: Int?,
+        data: Data?,
+        error: Error?,
+        onFinalize: @escaping () -> Void = {}
+    ) async -> Bool {
         // Case 1: Active in-memory call waiting on `ServerAPI.post`.
         if let call = calls[id] {
-            guard !call.isResolved else { return }
+            guard !call.isResolved else { return false }
+            let inBg = UIApplication.shared.applicationState == .background
             if let error {
                 let errKind = AnswerErrorKind(error: error)
-                if errKind == .cancelled { return }
+                if errKind == .cancelled { return false }
+                if call.postOpen {
+                    if errKind.isRecoverableAfterSend {
+                        try? await Task.sleep(nanoseconds: AnswerLogic.pollErrorDelayNanoseconds)
+                        guard !call.isResolved else { return false }
+                        if UIApplication.shared.applicationState == .background || call.postOpen {
+                            AnswerBackgroundSession.shared.startDownload(id: id)
+                        }
+                    }
+                    return false
+                }
                 let elapsed = Date().timeIntervalSince(call.started)
+                call.pollErrorsInARow += 1
                 switch AnswerLogic.pollErrorDecision(
                     error: errKind,
                     elapsed: elapsed,
                     sawWorking202: call.sawWorking202,
-                    initialError: call.initialError
+                    initialError: call.initialError,
+                    errorsInARow: call.pollErrorsInARow
                 ) {
                 case .retryPoll:
-                    if UIApplication.shared.applicationState == .background {
+                    if inBg {
                         AnswerBackgroundSession.shared.startDownload(id: id)
                     }
+                    return false
                 case .fail(let reason):
+                    call.onFinalize.append(onFinalize)
                     resolveWait(call: call, outcome: .failure(reason))
+                    return true
                 }
-                return
             }
-            guard let statusCode else { return }
+            guard let statusCode else { return false }
+            call.pollErrorsInARow = 0
+            if statusCode == 405, call.postOpen { return false }
+            if statusCode == 404 {
+                if !call.postOpen { call.notFoundCount += 1 }
+            } else {
+                call.notFoundCount = 0
+            }
+            if statusCode == 502 || statusCode == 503 || statusCode == 504 {
+                call.transientErrorsInARow += 1
+            } else {
+                call.transientErrorsInARow = 0
+            }
             let elapsed = Date().timeIntervalSince(call.started)
-            let inBg = UIApplication.shared.applicationState == .background
             switch AnswerLogic.pollDecision(
                 statusCode: statusCode,
                 hasPhotos: call.hasPhotos,
                 initialError: call.initialError,
                 hasRetriedPost: call.hasRetriedPost,
+                postOpen: call.postOpen,
+                notFoundCount: call.notFoundCount,
+                transientErrorsInARow: call.transientErrorsInARow,
                 elapsed: elapsed,
                 postTimeout: call.postTimeout,
                 inBackground: inBg
             ) {
             case .done(let finalStatus):
+                call.onFinalize.append(onFinalize)
                 resolveWait(call: call, outcome: .response(finalStatus, data ?? Data()))
+                return true
             case .waitAgain:
                 call.sawWorking202 = true
-                if inBg { AnswerBackgroundSession.shared.startDownload(id: id) }
+                if inBg || call.postOpen { AnswerBackgroundSession.shared.startDownload(id: id) }
+                return false
+            case .retryPoll:
+                try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: statusCode))
+                guard !call.isResolved else { return false }
+                if UIApplication.shared.applicationState == .background || call.postOpen {
+                    AnswerBackgroundSession.shared.startDownload(id: id)
+                }
+                return false
             case .retryPostSameID(let left):
                 call.hasRetriedPost = true
                 let hold = BackgroundHold("ClaudeRetry")
                 let outcome = await performPostRetryOutcome(call: call, timeoutLeft: left)
                 hold.end()
+                guard !call.isResolved else { return false }
+                call.onFinalize.append(onFinalize)
                 resolveWait(call: call, outcome: outcome)
+                return true
             case .fail(let reason):
+                call.onFinalize.append(onFinalize)
                 resolveWait(call: call, outcome: .failure(reason))
+                return true
             }
-            return
         }
 
         // Case 2: App was terminated and woken in background (or resumed via `resume(record:)`).
-        guard let record = store.record(id: id) else { return }
+        guard let record = store.record(id: id) else { return false }
+        let inBg = UIApplication.shared.applicationState == .background
+        let waiter = resumeWaiters[id]
         if let error {
             let errKind = AnswerErrorKind(error: error)
-            if errKind == .cancelled { return }
-            let waiter = resumeWaiters[id]
+            if errKind == .cancelled { return false }
+            let errors = (waiter?.pollErrorsInARow ?? 0) + 1
+            waiter?.pollErrorsInARow = errors
             switch AnswerLogic.pollErrorDecision(
                 error: errKind,
                 elapsed: Date().timeIntervalSince(record.started),
                 sawWorking202: waiter?.sawWorking202 ?? false,
-                initialError: .other
+                initialError: .other,
+                errorsInARow: errors
             ) {
             case .retryPoll:
-                if UIApplication.shared.applicationState == .background {
-                    AnswerBackgroundSession.shared.startDownload(id: id)
-                }
+                if inBg { AnswerBackgroundSession.shared.startDownload(id: id) }
             case .fail(let reason):
                 store.remove(id: id)
+                sendDelete(id: id)
                 resolveResume(id: id, result: .failure(reason == .busy ? ServerAPI.Failure.busy : ServerAPI.Failure.unreachable))
             }
-            return
+            return false
         }
 
-        guard let statusCode else { return }
-        if statusCode == 202 {
-            if AnswerLogic.shouldContinuePolling(record) {
-                resumeWaiters[id]?.sawWorking202 = true
-                if UIApplication.shared.applicationState == .background {
-                    AnswerBackgroundSession.shared.startDownload(id: id)
-                }
-            } else {
-                store.remove(id: id)
-                resolveResume(id: id, result: .failure(ServerAPI.Failure.busy))
-            }
-            return
-        }
+        guard let statusCode else { return false }
+        waiter?.pollErrorsInARow = 0
+
+        // Already completed (e.g. POST won the race in Case 1): keep the stored record and do not notify twice.
+        if record.responseData != nil { return false }
 
         if statusCode == 200, let data {
-            if let waiter = resumeWaiters[id], !waiter.isResolved {
-                waiter.isResolved = true
-                waiter.pollTask?.cancel()
-                waiter.pollTask = nil
-                AnswerBackgroundSession.shared.cancelDownload(id: id)
-                store.remove(id: id)
-                _ = await AnswerNotifier.notifyIfReady(kind: record.kind, id: id, statusCode: 200, alreadyNotified: false)
-                if let cont = waiter.continuation {
-                    waiter.continuation = nil
-                    cont.resume(returning: .success(data))
+            if let waiter, !waiter.isResolved {
+                if record.kind.isRestorable {
+                    store.markCompleted(id: id, data: data)
+                } else {
+                    store.remove(id: id)
+                }
+                let keptOrWaiting = !waiter.continuations.isEmpty || record.kind.isRestorable
+                if !notifiedIDs.contains(id) {
+                    let didNotify = await AnswerNotifier.notifyIfReady(
+                        kind: record.kind,
+                        id: id,
+                        statusCode: 200,
+                        alreadyNotified: notifiedIDs.contains(id),
+                        keptOrWaiting: keptOrWaiting
+                    )
+                    if didNotify { notifiedIDs.insert(id) }
+                }
+                resolveResume(id: id, result: .success(data))
+            } else if record.kind.isRestorable {
+                store.markCompleted(id: id, data: data)
+                if !notifiedIDs.contains(id) {
+                    let didNotify = await AnswerNotifier.notifyIfReady(
+                        kind: record.kind,
+                        id: id,
+                        statusCode: 200,
+                        alreadyNotified: notifiedIDs.contains(id),
+                        keptOrWaiting: true
+                    )
+                    if didNotify { notifiedIDs.insert(id) }
                 }
             } else {
-                store.markCompleted(id: id, data: data)
-                _ = await AnswerNotifier.notifyIfReady(kind: record.kind, id: id, statusCode: 200, alreadyNotified: false)
+                // Non-restorable records are discarded when no screen is waiting; never notify.
+                store.remove(id: id)
             }
-            return
+            return false
         }
 
-        // 404, 405 or stored error status after app termination: nothing to restore.
-        store.remove(id: id)
-        let failure: Error = switch statusCode {
-        case 401: ServerAPI.Failure.badToken
-        case 503: ServerAPI.Failure.busy
-        case 422: ServerAPI.Failure.pageUnreadable
-        case 404, 405: ServerAPI.Failure.unreachable
-        default: ServerAPI.Failure.oddAnswer
+        let nf = statusCode == 404 ? (waiter?.notFoundCount ?? record.notFoundCount ?? 0) + 1 : 0
+        waiter?.notFoundCount = nf
+        let te = (statusCode == 502 || statusCode == 503 || statusCode == 504) ? (waiter?.transientErrorsInARow ?? 0) + 1 : 0
+        waiter?.transientErrorsInARow = te
+
+        switch AnswerLogic.pollDecision(
+            statusCode: statusCode,
+            hasPhotos: true,
+            initialError: .other,
+            hasRetriedPost: true,
+            postOpen: false,
+            notFoundCount: nf,
+            transientErrorsInARow: te,
+            elapsed: Date().timeIntervalSince(record.started),
+            postTimeout: 0,
+            inBackground: inBg
+        ) {
+        case .waitAgain:
+            waiter?.sawWorking202 = true
+            if inBg { AnswerBackgroundSession.shared.startDownload(id: id) }
+        case .retryPoll:
+            if statusCode == 404 {
+                var updated = record
+                updated.notFoundCount = nf
+                store.save(updated)
+            }
+            try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: statusCode))
+            guard store.record(id: id)?.responseData == nil else { return false }
+            if UIApplication.shared.applicationState == .background {
+                AnswerBackgroundSession.shared.startDownload(id: id)
+            }
+        case .done(let finalStatus):
+            store.remove(id: id)
+            if AnswerLogic.shouldDelete(statusCode: finalStatus, reachedServer: true, cancelled: false) {
+                sendDelete(id: id)
+            }
+            resolveResume(id: id, result: .failure(ServerAPI.failure(forStatusCode: finalStatus)))
+        case .fail(let reason):
+            store.remove(id: id)
+            if AnswerLogic.shouldDelete(statusCode: statusCode, reachedServer: true, cancelled: false) {
+                sendDelete(id: id)
+            }
+            resolveResume(id: id, result: .failure(reason == .busy ? ServerAPI.Failure.busy : ServerAPI.Failure.unreachable))
+        case .retryPostSameID:
+            break
         }
-        resolveResume(id: id, result: .failure(failure))
+        return false
     }
 
     // MARK: Resume Polling (reopened screen while answer still in flight)
@@ -843,18 +1139,25 @@ final class AnswerCenter {
         waiter.pollTask?.cancel()
         waiter.pollTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            var errors = 0
+            defer { if !waiter.isResolved { waiter.pollTask = nil } }
+            var isFirstPoll = true
             while !Task.isCancelled, !waiter.isResolved {
                 if UIApplication.shared.applicationState == .background {
                     AnswerBackgroundSession.shared.startDownload(id: record.id)
-                    waiter.pollTask = nil
                     return
                 }
+                let elapsed = Date().timeIntervalSince(record.started)
+                let waitSeconds = AnswerLogic.pollWaitSeconds(
+                    elapsed: elapsed,
+                    isFirstResumePoll: isFirstPoll,
+                    inBackground: false
+                )
+                isFirstPoll = false
                 guard let base = ServerConfig.request("v1/answers/\(record.id)"),
                       let req = AnswerLogic.answerURLRequest(
                         baseRequest: base,
                         id: record.id,
-                        wait: AnswerLogic.foregroundPollWaitSeconds,
+                        wait: waitSeconds,
                         timeout: AnswerLogic.foregroundPollTimeout
                       ) else {
                     self.resolveResume(id: record.id, result: .failure(ServerAPI.Failure.unreachable))
@@ -864,39 +1167,80 @@ final class AnswerCenter {
                     let (data, resp) = try await URLSession.shared.data(for: req)
                     guard !waiter.isResolved else { return }
                     let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                    if status == 202 {
-                        waiter.sawWorking202 = true
-                        if AnswerLogic.shouldContinuePolling(record) { continue }
-                        self.store.remove(id: record.id)
-                        self.resolveResume(id: record.id, result: .failure(ServerAPI.Failure.busy))
+                    waiter.pollErrorsInARow = 0
+                    if status == 200 {
+                        if record.kind.isRestorable {
+                            self.store.markCompleted(id: record.id, data: data)
+                        } else {
+                            self.store.remove(id: record.id)
+                        }
+                        self.resolveResume(id: record.id, result: .success(data))
                         return
                     }
-                    self.store.remove(id: record.id)
-                    switch status {
-                    case 200: self.resolveResume(id: record.id, result: .success(data))
-                    case 401: self.resolveResume(id: record.id, result: .failure(ServerAPI.Failure.badToken))
-                    case 503: self.resolveResume(id: record.id, result: .failure(ServerAPI.Failure.busy))
-                    case 422: self.resolveResume(id: record.id, result: .failure(ServerAPI.Failure.pageUnreadable))
-                    case 404, 405: self.resolveResume(id: record.id, result: .failure(ServerAPI.Failure.unreachable))
-                    default: self.resolveResume(id: record.id, result: .failure(ServerAPI.Failure.oddAnswer))
+                    if status == 404 { waiter.notFoundCount += 1 } else { waiter.notFoundCount = 0 }
+                    if status == 502 || status == 503 || status == 504 {
+                        waiter.transientErrorsInARow += 1
+                    } else {
+                        waiter.transientErrorsInARow = 0
                     }
-                    return
+                    let decision = AnswerLogic.pollDecision(
+                        statusCode: status,
+                        hasPhotos: true,
+                        initialError: .other,
+                        hasRetriedPost: true,
+                        postOpen: false,
+                        notFoundCount: waiter.notFoundCount,
+                        transientErrorsInARow: waiter.transientErrorsInARow,
+                        elapsed: Date().timeIntervalSince(record.started),
+                        postTimeout: 0,
+                        inBackground: false
+                    )
+                    switch decision {
+                    case .waitAgain:
+                        waiter.sawWorking202 = true
+                        continue
+                    case .retryPoll:
+                        try? await Task.sleep(nanoseconds: AnswerLogic.pollRetryDelayNanoseconds(statusCode: status))
+                        continue
+                    case .done(let finalStatus):
+                        self.store.remove(id: record.id)
+                        if AnswerLogic.shouldDelete(statusCode: finalStatus, reachedServer: true, cancelled: false) {
+                            self.sendDelete(id: record.id)
+                        }
+                        self.resolveResume(id: record.id, result: .failure(ServerAPI.failure(forStatusCode: finalStatus)))
+                        return
+                    case .fail(let reason):
+                        self.store.remove(id: record.id)
+                        if AnswerLogic.shouldDelete(statusCode: status, reachedServer: true, cancelled: false) {
+                            self.sendDelete(id: record.id)
+                        }
+                        self.resolveResume(
+                            id: record.id,
+                            result: .failure(reason == .busy ? ServerAPI.Failure.busy : ServerAPI.Failure.unreachable)
+                        )
+                        return
+                    case .retryPostSameID:
+                        return
+                    }
                 } catch {
-                    if Task.isCancelled || AnswerErrorKind(error: error) == .cancelled { return }
+                    if Task.isCancelled { return }
                     guard !waiter.isResolved else { return }
-                    errors += 1
+                    let rawKind = AnswerErrorKind(error: error)
+                    let errKind: AnswerErrorKind = rawKind == .cancelled ? .networkConnectionLost : rawKind
+                    waiter.pollErrorsInARow += 1
                     switch AnswerLogic.pollErrorDecision(
-                        error: AnswerErrorKind(error: error),
+                        error: errKind,
                         elapsed: Date().timeIntervalSince(record.started),
                         sawWorking202: waiter.sawWorking202,
                         initialError: .other,
-                        errorsInARow: errors
+                        errorsInARow: waiter.pollErrorsInARow
                     ) {
                     case .retryPoll:
                         try? await Task.sleep(nanoseconds: AnswerLogic.pollErrorDelayNanoseconds)
                         continue
                     case .fail(let reason):
                         self.store.remove(id: record.id)
+                        self.sendDelete(id: record.id)
                         self.resolveResume(id: record.id, result: .failure(reason == .busy ? ServerAPI.Failure.busy : ServerAPI.Failure.unreachable))
                         return
                     }
@@ -908,22 +1252,36 @@ final class AnswerCenter {
     private func resolveResume(id: String, result: Result<Data, Error>) {
         guard let waiter = resumeWaiters[id], !waiter.isResolved else { return }
         waiter.isResolved = true
+        waiter.resolvedResult = result
         waiter.pollTask?.cancel()
         waiter.pollTask = nil
         AnswerBackgroundSession.shared.cancelDownload(id: id)
-        if let cont = waiter.continuation {
-            waiter.continuation = nil
+        let conts = waiter.continuations
+        waiter.continuations.removeAll()
+        for cont in conts.values {
             cont.resume(returning: result)
         }
+        resumeWaiters[id] = nil
+    }
+
+    private func detachOrCancelResume(id: String, token: UUID, cancelServer: Bool) {
+        if cancelServer {
+            cancelResume(id: id)
+            return
+        }
+        guard let waiter = resumeWaiters[id], let cont = waiter.continuations.removeValue(forKey: token) else { return }
+        cont.resume(returning: .failure(CancellationError()))
     }
 
     private func cancelResume(id: String) {
         if let waiter = resumeWaiters.removeValue(forKey: id) {
             waiter.isResolved = true
+            waiter.resolvedResult = .failure(CancellationError())
             waiter.pollTask?.cancel()
             waiter.pollTask = nil
-            if let cont = waiter.continuation {
-                waiter.continuation = nil
+            let conts = waiter.continuations
+            waiter.continuations.removeAll()
+            for cont in conts.values {
                 cont.resume(returning: .failure(CancellationError()))
             }
         }

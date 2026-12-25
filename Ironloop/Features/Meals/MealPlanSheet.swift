@@ -29,6 +29,7 @@ struct MealPlanSheet: View {
     /// Why "Another idea" didn't work, shown where the person is looking.
     @State private var anotherError: String?
     @State private var saving = false
+    @State private var isVisible = false
 
     private let tint = Module.meals.tint
     private let cal = Calendar.current
@@ -70,9 +71,11 @@ struct MealPlanSheet: View {
                 }
             }
             .onAppear {
+                isVisible = true
                 if let p = profiles.first { slots = Set(p.planSlots) }
                 restoreOrResume()
             }
+            .onDisappear { isVisible = false }
             .alert("Couldn't find another idea", isPresented: Binding(get: { anotherError != nil }, set: { if !$0 { anotherError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -200,11 +203,14 @@ struct MealPlanSheet: View {
         try? context.save()
         do {
             let r = try await ServerAPI.planMeals(request: request, context: MealContext.build(context, places: wanted))
+            guard isVisible else { return }
+            _ = AnswerCenter.shared.takeFinished(kind: .mealPlan)
             let made = wanted.compactMap { place in find(place, r).map { Draft(place: place, planned: $0) } }
             guard !made.isEmpty else { error = "No plan came back. Try again."; return }
             summary = r.summary
             withAnimation { drafts = made }
         } catch {
+            guard isVisible else { return }
             self.error = error.localizedDescription
         }
     }
@@ -245,10 +251,13 @@ struct MealPlanSheet: View {
             defer { working = false }
             do {
                 let data = try await AnswerCenter.shared.resume(record: pending)
+                guard isVisible else { return }
                 let r: ServerAPI.MealPlanDraft = try ServerAPI.decodeResponse(data: data, statusCode: 200)
+                AnswerCenter.shared.consumeFinished(id: pending.id)
                 applyRestored(r)
             } catch is CancellationError {
             } catch {
+                guard isVisible else { return }
                 self.error = error.localizedDescription
             }
         }

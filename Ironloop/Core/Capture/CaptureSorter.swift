@@ -46,9 +46,11 @@ enum CaptureSorter {
                 guard item.modelContext != nil, !item.isDeleted, item.unsorted == text, !item.done else { continue }
                 item.unsorted = nil
                 if keys.contains(sorted.bucket) {
-                    item.bucketRaw = sorted.bucket
-                    if !sorted.title.isEmpty { item.text = sorted.title }
-                    if !item.timePromised, let r = sorted.remind_at, let date = CaptureRules.parseRemindAt(r), date > .now { item.remindAt = date }
+                    item.bucketRaw = CaptureSorting.list(now: item.bucketRaw, read: sorted.bucket, available: keys)
+                    let date = sorted.remind_at.flatMap(CaptureRules.parseRemindAt)
+                    // The title leaves a time out: only when the reminder says it instead.
+                    if !sorted.title.isEmpty, sorted.remind_at == nil || (date ?? .distantPast) > .now { item.text = sorted.title }
+                    if !item.timePromised, let date, date > .now { item.remindAt = date }
                 }
             } catch ServerAPI.Failure.oddAnswer {
                 // The assistant couldn't answer just now. Worth asking again, but not for ever:

@@ -419,8 +419,10 @@ struct CaptureView: View {
         withAnimation {
             if selected != CaptureBucket.inbox.rawValue {
                 filed = nil
-                CaptureFiling.file(text, in: selected, context: context)
+                let item = CaptureFiling.file(text, in: selected, context: context)
                 CaptureNotifier.reschedule(context: context)
+                // In Reminders, a time only the server can read.
+                if item.unsorted != nil { Task { await CaptureSorter.run(context: context) } }
                 return
             }
             switch engine.send(text) {
@@ -564,6 +566,8 @@ private struct CaptureRow: View {
                     }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(at < .now ? Color.red : tint)
+                } else if CaptureSorting.lacksTime(list: item.bucketRaw, remindAt: item.remindAt), !item.done {
+                    Text("No time set, so it won't ring").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(item.createdAt, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
                 }

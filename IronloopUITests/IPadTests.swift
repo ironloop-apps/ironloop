@@ -91,6 +91,22 @@ final class IPadTests: XCTestCase {
         }
     }
 
+    /// The week's proposals over the Gym screen, wide and upright.
+    func testGymWeek() {
+        app.terminate()
+        app.launchArguments += ["-weekTour"]
+        app.launch()
+        sidebar("sidebar.gym")
+        element("gym.week", timeout: 5)?.tap()
+        XCTAssertTrue(app.buttons["week.use.0"].waitForExistence(timeout: 5), "no proposals shown")
+        snap("ipad-30-gym-week")
+        XCUIDevice.shared.orientation = .portrait
+        app.buttons["week.useAll"].tap()
+        snap("ipad-31-gym-week-used-portrait")
+        app.buttons["week.done"].tap()
+        XCTAssertTrue(app.buttons["gym.week"].waitForNonExistence(timeout: 5), "decided, and still offered")
+    }
+
     /// The shopping, put away from the Home cabinet.
     func testGroceriesByPhoto() {
         sidebar("sidebar.homeCabinet")

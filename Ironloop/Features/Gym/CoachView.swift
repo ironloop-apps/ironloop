@@ -99,17 +99,19 @@ struct CoachView: View {
         error = nil
         defer { asking = false }
         do {
-            answer = try await ServerAPI.gymAdvice(question: q, history: summary()).answer
+            answer = try await ServerAPI.gymAdvice(question: q, history: GymHistory(sessions).coachSummary()).answer
         } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
         }
     }
+}
 
+extension GymHistory {
     /// Compact text summary of the last few finished sessions.
-    private func summary() -> [[String: String]] {
+    func coachSummary(_ count: Int = 6) -> [[String: String]] {
         let unit = WeightUnit.current
-        return GymHistory(sessions).sessions.prefix(6).map { s in
+        return sessions.prefix(count).map { s in
             let lines = Dictionary(grouping: s.sets.filter(\.done), by: \.exerciseID).map { id, sets -> String in
                 let exercise = ExerciseLibrary.exercise(id)
                 let name = exercise?.name ?? id

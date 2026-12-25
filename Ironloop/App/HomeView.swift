@@ -222,6 +222,7 @@ struct ModuleScreen: View {
 struct HomeDashboard: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \WorkoutDay.order) private var gymDays: [WorkoutDay]
+    @Query private var gymWeeks: [GymWeekRecord]
     @Query private var meds: [Medication]
     @Query private var doseLogs: [DoseLog]
     @Query private var doseUndos: [DoseUndo]
@@ -314,7 +315,7 @@ struct HomeDashboard: View {
     private func status(for module: Module) -> TileStatus {
         switch module {
         case .gym:
-            let history = GymHistory(sessions)
+            let history = GymHistory(sessions, effect: .of(gymWeeks))
             if sessions.contains(where: { !$0.isFinished }) { return .urgent("Workout in progress") }
             guard let next = history.pickDay(gymDays.map(\.program))?.day else { return "Set up your plan" }
             return "Next: \(next.title)"

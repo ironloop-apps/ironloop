@@ -64,7 +64,7 @@ struct IronloopApp: App {
 
 @MainActor
 enum AppStore {
-    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, DoseUndo.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, HabitUndo.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self, WorkoutDay.self, DaySlot.self, CustomExercise.self, ExercisePreference.self, CaptureList.self, LabReport.self, LabResult.self, BodyReading.self, Recipe.self, Meal.self, MealProfile.self]
+    static let models: [any PersistentModel.Type] = [WorkoutSession.self, LoggedSet.self, Medication.self, DoseLog.self, DoseUndo.self, CabinetItem.self, DueItem.self, Habit.self, HabitCheck.self, HabitUndo.self, Countdown.self, EmergencyInfo.self, Goal.self, CaptureItem.self, WorkoutDay.self, DaySlot.self, CustomExercise.self, ExercisePreference.self, CaptureList.self, LabReport.self, LabResult.self, BodyReading.self, Recipe.self, Meal.self, MealProfile.self, GymWeekRecord.self]
 
     /// Where the records are, known without opening them. SwiftData picks the folder: the App Group's
     /// when the app is signed with one.

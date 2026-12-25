@@ -14,8 +14,11 @@ enum SampleData {
                              ("Buy Milk", "shopping"), ("Buy Eggs", "shopping"), ("Buy Coffee beans", "shopping")] {
             context.insert(CaptureItem(text: text, list: list))
         }
+        // The tour of the weekly look at the plan needs a week with something to say in it.
+        let weekTour = ProcessInfo.processInfo.arguments.contains("-weekTour")
+        if weekTour { seedGymWeek(context) }
         // Six sessions over the last two weeks, alternating A/B, with steady progress.
-        for n in 0..<6 {
+        for n in 0..<(weekTour ? 0 : 6) {
             let daysAgo = 15 - n * 2 - (n / 2)
             let start = cal.date(byAdding: .day, value: -daysAgo, to: today)!.addingTimeInterval(18 * 3600)
             let day = n.isMultiple(of: 2) ? BeginnerProgram.dayA : BeginnerProgram.dayB
@@ -80,6 +83,34 @@ enum SampleData {
         context.insert(Countdown(title: "Started gym", date: cal.date(byAdding: .day, value: -15, to: today)!, since: true, symbol: "dumbbell.fill"))
         seedHealthAndKitchen(context, today: today)
         try? context.save()
+    }
+
+    /// Two weeks before the one being planned: a last set missed twice, one always left out, a machine
+    /// always swapped.
+    private static func seedGymWeek(_ context: ModelContext) {
+        let week = WeekClock.planned(.now)
+        for (n, daysBefore) in [2, 4, 6, 8, 10, 12].enumerated() {
+            let day = n.isMultiple(of: 2) ? BeginnerProgram.dayA : BeginnerProgram.dayB
+            let start = Calendar.current.date(byAdding: .day, value: -daysBefore, to: week)!.addingTimeInterval(7 * 3600)
+            let session = WorkoutSession(dayID: day.id, startedAt: start)
+            session.title = day.title
+            session.remember(plan: day)
+            context.insert(session)
+            for slot in day.slots {
+                let id = slot.exerciseID == "leg-press" ? "db.Hack_Squat" : slot.exerciseID, p = slot.prescription
+                session.order.append(id)
+                var reps = (0..<p.sets).map { _ in min(p.high, p.low + 2 - n / 2) }
+                if id == "db-bench-press" { reps = [10, 9, 6 + n / 2] }
+                if id == "lat-pulldown" { reps.removeLast() }
+                for (i, r) in reps.enumerated() {
+                    let set = LoggedSet(exerciseID: id, index: i, weight: baseWeight[id] ?? (p.high > 20 ? 0 : 40), reps: r)
+                    set.done = true
+                    set.loggedAt = start.addingTimeInterval(Double(session.sets.count) * 150)
+                    session.sets.append(set)
+                }
+            }
+            session.finishedAt = start.addingTimeInterval(52 * 60)
+        }
     }
 
     private static func seedMeds(_ context: ModelContext, today: Date) {

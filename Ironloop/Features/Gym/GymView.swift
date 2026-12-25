@@ -6,6 +6,8 @@ struct GymView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
+    @Query private var weeks: [GymWeekRecord]
+    @State private var showWeek = false
     /// The workout on screen, with its past date when logging an earlier one. Kept in one
     /// value so the cover never opens with the session but without its mode.
     @State private var open: OpenWorkout?
@@ -45,9 +47,13 @@ struct GymView: View {
     /// The exercise whose form guide is open, from a row on this screen.
     @State private var guide: Exercise?
 
-    private var history: GymHistory { GymHistory(sessions) }
+    private var effect: WeekEffect { .of(weeks) }
+    private var history: GymHistory { GymHistory(sessions, effect: effect) }
     private var unfinished: WorkoutSession? { sessions.first { !$0.isFinished } }
-    private var plan: [ProgramDay] { days.map(\.program) }
+    private var plan: [ProgramDay] {
+        let changes = effect
+        return days.map { changes.program($0.program) }
+    }
     /// The plan day whose muscles have gone longest without work, by what was actually logged.
     private var dayPick: GymCoach.DayPick? { history.pickDay(plan) }
     private var suggestedDay: ProgramDay? { dayPick?.day }
@@ -78,6 +84,7 @@ struct GymView: View {
         ScrollView {
             VStack(spacing: 18) {
                 hero
+                week
                 if let unfinished {
                     if !unfinished.exerciseIDs.isEmpty { progressList(unfinished) }
                 } else {
@@ -117,6 +124,7 @@ struct GymView: View {
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
         .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
+        .sheet(isPresented: $showWeek) { GymWeekSheet() }
         // A different day has its own length; start over at the full workout.
         .onChange(of: chosenDayID) { _, _ in
             minutesCap = nil
@@ -172,6 +180,15 @@ struct GymView: View {
             }, onSave: { day in
                 GymSeed.addDays([day], context: context)
             })
+        }
+    }
+
+    /// The changes proposed for this week, until they are decided.
+    @ViewBuilder
+    private var week: some View {
+        if unfinished == nil, let found = GymWeekDoer.review(weeks, sessions: sessions, days: days), !found.answered {
+            let monday = WeekClock.monday(of: .now)
+            GymWeekCard(review: found.review, trainedThisWeek: sessions.contains { $0.isFinished && $0.startedAt >= monday }) { showWeek = true }
         }
     }
 
@@ -432,7 +449,15 @@ struct GymView: View {
                   history.target(for: slot).reason == .addWeight else { return nil }
             return ex.name
         }
-        return GymCoach.tips(done, status: GymCoach.status(done, now: .now), weightUp: up, now: .now)
+        // A stuck lift is dealt with once a week, in "Your week".
+        return GymCoach.tips(done, status: GymCoach.status(done, now: .now), weightUp: up, now: .now).filter {
+            if case .stalled(let id) = $0.kind { return !stuckHandled.contains(id) }
+            return true
+        }
+    }
+
+    private var stuckHandled: Set<String> {
+        Set((GymWeekDoer.review(weeks, sessions: sessions, days: days)?.review.changes ?? []).compactMap(\.exerciseID))
     }
 
     /// A few short tips from your log. Tips about a muscle open the builder for it.
@@ -499,6 +524,8 @@ struct GymView: View {
         let session = WorkoutSession(dayID: fromPlan ? (day?.id ?? GymPlan.freeDayID) : GymPlan.freeDayID)
         session.title = day?.title ?? "Workout"
         context.insert(session)
+        // The plan's own day, before anything was swapped or cut for today.
+        if fromPlan, let full = plan.first(where: { $0.id == session.dayID }) { session.remember(plan: full) }
         for slot in day?.slots ?? [] {
             WorkoutView.addSets(to: session, exerciseID: slot.exerciseID, prescription: slot.prescription, history: history)
         }

@@ -8,6 +8,14 @@ struct PlanView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
     @State private var choosingTemplate = false
     @State private var building = false
+    @Query private var weeks: [GymWeekRecord]
+    @State private var showWeek = false
+
+    /// This week's changes, to look at again or take back once they are decided.
+    private var decided: Bool {
+        let key = WeekClock.key(WeekClock.planned(.now))
+        return weeks.contains { $0.week == key && !$0.changes.isEmpty }
+    }
 
     var body: some View {
         List {
@@ -41,6 +49,12 @@ struct PlanView: View {
                     Text("You go through the days in this order, then start again. Drag to reorder, swipe to delete.")
                 }
             }
+            if decided {
+                Section {
+                    Button { showWeek = true } label: { Label("This week's changes", systemImage: "calendar") }
+                        .accessibilityIdentifier("plan.week")
+                }
+            }
             Section {
                 Button { building = true } label: { Label("Build a day by muscle group", systemImage: "figure.strengthtraining.traditional") }
                     .accessibilityIdentifier("plan.build")
@@ -66,6 +80,7 @@ struct PlanView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showWeek) { GymWeekSheet() }
         .sheet(isPresented: $building) {
             FocusWorkoutSheet(history: GymHistory(sessions), saveOnly: true, onSave: { day in
                 GymSeed.addDays([day], context: context)

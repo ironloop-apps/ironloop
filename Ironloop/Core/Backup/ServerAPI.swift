@@ -72,8 +72,11 @@ enum ServerAPI {
 
     struct Advice: Decodable { let answer: String }
 
-    static func gymAdvice(question: String, history: [[String: String]]) async throws -> Advice {
-        try await post("v1/gym/advice", ["question": question, "history": history] as [String: Any], kind: .gymAdvice)
+    static func gymAdvice(question: String, history: [[String: String]], notify: Bool = true) async throws -> Advice {
+        if testing {
+            return Advice(answer: "The bench has stalled at the last set, so one more week at the same weight is enough. The pulldowns and the hack squat only bring the plan in line with what you already do.")
+        }
+        return try await post("v1/gym/advice", ["question": question, "history": history] as [String: Any], kind: .gymAdvice, notify: notify)
     }
 
     struct AirStation: Codable, Equatable, Hashable {

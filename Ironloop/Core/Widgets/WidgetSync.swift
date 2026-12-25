@@ -72,7 +72,7 @@ enum WidgetSync {
         // Gym: the workout in progress, else the next plan day.
         let sessions = (try? ctx.fetch(FetchDescriptor<WorkoutSession>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)]))) ?? []
         let days = ((try? ctx.fetch(FetchDescriptor<WorkoutDay>(sortBy: [SortDescriptor(\.order)]))) ?? []).map(\.program)
-        let history = GymHistory(sessions)
+        let history = GymHistory(sessions, effect: GymWeekDoer.effect(ctx, now: now))
         s.gym.hasPlan = !days.isEmpty
         s.gym.lastWorkout = sessions.first { $0.isFinished }?.startedAt
         if let open = sessions.first(where: { !$0.isFinished }) {

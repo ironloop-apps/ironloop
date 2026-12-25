@@ -22,6 +22,8 @@ struct SetResult: Hashable {
 struct Target: Hashable {
     enum Reason: String {
         case firstTime, addWeight, addReps, repeatWeight, deload, returning
+        /// From the changes accepted for this week.
+        case planHold, planLighter, planHeavier, lightWeek
     }
 
     let weight: Double
@@ -41,6 +43,10 @@ struct Target: Hashable {
             case .repeatWeight: "Same weight as last time. Own every rep."
             case .deload: "Two tough sessions in a row. Lighter today, then build back."
             case .returning: "First time in a while. A bit lighter today, then build back."
+            case .planHold: "Your plan this week: stay at this weight."
+            case .planLighter: "Your plan this week: lighter, then build back."
+            case .planHeavier: "Your plan this week: a bigger step up."
+            case .lightWeek: "A lighter week. Stop with a few reps in hand."
             }
         case .reps:
             switch reason {
@@ -50,6 +56,7 @@ struct Target: Hashable {
             case .repeatWeight: "Same target as last time. Own every rep."
             case .deload: "Two tough sessions in a row. Ease back slightly today, then build up."
             case .returning: "First time in a while. Ease back today, then build back."
+            case .planHold, .planLighter, .planHeavier, .lightWeek: "A lighter week. Stop with a few reps in hand."
             }
         case .seconds, .minutes:
             switch reason {
@@ -59,6 +66,7 @@ struct Target: Hashable {
             case .repeatWeight: "Same time as last time. Keep steady form."
             case .deload: "Two tough sessions in a row. Shorter sets today, then build back."
             case .returning: "First time in a while. Shorter sets today, then build back."
+            case .planHold, .planLighter, .planHeavier, .lightWeek: "A lighter week. Stop well before it gets hard."
             }
         }
     }

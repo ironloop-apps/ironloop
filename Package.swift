@@ -27,6 +27,7 @@ let logic = [
     "Ironloop/Core/Gym/GymCoach.swift",
     "Ironloop/Core/Gym/GymLogic.swift",
     "Ironloop/Core/Gym/GymNames.swift",
+    "Ironloop/Core/Gym/GymWeekLogic.swift",
     "Ironloop/Core/Gym/Program.swift",
     "Ironloop/Core/Gym/Progression.swift",
     "Ironloop/Core/Gym/WeightFormat.swift",
@@ -53,6 +54,7 @@ let logic = [
     "Ironloop/Core/Say/SayStore.swift",
     "Ironloop/Core/Say/SayTime.swift",
     "Ironloop/Core/ShoppingLogic.swift",
+    "Ironloop/Core/Week.swift",
     "Ironloop/Shared/WidgetData.swift",
     "LinuxShims/ServerConfig.swift",
 ]
@@ -70,6 +72,7 @@ let tests = [
     "SyncLogicTests.swift",
     "EmergencyCardTests.swift",
     "GymNamesTests.swift",
+    "GymWeekTests.swift",
     "GroceryTests.swift",
     "HabitTests.swift",
     "HealthRecipeTests.swift",

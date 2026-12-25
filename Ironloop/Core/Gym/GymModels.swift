@@ -14,6 +14,9 @@ final class WorkoutSession {
     var title: String = ""
     /// Exercise ids in the order shown; exercises can be added or removed mid-workout.
     var order: [String] = []
+    /// What the plan asked for when this was started, as "exercise|sets": the weekly look at the plan
+    /// compares with that, not with what the plan became since.
+    var planned: [String] = []
     // iCloud needs relationships to be optional; `sets` keeps the rest of the app simple.
     @Relationship(deleteRule: .cascade, originalName: "sets", inverse: \LoggedSet.session)
     var storedSets: [LoggedSet]? = []
@@ -90,8 +93,11 @@ final class LoggedSet {
 struct GymHistory {
     /// Finished sessions, newest first.
     let sessions: [WorkoutSession]
+    /// The changes accepted for this week.
+    let effect: WeekEffect
 
-    init(_ sessions: [WorkoutSession]) {
+    init(_ sessions: [WorkoutSession], effect: WeekEffect = WeekEffect()) {
+        self.effect = effect
         self.sessions = sessions.filter(\.isFinished).sorted { $0.startedAt > $1.startedAt }
     }
 
@@ -117,13 +123,7 @@ struct GymHistory {
     }
 
     func target(for slot: ProgramDay.Slot, now: Date = .now) -> Target {
-        let h = history(of: slot.exerciseID)
-        let increment = ExerciseLibrary.increment(for: slot.exerciseID)
-        let previousMissed = h.count > 1 && Progression.missed(h[1].sets, slot.prescription)
-        let gap = h.first.map { GymCoach.days(from: $0.date, to: now, .current) }
-        let t = Progression.next(for: slot.prescription, increment: increment, last: h.first?.sets ?? [],
-                                 previousMissed: previousMissed, daysSinceLast: gap)
-        return Target(weight: WeightUnit.current.load(t.weight), reps: t.reps, reason: t.reason)
+        effect.target(for: slot, history: history(of: slot.exerciseID), increment: ExerciseLibrary.increment(for: slot.exerciseID), now: now)
     }
 
     /// Finished workouts as plain values for `GymCoach`.
@@ -138,7 +138,12 @@ struct GymHistory {
     /// Today's plan day: the one whose muscles have gone longest without work, by what
     /// was actually logged.
     func pickDay(_ plan: [ProgramDay], now: Date = .now) -> GymCoach.DayPick? {
-        GymCoach.pickDay(plan, afterLast: lastDayID, status: GymCoach.status(done, now: now), now: now)
+        // Accepted as this week's first, until it is done.
+        if let start = effect.start, let day = plan.first(where: { $0.id == start.dayID }), !day.slots.isEmpty,
+           !sessions.contains(where: { $0.dayID == start.dayID && $0.startedAt > start.since }) {
+            return GymCoach.DayPick(day: day, reason: "First this week, as you chose")
+        }
+        return GymCoach.pickDay(plan, afterLast: lastDayID, status: GymCoach.status(done, now: now), now: now)
     }
 
     /// Best estimated 1RM per session date, oldest first, for charts.

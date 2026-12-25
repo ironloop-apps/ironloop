@@ -213,6 +213,7 @@ enum SyncTidy {
         tidy(BodyReading.self, { $0.id })
         tidy(Recipe.self, { $0.id })
         tidy(Meal.self, { $0.id })
+        tidy(GymWeekRecord.self, { $0.id })
         // Its sets go with it. Not while one is open: the screen can't show a deleted one.
         if StaleWorkout.onScreen == nil {
             tidy(WorkoutSession.self, { $0.id }, score: { $0.sets.filter(\.done).count })

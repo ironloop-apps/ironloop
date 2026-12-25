@@ -212,6 +212,40 @@ final class ScreenshotTests: XCTestCase {
         back()
     }
 
+    /// Once a week the plan is held against what was done: changes with reasons, each used or not.
+    func testGymWeek() {
+        app.terminate()
+        app.launchArguments += ["-weekTour"]
+        app.launch()
+        tap("home.gym")
+        XCTAssertNotNil(element("gym.week", timeout: 5), "nothing proposed for the week")
+        snap("19-gym-week-card")
+        tap("gym.week")
+        XCTAssertTrue(app.buttons["week.use.0"].waitForExistence(timeout: 5), "no proposals shown")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'You missed the last set twice'")).firstMatch.exists, "no reason given")
+        XCTAssertNotNil(element("week.words", timeout: 5), "the coach said nothing")
+        snap("19b-gym-week-proposals")
+        // One by one, and back again.
+        tap("week.use.0")
+        XCTAssertTrue(app.buttons["week.use.0"].label.hasPrefix("Used"), "change was not used")
+        tap("week.use.0")
+        XCTAssertTrue(app.buttons["week.use.0"].label.hasPrefix("Use:"), "change was not taken back")
+        tap("week.useAll")
+        XCTAssertTrue(app.buttons["week.useAll"].waitForNonExistence(timeout: 3), "something is still open")
+        snap("19c-gym-week-used")
+        tap("week.done")
+        XCTAssertTrue(app.buttons["gym.week"].waitForNonExistence(timeout: 5), "decided, and still offered")
+        tap("gym.plan")
+        tap("plan.week")
+        XCTAssertTrue(app.buttons["week.use.0"].waitForExistence(timeout: 5), "this week's changes can't be looked at again")
+        snap("19d-gym-week-again")
+        tap("week.done")
+        tap("plan.day.1")
+        XCTAssertTrue(app.staticTexts["Hack Squat"].waitForExistence(timeout: 3) || app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Hack Squat'")).firstMatch.exists,
+                      "the plan did not take the swap")
+        snap("19e-gym-week-plan")
+    }
+
     /// A treadmill set takes the distance and incline from its display; both show in history.
     func testTreadmillDistance() {
         tap("home.gym")

@@ -94,6 +94,8 @@ struct SayPlan {
 
     private let f: SayFacts
     private let sentence: SayDoubt.Sentence
+    /// What the sentence itself says about medicines. The server's answer has no say in it.
+    private let taken: SayTaken
     /// Which entry is being decided.
     private var entry = 0
     /// Doses this sentence already covers, so no dose is ever marked twice by it.
@@ -104,13 +106,15 @@ struct SayPlan {
     private init(_ facts: SayFacts, _ entries: [SayEntry]) {
         f = facts
         sentence = SayDoubt.Sentence(facts.sentence, entries)
+        taken = SayTaken(facts.sentence, names: facts.meds.map(Self.names))
     }
 
     static func rows(_ read: SayRead, _ facts: SayFacts) -> [SayRow] {
-        var plan = SayPlan(facts, read.entries)
-        var rows = read.entries.indices.flatMap { i -> [SayRow] in
+        let entries = read.entries.prefix(SayRead.most).map(\.sane)
+        var plan = SayPlan(facts, entries)
+        var rows = entries.indices.flatMap { i -> [SayRow] in
             plan.entry = i
-            return plan.rows(for: read.entries[i])
+            return plan.rows(for: entries[i])
         }
         if rows.isEmpty { rows = [plan.note(facts.sentence, list: nil)] }
         return isLate(said: facts.said, now: facts.now) ? rows.map(asksFirst) : rows
@@ -274,17 +278,17 @@ struct SayPlan {
 
     // MARK: Medicines
 
+    private static func names(_ m: SayFacts.Med) -> [String] { [m.name, "\(m.name) \(m.dose)"] }
+
     private struct Slot { var med: SayFacts.Med; var time: Date }
 
     /// Words that mean everything due, and no medicine in particular.
-    private static let everything: Set<String> = [
-        "med", "meds", "medicine", "medicines", "medication", "medications", "dawa", "dawai", "dawaiyan", "dava", "davai", "dawaiya", "pills", "tablets", "goliyan", "goliya", "capsules", "doses", "supplements", "everything",
-    ]
-    private static let single: Set<String> = ["pill", "tablet", "goli", "capsule", "dose", "supplement"]
-    private static let vague: Set<String> = [
+    private static let everything: Set<String> = SayTaken.every.union(["med", "supplements", "everything", "doses", "goliya", "davai"])
+    private static let single: Set<String> = SayTaken.one.subtracting(["med"]).union(["supplement"])
+    private static let vague: Set<String> = SayTaken.vague.union([
         "my", "all", "the", "of", "both", "sab", "saari", "sari", "saare", "meri", "mera", "mere", "apni", "apna", "morning", "evening", "night", "afternoon", "subah", "shaam", "sham", "raat", "dopahar", "ki", "ka", "ke", "wali", "wala",
         "today", "todays", "aaj", "yesterday", "yesterdays", "daily", "usual", "regular", "breakfast", "lunch", "dinner", "bedtime", "a", "one", "ek",
-    ]
+    ])
 
     private func slots(_ med: SayFacts.Med, from: Date, to: Date) -> [Date] {
         let cal = f.calendar, first = cal.date(byAdding: .day, value: -1, to: from) ?? from
@@ -333,7 +337,34 @@ struct SayPlan {
                      detail: "\(word) · \(doseLabel(s.time))", name: name(of: s.med))
     }
 
-    private mutating func doses(_ e: SayEntry) -> [SayRow] {
+    private mutating func doses(_ given: SayEntry) -> [SayRow] {
+        var e = given
+        // Neither the name nor any word for medicines was said: the server made it up.
+        let said = SayMatch.spoken(e.name, in: f.sentence), asAll = SayMatch.tokens(e.name.isEmpty ? e.said : e.name).filter { !Self.vague.contains($0) }
+        let forAll = !asAll.isEmpty && asAll.allSatisfy { Self.everything.contains($0) || Self.single.contains($0) }
+        if forAll ? !has(Self.everything.union(Self.single).union(["sab"]), in: f.sentence) : said.isEmpty && !SayMatch.key(e.name).isEmpty {
+            return [.nothing("meds", "Medicines", "No medicine of yours was named, so nothing is marked")]
+        }
+        // "Took 2", whether the server noticed or not.
+        if e.amount == nil, let i = f.meds.firstIndex(where: { m in Self.names(m).contains { SayMatch.fit(said, $0) == .words } }), let n = taken.count(for: i) { e.amount = Double(n) }
+        return sorted(e).map { proven($0, e) }
+    }
+
+    /// Nothing is marked unless the sentence says so in its own words, see `SayTaken`: whatever came
+    /// back from the server can only lead to a question.
+    private mutating func proven(_ row: SayRow, _ e: SayEntry) -> SayRow {
+        guard row.state == .sure, let action = row.action, case let .dose(id, time, _, what) = action else { return row }
+        if let i = f.meds.firstIndex(where: { $0.id == id }), what != .undo, let claim = taken.says(what == .take ? .taken : .skipped, med: i, time: e.time_words) {
+            let n = claim.count ?? f.meds[i].units
+            if n == f.meds[i].units || SayMatch.tokens(f.meds[i].dose).contains(String(n)) { return row }
+        }
+        claimed.remove(DoseSlot(med: id, time: time))
+        return .ask("meds", row.title, what == .take ? "Did you take it?" : "Did you skip it?", [
+            .init(title: "Yes, \(moment(time))", action: action, detail: row.detail, name: row.title),
+        ])
+    }
+
+    private mutating func sorted(_ e: SayEntry) -> [SayRow] {
         var w = when(e)
         let said = SayMatch.tokens(e.name.isEmpty ? e.said : e.name)
         // A time that was overlooked, or one that belongs to something else in the sentence: ask.
@@ -350,7 +381,7 @@ struct SayPlan {
             let all = f.meds.filter { SayMatch.fit(["vitamin"], $0.name) == .words }
             if all.count > 1 { return all.map { dose(e, w, of: [$0], sure: true) } }
         }
-        let found = SayMatch.find(e, sentence: f.sentence, in: f.meds, names: { [$0.name, "\($0.name) \($0.dose)"] })
+        let found = SayMatch.find(e, sentence: f.sentence, in: f.meds, names: Self.names)
         if found.items.isEmpty { return [strange(e, w)] }
         return [dose(e, w, of: found.items, sure: found.sure)]
     }
@@ -365,7 +396,7 @@ struct SayPlan {
         let words = SayMatch.spoken(e.name, in: f.sentence)
         let cabinet = f.items.filter { $0.medical && $0.quantity > 0 && SayMatch.fit(words, $0.name) == .words }
         if took, let item = cabinet.first, cabinet.count == 1 {
-            let n = max(1, Int(e.amount ?? 1))
+            let n = SafeNumber.whole(e.amount ?? 1, in: 1...50) ?? 1
             let left = max(0, item.quantity - n)
             return .ask("medCabinet", item.name, "Not on your schedule. Take \(n) off the medicine cabinet?",
                         [.init(title: "Yes, \(left) left", action: .stock(id: item.id, by: left - item.quantity), detail: "\(left) left"), keep])
@@ -383,6 +414,8 @@ struct SayPlan {
     /// Everything due at that time, a row for each.
     private mutating func allDoses(_ e: SayEntry, _ w: SayWhen, one: Bool) -> [SayRow] {
         if e.status == .planned { return [.nothing("meds", "Medicines", "Not marked: it sounds like you still have to take them")] }
+        // "My goli" is one of them, whatever the server calls it.
+        let said = taken.claims.filter(\.all), one = one || (!said.isEmpty && said.allSatisfy(\.single))
         let doubt = SayDoubt.about(entry, SayMatch.tokens(e.name).filter { Self.everything.contains($0) || Self.single.contains($0) }, in: sentence, careful: true)
         var rows: [SayRow] = []
         for med in f.meds {
@@ -442,7 +475,7 @@ struct SayPlan {
 
         if status != .done { return notTaken(status, title, meds, w, main: main, open: open, sure: sure && doubt != .someoneElse && doubt != .planned) }
 
-        let count = e.amount.map { Int($0) }
+        let count = e.amount.map { SafeNumber.whole($0, in: 0...999) ?? 999 }
         var question = ""
         if several { question = "Which one?" }
         else if !sure { question = "Did you mean \(meds[0].name)?" }
@@ -691,6 +724,8 @@ struct SayPlan {
 
     // MARK: Bills
 
+    private static let paying: Set<String> = Set(["paid", "pay", "payed", "cleared", "settled", "payment", "bhar", "bhara", "bhari", "diya", "chukaya", "done", "भर", "भरा", "दिया", "चुकाया"].map { SayMatch.tokens($0).joined() })
+
     private func bill(_ e: SayEntry) -> SayRow {
         let found = SayMatch.find(e, sentence: f.sentence, in: f.bills, names: { [$0.name] })
         guard !found.items.isEmpty else { return note(e.said.isEmpty ? named(e) : e.said, list: nil) }
@@ -712,7 +747,8 @@ struct SayPlan {
             return .nothing("dues", title, one.autoPays ? "Pays itself, nothing to mark" : "Already marked paid")
         }
         if found.items.count > 1 { return .ask("dues", title, "Which one?", open.map { pick($0, "\($0.name), due \(day($0.due))") }) }
-        if !found.sure { return .ask("dues", next.name, "Is this the one you paid?", [pick(next, "Yes, mark it paid")]) }
+        // Paying has to be said, whatever was read into it.
+        if !found.sure || !has(Self.paying, in: f.sentence) { return .ask("dues", next.name, "Is this the one you paid?", [pick(next, "Yes, mark it paid")]) }
         if case let .later(days) = next.status, days > 10 {
             return .ask("dues", next.name, "The next one isn't due until \(day(next.due)). Paid already?", [pick(next, "Yes, mark it paid")])
         }
@@ -738,7 +774,7 @@ struct SayPlan {
         var plain = e
         plain.match = ""
         let items = SayMatch.find(plain, sentence: f.sentence, in: f.items, names: { [$0.name] })
-        let amount = e.amount.map { max(1, Int($0)) }, unit = (e.unit ?? "").lowercased()
+        let amount = SafeNumber.whole(e.amount, in: 1...999), unit = (e.unit ?? "").lowercased()
         let wanted = status == .bought ? f.shopping.filter { ShoppingLogic.isEntry($0.name, for: named(e), onShoppingList: true) } : []
 
         if !meds.items.isEmpty, items.items.isEmpty {
@@ -749,7 +785,11 @@ struct SayPlan {
             guard status != .finished else { return .nothing("meds", med.name, "\(stock) left in Meds. Refill it there when you have more") }
             // A pack is as many tablets as it holds, and only you know that.
             func add(_ n: Int) -> SayRow.Choice { .init(title: "\(n)", action: .refill(med: med.id, by: n), detail: "\(n) added · \(stock + n) left", name: med.name) }
-            if let amount, !Self.packs.contains(unit) || amount >= 10, meds.sure { return .sure("meds", med.name, add(amount).detail, .refill(med: med.id, by: amount)) }
+            let got = has(["bought", "got", "refilled", "refill", "added", "add", "new", "picked", "received", "kharida", "kharidi", "laya", "laaya", "layi", "mangwayi", "mangwaya", "li"], in: f.sentence)
+            if let amount, !Self.packs.contains(unit) || amount >= 10 {
+                guard wasSaid(Double(amount)), got, meds.sure else { return .ask("meds", med.name, "Add \(amount) to its stock?", [add(amount)]) }
+                return .sure("meds", med.name, add(amount).detail, .refill(med: med.id, by: amount))
+            }
             var sizes: [Int] = []
             for n in [med.lastRefill ?? 0, 10, 15, 30] where n > 0 && !sizes.contains(n) { sizes.append(n) }
             return .ask("meds", med.name, "How many are in it?", sizes.map(add))
@@ -899,7 +939,7 @@ struct SayPlan {
             return .init(title: title ?? line, action: action, detail: lines(line, w.kind == .now ? later(end(w, length)) : moment(end(w, length).addingTimeInterval(-length))), name: x.name)
         }
         let spokenLength = has(["min", "mins", "minute", "minutes", "minat", "hour", "hours", "hr", "hrs", "ghanta", "ghante", "ghanto", "h", "m", "मिनट", "घंटा", "घंटे"], in: f.sentence)
-        guard let m = e.minutes, m >= 1, m <= 600, spokenLength else {
+        guard let m = SafeNumber.sane(e.minutes, in: 1...600), spokenLength else {
             var guesses: [Int] = []
             for n in [x.lastReps ?? 0, 20, 30, 45] where n > 0 && !guesses.contains(n) { guesses.append(n) }
             return .ask("gym", x.name, "How long?", guesses.map { pick($0, km: e.km, title: "\($0) min") })
@@ -914,7 +954,7 @@ struct SayPlan {
     }
 
     private func lift(_ e: SayEntry, _ x: SayFacts.Exercise, _ w: SayWhen) -> SayRow {
-        let sets = max(1, Int(e.sets ?? 1))
+        let sets = SafeNumber.whole(e.sets, in: 1...30) ?? 1
         func shown(_ reps: Int, _ kg: Double) -> String {
             let unit = x.measure == .seconds ? "\(reps) sec" : "\(reps) reps"
             return (sets > 1 ? "\(sets) × " : "") + unit + (kg > 0 ? " at \(f.gymUnit.format(kg))" : "")
@@ -928,16 +968,18 @@ struct SayPlan {
         if x.measure == .seconds {
             let unit = (e.unit ?? "").lowercased()
             let seconds = e.minutes.map { $0 * 60 } ?? (unit.hasPrefix("s") ? e.amount : nil) ?? e.reps
-            guard let seconds, seconds >= 1, seconds <= 7200 else { return .ask("gym", x.name, "How long?", [30, 45, 60].map { pick($0, 0) }) }
+            guard let seconds = SafeNumber.sane(seconds, in: 1...7200) else { return .ask("gym", x.name, "How long?", [30, 45, 60].map { pick($0, 0) }) }
             return .sure("gym", x.name, pick(Int(seconds.rounded()), 0).detail, pick(Int(seconds.rounded()), 0).action)
         }
         func kg(_ v: Double) -> Double { (e.load_unit == "kg" ? .kg : e.load_unit == "lb" ? .lb : f.gymUnit).kg(v) }
         let numbers = Labelled(e.said.isEmpty ? f.sentence : e.said)
         // "Bench 40 10": which is the weight?
         if x.measure == .weightReps, let pair = numbers.unclear(load: e.load, reps: e.reps) {
-            return .ask("gym", x.name, "Which is the weight?", [pick(Int(pair.1), kg(pair.0)), pick(Int(pair.0), kg(pair.1))])
+            return .ask("gym", x.name, "Which is the weight?", [(pair.0, pair.1), (pair.1, pair.0)].compactMap { load, reps in
+                SafeNumber.whole(reps, in: 1...1000).map { pick($0, kg(load)) }
+            })
         }
-        guard let reps = e.reps.map({ Int($0) }), (1...1000).contains(reps) else {
+        guard let reps = SafeNumber.whole(e.reps, in: 1...1000) else {
             let last = x.lastReps ?? 10
             var guesses: [Int] = []
             for n in [last, 8, 10, 12] where !guesses.contains(n) { guesses.append(n) }

@@ -186,7 +186,7 @@ final class SayPlanTests: XCTestCase {
         let f = facts("vitamin D, eggs") { $0.meds = [med("Vitamin D3")] }
         XCTAssertEqual(rows([dose("vitamin D", match: "Vitamin D3")], f)[0].state, .asking)
         let g = facts("had poha, coffee, vitamin D") { $0.meds = [med("Vitamin D3")] }
-        XCTAssertNotNil(marked(rows([dose("vitamin D", match: "Vitamin D3")], g)[0]))
+        XCTAssertEqual(rows([dose("vitamin D", match: "Vitamin D3")], g)[0].state, .asking, "a list of food, then a medicine")
     }
 
     /// What was forgotten doesn't cast doubt on what was taken.
@@ -307,10 +307,13 @@ final class SayPlanTests: XCTestCase {
 
     func testAllOfThem() {
         let meds = [med("Vitamin D3"), med("Omega-3", [9, 21]), med("Cetirizine", [22])]
-        for words in ["my meds", "medicines", "sab dawaiyan", "all my pills", "everything"] {
+        for words in ["my meds", "medicines", "sab dawaiyan", "all my pills"] {
             let r = rows([dose(words)], facts("took \(words)") { $0.meds = meds })
             XCTAssertEqual(r.compactMap { marked($0)?.time }, [nine, nine], words)
         }
+        // "Everything" may be lunch: each is asked about.
+        let everything = rows([dose("everything")], facts("took everything") { $0.meds = meds })
+        XCTAssertEqual(everything.map(\.state), [.asking, .asking])
         // Said at one: the morning's are named, so they count; nothing else does.
         let late = rows([dose("morning meds", words: "morning")], facts("took my morning meds", said: at(26, 13)) { $0.meds = meds })
         XCTAssertEqual(late.compactMap { marked($0)?.time }, [nine, nine])
@@ -396,8 +399,8 @@ final class SayPlanTests: XCTestCase {
         XCTAssertNotNil(marked(r[2]))
         // A forgotten medicine says nothing about the bill after it.
         let bill = SayFacts.Bill(name: "Bijli", due: at(28, 0), status: .dueSoon(days: 2))
-        let g = facts("omega bhool gaya, bijli ka bill") { $0.meds = [med("Omega-3")]; $0.bills = [bill] }
-        XCTAssertEqual(rows([dose("omega", .missed, said: "omega bhool gaya"), SayEntry(kind: .bill, said: "bijli ka bill", name: "bijli ka bill")], g)[1].state, .sure)
+        let g = facts("omega bhool gaya, bijli ka bill bhar diya") { $0.meds = [med("Omega-3")]; $0.bills = [bill] }
+        XCTAssertEqual(rows([dose("omega", .missed, said: "omega bhool gaya"), SayEntry(kind: .bill, said: "bijli ka bill bhar diya", name: "bijli ka bill")], g)[1].state, .sure)
     }
 
     /// The clause the server gives may leave out the very word that matters.

@@ -22,7 +22,8 @@ enum SayMatch {
     /// Letters and numbers apart, accents and punctuation gone: "Omega-3" is "omega", "3".
     static func tokens(_ s: String) -> [String] {
         var out: [String] = [], word = ""
-        for c in s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased() {
+        let low = s.lowercased()
+        for c in low.utf8.allSatisfy({ $0 < 0x80 }) ? low : low.map(plain).joined() {
             if c == "'" || c == "’" { continue }
             if c.isLetter || c.isNumber {
                 if let l = word.last, l.isNumber != c.isNumber { out.append(word); word = "" }
@@ -34,6 +35,12 @@ enum SayMatch {
         }
         if !word.isEmpty { out.append(word) }
         return out
+    }
+
+    /// Without accents. Not in Hindi: there they are vowels, and "le" and "li" would become one word.
+    private static func plain(_ c: Character) -> String {
+        if c.isASCII || c.unicodeScalars.contains(where: { (0x0900...0x097F).contains($0.value) }) { return String(c) }
+        return String(c).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
     /// The words that tell one thing from another. "A vitamin" is a vitamin, "vitamin A" is another one.
@@ -197,7 +204,7 @@ enum SayDoubt: Equatable {
             var last: Character = " "
             for c in text.replacingOccurrences(of: "&", with: " and ") {
                 // A point inside a number ends nothing.
-                if ",;!?\n".contains(c) || (c == "." && !last.isNumber) { close(asks: c == "?") } else { part.append(c) }
+                if ",;!?\n।".contains(c) || (c == "." && !last.isNumber) { close(asks: c == "?") } else { part.append(c) }
                 last = c
             }
             close(asks: false)

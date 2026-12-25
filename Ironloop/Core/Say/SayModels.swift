@@ -36,7 +36,25 @@ struct SayEntry: Codable, Equatable {
     var list: String?
 }
 
+extension SayEntry {
+    /// Numbers no one means are left out, before anything is worked out from them.
+    var sane: SayEntry {
+        var e = self
+        e.amount = SafeNumber.sane(amount, in: 0.001...10_000_000)
+        e.amount2 = SafeNumber.sane(amount2, in: 0.001...10_000)
+        e.minutes = SafeNumber.sane(minutes, in: 0.01...1440)
+        e.km = SafeNumber.sane(km, in: 0.001...500)
+        e.incline = SafeNumber.sane(incline, in: 0...100)
+        e.sets = SafeNumber.sane(sets, in: 1...100)
+        e.reps = SafeNumber.sane(reps, in: 1...10_000)
+        e.load = SafeNumber.sane(load, in: 0...2000)
+        return e
+    }
+}
+
 extension SayRead {
+    static let most = 40
+
     /// An entry of a kind this version doesn't know is left out, not the whole answer.
     init(from decoder: Decoder) throws {
         struct Maybe: Decodable {

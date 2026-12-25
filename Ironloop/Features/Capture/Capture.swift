@@ -351,7 +351,13 @@ struct CaptureView: View {
     private var composer: some View {
         VStack(spacing: 6) {
             if let warning {
-                Text(warning).font(.footnote).foregroundStyle(.orange).padding(.horizontal)
+                Text(warning)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    // Its own ground: the list scrolls underneath.
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
             } else if let filed, filed != selected {
                 Button {
                     selected = filed

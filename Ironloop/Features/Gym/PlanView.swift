@@ -105,6 +105,14 @@ private struct TemplatePicker: View {
     let onPick: (PlanTemplate, Bool) -> Void
     @State private var picked: PlanTemplate?
 
+    private var footerText: String {
+        hasExistingDays ? "Replace your current plan or add these days after it. Change any exercise afterwards." : "Change any exercise afterwards."
+    }
+    private var question: String { picked.map { "Use \($0.title)?" } ?? "" }
+    private var asking: Binding<Bool> {
+        Binding(get: { picked != nil }, set: { if !$0 { picked = nil } })
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -126,9 +134,7 @@ private struct TemplatePicker: View {
                         .accessibilityIdentifier("template.\(t.rawValue)")
                     }
                 } footer: {
-                    Text(hasExistingDays
-                         ? "Replace your current plan or add these days after it. Change any exercise afterwards."
-                         : "Change any exercise afterwards.")
+                    Text(footerText)
                 }
             }
             .navigationTitle("Ready-made splits")
@@ -140,8 +146,8 @@ private struct TemplatePicker: View {
                 }
             }
             .confirmationDialog(
-                picked.map { "Use \($0.title)?" } ?? "",
-                isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
+                question,
+                isPresented: asking,
                 titleVisibility: .visible,
                 presenting: picked
             ) { template in

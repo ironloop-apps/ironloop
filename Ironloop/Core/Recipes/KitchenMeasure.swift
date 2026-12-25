@@ -74,7 +74,7 @@ enum KitchenMeasure {
         return n >= 0.25 ? "about \(RecipeLogic.fraction(n)) tsp" : ""
     }
 
-    private static func round(_ v: Double) -> Int { v >= 100 ? Int((v / 10).rounded()) * 10 : Int((v / 5).rounded()) * 5 }
+    private static func round(_ v: Double) -> Int { v >= 100 ? Int(safe: (v / 10).rounded()) * 10 : Int(safe: (v / 5).rounded()) * 5 }
 
     /// The longest known name inside the ingredient's name, unless what's left over makes it
     /// something else.

@@ -4,7 +4,7 @@ import Foundation
 enum WeightFormat {
     static func short(_ v: Double) -> String {
         let r = (v * 100).rounded() / 100
-        if r == r.rounded() { return String(Int(r)) }
+        if r == r.rounded() { return String(Int(safe: r)) }
         var s = String(format: "%.2f", r)
         while s.hasSuffix("0") { s.removeLast() }
         return s

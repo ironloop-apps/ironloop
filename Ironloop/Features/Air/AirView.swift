@@ -156,7 +156,7 @@ struct AirView: View {
         var parts = [r.category?.advice ?? "No air data right now."]
         if r.rainChanceNext12h >= 60 { parts.append("Rain likely in the next 12 hours (\(r.rainChanceNext12h)%).") }
         if r.uvMax >= 8 { parts.append("Very strong sun around noon, so sunscreen if you're out.") }
-        if r.feelsLike >= 38 { parts.append("Feels like \(Int(r.feelsLike))°, so drink extra water.") }
+        if r.feelsLike >= 38 { parts.append("Feels like \(Int(safe: r.feelsLike))°, so drink extra water.") }
         return parts.joined(separator: " ")
     }
 
@@ -166,14 +166,14 @@ struct AirView: View {
             HStack(spacing: 16) {
                 Image(systemName: symbol).symbolRenderingMode(.multicolor).font(.system(size: 44))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Int(r.temperature.rounded()))°").font(.system(size: 40, weight: .semibold, design: .rounded))
-                    Text("\(desc) · feels \(Int(r.feelsLike.rounded()))°").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(Int(safe: r.temperature.rounded()))°").font(.system(size: 40, weight: .semibold, design: .rounded))
+                    Text("\(desc) · feels \(Int(safe: r.feelsLike.rounded()))°").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 6) {
-                    Label("\(Int(r.todayHigh.rounded()))° / \(Int(r.todayLow.rounded()))°", systemImage: "thermometer.medium")
+                    Label("\(Int(safe: r.todayHigh.rounded()))° / \(Int(safe: r.todayLow.rounded()))°", systemImage: "thermometer.medium")
                     Label("\(r.rainChanceNext12h)%", systemImage: "umbrella.fill")
-                    Label("UV \(Int(r.uvMax.rounded()))", systemImage: "sun.max.fill")
+                    Label("UV \(Int(safe: r.uvMax.rounded()))", systemImage: "sun.max.fill")
                 }
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.secondary)

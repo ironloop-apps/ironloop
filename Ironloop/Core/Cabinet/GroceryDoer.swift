@@ -11,9 +11,15 @@ struct GroceryReceipt: Equatable {
         let newExpiry: Date?
     }
 
+    /// A new item, and how it was put away.
+    struct Added: Equatable {
+        let id: UUID
+        let looks: [String]
+    }
+
     let at = Date.now
     var raised: [Raised] = []
-    var added: [UUID] = []
+    var added: [Added] = []
     var ticked: [UUID] = []
 
     var isEmpty: Bool { raised.isEmpty && added.isEmpty && ticked.isEmpty }
@@ -63,7 +69,7 @@ enum GroceryDoer {
                 item.lowAt = CabinetLogic.firstWarning(quantity: row.amount)
                 item.expiry = row.expiry
                 context.insert(item)
-                receipt.added.append(item.id)
+                receipt.added.append(.init(id: item.id, looks: looks(item)))
             }
             let wanted = Set(row.entries.map(\.id))
             for item in open where wanted.contains(item.id) && !item.done { item.done = true }
@@ -85,8 +91,9 @@ enum GroceryDoer {
             // Changed by hand since: that stands.
             if item.expiry == r.newExpiry { item.expiry = r.oldExpiry }
         }
-        for id in receipt.added {
-            if let item = SayDoer.stock(id, context) { context.delete(item) }
+        for new in receipt.added {
+            // Renamed, moved, counted or given a date since: it's yours now, and stays.
+            if let item = SayDoer.stock(new.id, context), looks(item) == new.looks { context.delete(item) }
         }
         for item in openEntries(context) where !before.contains(item.id) { context.delete(item) }
         try? context.save()
@@ -116,8 +123,7 @@ enum GroceryDoer {
     /// Tonight's dinner in Meals, planned rather than eaten.
     static func planTonight(_ title: String, recipe: UUID?, kcal: Double? = nil, protein: Double? = nil, context: ModelContext, now: Date = .now) -> UUID {
         let m = Meal(title: title, slot: .dinner, date: MealLogic.time(slot: .dinner, day: now, now: now), eaten: false)
-        m.kcal = kcal
-        m.protein = protein
+        m.nutrition = .read(kcal: kcal, protein: protein)
         m.recipeID = recipe
         m.servings = max(1, (try? context.fetch(FetchDescriptor<MealProfile>()))?.first?.people ?? 1)
         context.insert(m)
@@ -132,6 +138,11 @@ enum GroceryDoer {
     }
 
     // MARK: What is there
+
+    /// Everything about an item that can be changed by hand.
+    private static func looks(_ i: CabinetItem) -> [String] {
+        [i.name, i.category, "\(i.quantity)", i.unit, i.lowAt.map(String.init) ?? "", i.expiry.map { "\($0.timeIntervalSince1970)" } ?? "", i.location, i.usedFor, i.notes, i.kindRaw]
+    }
 
     private static func homeStock(_ context: ModelContext) -> [CabinetItem] {
         ((try? context.fetch(FetchDescriptor<CabinetItem>(sortBy: [SortDescriptor(\.name)]))) ?? []).filter { $0.kind == .home }

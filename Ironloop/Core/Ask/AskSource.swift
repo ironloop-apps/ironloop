@@ -30,7 +30,7 @@ enum AskSource {
         func add(_ id: String, _ area: String, _ date: Date?, _ text: String) {
             out.append(AskEntry(id: id, area: area, date: date, text: String(text.prefix(600))))
         }
-        func rupees(_ v: Double) -> String { "₹\(Int(v.rounded()))" }
+        func rupees(_ v: Double) -> String { "₹\(Int(safe: v.rounded()))" }
 
         // Gym
         let unit = WeightUnit.current

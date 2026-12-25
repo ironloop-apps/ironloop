@@ -159,8 +159,7 @@ struct MealChooseSheet: View {
 
     private func have(_ p: ServerAPI.MealPick) {
         let m = Meal(title: p.title, slot: .at(.now), date: .now)
-        m.kcal = p.kcal
-        m.protein = p.protein_g
+        m.nutrition = .read(kcal: p.kcal, protein: p.protein_g)
         m.recipeID = UUID(uuidString: p.recipe_id)
         m.servings = max(1, (try? context.fetch(FetchDescriptor<MealProfile>()))?.first?.people ?? 1)
         context.insert(m)

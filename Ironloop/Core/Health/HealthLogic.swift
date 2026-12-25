@@ -41,7 +41,7 @@ enum LabLogic {
     }
 
     static func format(_ v: Double) -> String {
-        if v == v.rounded() { return String(Int(v)) }
+        if v == v.rounded() { return String(Int(safe: v)) }
         return v.formatted(.number.precision(.fractionLength(0...2)))
     }
 
@@ -173,7 +173,7 @@ enum BodyLogic {
     }
 
     static func display(_ kind: BodyKind, value: Double, value2: Double?) -> String {
-        if kind == .bloodPressure, let d = value2 { return "\(Int(value))/\(Int(d))" }
+        if kind == .bloodPressure, let d = value2 { return "\(Int(safe: value))/\(Int(safe: d))" }
         return LabLogic.format(kind == .weight || kind == .temperature ? (value * 10).rounded() / 10 : value.rounded())
     }
 

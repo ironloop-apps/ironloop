@@ -67,6 +67,12 @@ struct MealNutrition: Equatable {
     var carbs: Double?
     var fat: Double?
 
+    /// As the server gave them, without what no plate holds.
+    static func read(kcal: Double?, protein: Double?, carbs: Double? = nil, fat: Double? = nil) -> MealNutrition {
+        MealNutrition(kcal: SafeNumber.sane(kcal, in: 0...20_000), protein: SafeNumber.sane(protein, in: 0...2000),
+                      carbs: SafeNumber.sane(carbs, in: 0...5000), fat: SafeNumber.sane(fat, in: 0...2000))
+    }
+
     /// Adds up what's known. A total is nil only when nothing in it is known.
     static func sum(_ parts: [MealNutrition]) -> MealNutrition {
         func add(_ key: (MealNutrition) -> Double?) -> Double? {
@@ -309,7 +315,7 @@ enum MealLogic {
 
     // MARK: Text
 
-    static func number(_ v: Double?) -> String { v.map { String(Int($0.rounded())) } ?? "–" }
+    static func number(_ v: Double?) -> String { v.map { String(Int(safe: $0.rounded())) } ?? "–" }
 
     /// "about 520 kcal · 18 g protein", or whichever is known.
     static func line(_ n: MealNutrition) -> String {

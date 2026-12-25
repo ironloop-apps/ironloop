@@ -393,7 +393,7 @@ struct HomeDashboard: View {
             if Date.now.timeIntervalSince(r.fetchedAt) > 6 * 3600 {
                 return "\(aqi), \(r.fetchedAt.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))"
             }
-            return "\(aqi) · \(Int(r.temperature.rounded()))°"
+            return "\(aqi) · \(Int(safe: r.temperature.rounded()))°"
         case .vault:
             return "Encrypted · Face ID"
         case .health:

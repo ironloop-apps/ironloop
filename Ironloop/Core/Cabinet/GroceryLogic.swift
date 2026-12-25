@@ -192,11 +192,11 @@ enum GroceryLogic {
     /// How many more, counted the way the cabinet counts it: four cells from one pack of four, five
     /// from a 5 kg bag kept in kg, otherwise packs.
     static func more(_ f: GroceryFind, for s: GroceryStock) -> Int {
-        let count = max(1, f.count), unit = s.unit.trimmingCharacters(in: .whitespaces).lowercased()
+        let count = min(999, max(1, f.count)), unit = s.unit.trimmingCharacters(in: .whitespaces).lowercased()
         if let u = scale(unit), let size = f.size.flatMap(measure), u.liquid == size.liquid {
-            return min(9999, max(1, Int((size.value * Double(count) / u.by).rounded())))
+            return min(9999, max(1, Int(safe: (size.value * Double(count) / u.by).rounded())))
         }
-        if let pieces = f.pieces, pieces > 1, !NameMatch.forms(unit).isDisjoint(with: singles) { return min(9999, count * pieces) }
+        if let pieces = f.pieces, pieces > 1, !NameMatch.forms(unit).isDisjoint(with: singles) { return min(9999, count * min(999, pieces)) }
         return count
     }
 
@@ -282,8 +282,8 @@ enum GroceryLogic {
 
     /// Batteries are counted one by one, flour by the pack.
     private static func amount(_ f: GroceryFind) -> Int {
-        guard f.kind != "staple", let p = f.pieces, p > 1 else { return max(1, f.count) }
-        return min(999, max(1, f.count) * p)
+        guard f.kind != "staple", let p = f.pieces, p > 1 else { return min(999, max(1, f.count)) }
+        return min(999, min(999, max(1, f.count)) * min(999, p))
     }
 
     private static func unit(_ f: GroceryFind) -> String {

@@ -15,6 +15,7 @@ let logic = [
     "Ironloop/Core/Cabinet/CabinetLogic.swift",
     "Ironloop/Core/Cabinet/GroceryLogic.swift",
     "Ironloop/Core/Cabinet/GrocerySamples.swift",
+    "Ironloop/Core/Capture/CaptureSorting.swift",
     "Ironloop/Core/Countdowns/CountdownLogic.swift",
     "Ironloop/Core/Dues/DueLogic.swift",
     "Ironloop/Core/Sync/ImportWatch.swift",
@@ -57,6 +58,7 @@ let logic = [
     "Ironloop/Core/Week/WeekClock.swift",
     "Ironloop/Core/Week/WeekLogic.swift",
     "Ironloop/Core/Week/WeekSamples.swift",
+    "Ironloop/Shared/SafeNumber.swift",
     "Ironloop/Shared/WidgetData.swift",
     "LinuxShims/ServerConfig.swift",
 ]
@@ -87,6 +89,7 @@ let tests = [
     "NumberTextTests.swift",
     "ProgressionTests.swift",
     "ReminderPlanTests.swift",
+    "SafeNumberTests.swift",
     "BackupSettingsTests.swift",
     "RestoreSwapTests.swift",
     "SayPlanTests.swift",

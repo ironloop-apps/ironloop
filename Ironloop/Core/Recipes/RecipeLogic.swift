@@ -49,8 +49,8 @@ enum RecipeLogic {
 
     /// 0.5 → "½", 1.25 → "1¼", 2.0 → "2", 133.33 → "133".
     static func fraction(_ v: Double) -> String {
-        if v >= 10 { return String(Int(v.rounded())) }
-        let whole = Int(v)
+        if v >= 10 { return String(Int(safe: v.rounded())) }
+        let whole = Int(safe: v)
         let rest = v - Double(whole)
         let marks: [(Double, String)] = [(0, ""), (0.25, "¼"), (1.0 / 3, "⅓"), (0.5, "½"), (2.0 / 3, "⅔"), (0.75, "¾"), (1, "")]
         let best = marks.min { abs($0.0 - rest) < abs($1.0 - rest) }!

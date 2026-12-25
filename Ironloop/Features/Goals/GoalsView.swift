@@ -149,14 +149,14 @@ extension GoalProgress {
             }
             var section = Breakdown.Section(title: "Workouts", rows: rows)
             if rows.isEmpty { section.detail = "None finished yet." }
-            let n = Int(g.target)
+            let n = Int(safe: g.target)
             return Breakdown(title: g.shownTitle, total: "\(counted.count) of \(n) workout\(n == 1 ? "" : "s")", sections: [section],
                              notes: ["Counts workouts finished since you set this goal on \(day(g.createdAt))."])
         case .streak:
             guard let habit = habits.first(where: { $0.id.uuidString == g.ref }) else { return nil }
             var b = HabitLogic.breakdown(name: habit.name, done: Set(checks.filter { $0.habitID == habit.id }.map(\.day)),
                                          weekdays: habit.weekdays, created: habit.createdAt)
-            b.total = "\(Int(value(g))) of \(Int(g.target)) days"
+            b.total = "\(Int(safe: value(g))) of \(Int(safe: g.target)) days"
             return b
         case .weight:
             func kg(_ v: Double) -> String { "\(BodyLogic.display(.weight, value: v, value2: nil)) kg" }
@@ -405,7 +405,7 @@ private struct GoalCard: View {
             let u = WeightUnit.current
             s = "\(Self.fmt(u.shown(value))) of \(Self.fmt(u.shown(goal.target))) \(u.label)"
         case .workouts:
-            let n = Int(goal.target)
+            let n = Int(safe: goal.target)
             s = "\(v) of \(t) workout\(n == 1 ? "" : "s")"
         case .streak: s = "\(v) of \(t) days"
         case .weight: s = "\(v) kg now · target \(t) kg"
@@ -431,7 +431,7 @@ private struct GoalCard: View {
     }
 
     static func fmt(_ v: Double) -> String {
-        v.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(v))" : String(format: "%.1f", v)
+        v.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(safe: v))" : String(format: "%.1f", v)
     }
 }
 
@@ -521,14 +521,14 @@ struct GoalEditView: View {
                         Stepper("Target: \(GoalCard.fmt(target)) \(liftUnit.label)", value: $target,
                                 in: liftUnit == .lb ? 5...700 : 1...300, step: liftUnit.defaultStep)
                     case .workouts:
-                        let n = Int(target)
+                        let n = Int(safe: target)
                         Stepper("Target: \(n) workout\(n == 1 ? "" : "s")", value: $target, in: 1...365, step: 1)
                     case .streak:
                         Picker("Habit", selection: $habitID) {
                             Text("Choose…").tag("")
                             ForEach(habits) { Text($0.name).tag($0.id.uuidString) }
                         }
-                        Stepper("Target: \(Int(target)) days", value: $target, in: 2...365, step: 1)
+                        Stepper("Target: \(Int(safe: target)) days", value: $target, in: 2...365, step: 1)
                     case .weight:
                         Stepper("Target: \(GoalCard.fmt(target)) kg", value: $target, in: 30...200, step: 0.5)
                         if let w = latestWeight {
@@ -653,12 +653,12 @@ struct GoalEditView: View {
             if edits.changed(\.exerciseID) { target.ref = exerciseID }
             target.title = "\(ExerciseLibrary.exercise(target.ref)?.name ?? "Lift") \(liftUnit.format(target.target))"
         case .workouts:
-            let n = Int(target.target)
+            let n = Int(safe: target.target)
             target.title = "\(n) workout\(n == 1 ? "" : "s")"
         case .streak:
             if edits.changed(\.habitID) { target.ref = habitID }
             let name = habits.first { $0.id.uuidString == target.ref }?.name ?? "Habit"
-            target.title = "\(Int(target.target))-day streak: \(name)"
+            target.title = "\(Int(safe: target.target))-day streak: \(name)"
         case .manual:
             if edits.changed(\.title) { target.title = title.trimmingCharacters(in: .whitespaces) }
         case .weight:

@@ -86,6 +86,19 @@ final class GroceryDoerTests: XCTestCase {
         XCTAssertEqual(cells.quantity, 2)
     }
 
+    /// A new item you have since worked on is yours: Undo takes back the rest.
+    func testUndoKeepsANewItemThatWasEdited() throws {
+        let c = try makeContext()
+        var rows = GroceryDoer.plan(GroceryRead(items: [find("Aashirvaad atta", "atta"), find("Tata salt", "salt")], unreadable: false), context: c)
+        for i in rows.indices { rows[i].on = true }
+        let receipt = GroceryDoer.putAway(rows, context: c)
+        XCTAssertEqual(receipt.added.count, 2)
+        let atta = try XCTUnwrap(c.fetch(FetchDescriptor<CabinetItem>()).first { $0.name == "Aashirvaad atta" })
+        atta.location = "Top shelf"
+        GroceryDoer.undo(receipt, context: c)
+        XCTAssertEqual(try c.fetch(FetchDescriptor<CabinetItem>()).map(\.name), ["Aashirvaad atta"])
+    }
+
     func testWhatIsNotTickedIsLeftAlone() throws {
         let c = try makeContext()
         c.insert(CabinetItem(kind: .home, name: "Toor dal", quantity: 1))

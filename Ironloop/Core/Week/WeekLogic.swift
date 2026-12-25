@@ -302,17 +302,17 @@ enum WeekLogic {
     // MARK: Words
 
     static func duration(_ minutes: Double) -> String {
-        let m = Int(minutes.rounded())
+        let m = Int(safe: minutes.rounded())
         if m < 60 { return "\(m) min" }
         return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
     }
 
-    private static func fives(_ minutes: Double) -> Int { Int((minutes / 5).rounded()) * 5 }
+    private static func fives(_ minutes: Double) -> Int { Int(safe: (minutes / 5).rounded()) * 5 }
     private static func count(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
-    private static func whole(_ v: Double) -> String { grouped(Int(v.rounded())) }
+    private static func whole(_ v: Double) -> String { grouped(Int(safe: v.rounded())) }
     /// Estimates: the last digit would only pretend to be known.
-    private static func tens(_ v: Double) -> String { grouped(Int((v / 10).rounded()) * 10) }
-    static func rupees(_ v: Double) -> String { "₹" + grouped(Int(v.rounded())) }
+    private static func tens(_ v: Double) -> String { grouped(Int(safe: (v / 10).rounded()) * 10) }
+    static func rupees(_ v: Double) -> String { "₹" + grouped(Int(safe: v.rounded())) }
     private static func grouped(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "en_IN"))) }
 
     private static func weekday(_ d: Date, _ calendar: Calendar, wide: Bool = false) -> String {

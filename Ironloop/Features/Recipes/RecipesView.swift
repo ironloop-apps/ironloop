@@ -537,7 +537,7 @@ struct CookModeView: View {
             }
         } else if let minutes {
             Button {
-                let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
+                let end = Date().addingTimeInterval(TimeInterval(minutes) * 60)
                 timerEnds = end
                 RestNotifier.schedule(at: end, title: "Timer done", body: recipe.title, opens: nil)
             } label: {

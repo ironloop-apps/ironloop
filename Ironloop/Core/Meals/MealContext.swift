@@ -38,8 +38,8 @@ enum MealContext {
                 .map { "\($0.name), by \(AskStamp.day($0.expiry ?? now))" },
         ]
         var totals: [String: Any] = [:]
-        if let k = total.kcal { totals["kcal"] = Int(k.rounded()) }
-        if let p = total.protein { totals["protein_g"] = Int(p.rounded()) }
+        if let k = total.kcal { totals["kcal"] = Int(safe: k.rounded()) }
+        if let p = total.protein { totals["protein_g"] = Int(safe: p.rounded()) }
         out["today_so_far"] = totals
 
         if let p = all(FetchDescriptor<MealProfile>()).first {
@@ -90,7 +90,10 @@ enum MealActions {
 
     static func meal(from read: ServerAPI.MealRead, slot: MealSlot, date: Date) -> Meal {
         let m = Meal(title: read.title, slot: slot, date: date)
-        m.items = read.items.map { MealItem(name: $0.name, amount: $0.amount, kcal: $0.kcal, protein: $0.protein_g, carbs: $0.carbs_g, fat: $0.fat_g) }
+        m.items = read.items.map {
+            let n = MealNutrition.read(kcal: $0.kcal, protein: $0.protein_g, carbs: $0.carbs_g, fat: $0.fat_g)
+            return MealItem(name: $0.name, amount: $0.amount, kcal: n.kcal, protein: n.protein, carbs: n.carbs, fat: n.fat)
+        }
         m.nutrition = .of(m.items)
         m.assumed = read.assumed
         return m
@@ -101,8 +104,7 @@ enum MealActions {
         guard let slot = MealSlot(rawValue: p.slot), let day = AskStamp.parse(day: p.date),
               places.contains(where: { $0.slot == slot && Calendar.current.isDate($0.day, inSameDayAs: day) }) else { return nil }
         let m = Meal(title: p.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: false)
-        m.kcal = p.kcal
-        m.protein = p.protein_g
+        m.nutrition = .read(kcal: p.kcal, protein: p.protein_g)
         m.notes = [p.note, p.caution].filter { !$0.isEmpty }.joined(separator: "\n")
         m.servings = max(1, people)
         m.recipeID = recipes.first { $0.id.uuidString.caseInsensitiveCompare(p.recipe_id) == .orderedSame }?.id

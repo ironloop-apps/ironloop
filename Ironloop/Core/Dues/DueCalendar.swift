@@ -146,7 +146,7 @@ enum DueCalendar {
     private static func notes(for item: DueItem) -> String {
         var notes = [item.autoPays ? "Added by Ironloop. It is paid automatically."
             : "Added by Ironloop. Mark it paid in the app and this reminder disappears."]
-        if let amount = item.amount { notes.insert("Usual amount: ₹\(Int(amount))", at: 0) }
+        if let amount = item.amount { notes.insert("Usual amount: ₹\(Int(safe: amount))", at: 0) }
         return notes.joined(separator: "\n")
     }
 

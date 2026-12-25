@@ -128,7 +128,7 @@ struct DuesView: View {
                 }
                 if total > 0 {
                     HStack(spacing: 4) {
-                        Text("About ₹\(Int(total).formatted())")
+                        Text("About ₹\(Int(safe: total).formatted())")
                         Image(systemName: "chevron.right").font(.caption.weight(.bold))
                     }
                     .font(.subheadline.weight(.semibold)).opacity(0.9)
@@ -153,13 +153,13 @@ struct DuesView: View {
                           detail: Self.relative(r.status).prefix(1).uppercased() + Self.relative(r.status).dropFirst()
                               + " · " + r.due.formatted(.dateTime.day().month(.abbreviated)),
                           value: r.item.amount,
-                          shown: r.item.amount.map { "₹\(Int($0).formatted())" } ?? "No amount")
+                          shown: r.item.amount.map { "₹\(Int(safe: $0).formatted())" } ?? "No amount")
         }
         var notes: [String] = []
         let missing = needsAction.filter { $0.item.amount == nil }.count
         if missing > 0 { notes.append("\(missing) without a usual amount \(missing == 1 ? "isn't" : "aren't") in the total.") }
         notes.append("Amounts are the usual amount you set, so the real bill may differ.")
-        return Breakdown(title: "Next 7 days", total: total > 0 ? "About ₹\(Int(total).formatted())" : "\(needsAction.count) due",
+        return Breakdown(title: "Next 7 days", total: total > 0 ? "About ₹\(Int(safe: total).formatted())" : "\(needsAction.count) due",
                          sections: [.init(title: "Overdue and due soon", rows: rows)], notes: notes)
     }
 
@@ -269,7 +269,7 @@ private struct DueRow: View {
                                 .lineLimit(big ? nil : 1)
                                 .fixedSize(horizontal: !big, vertical: false)
                             if let amount = item.amount, item.kind != .warranty {
-                                Text("\(big ? "" : "· ")₹\(Int(amount).formatted())").foregroundStyle(.secondary)
+                                Text("\(big ? "" : "· ")₹\(Int(safe: amount).formatted())").foregroundStyle(.secondary)
                             }
                         }
                         .font(.footnote.weight(.medium))

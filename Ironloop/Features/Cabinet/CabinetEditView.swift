@@ -200,7 +200,7 @@ struct CabinetEditView: View {
         if !r.name.isEmpty { name = r.name }
         if kind == .medical, !r.used_for.isEmpty { usedFor = r.used_for }
         if !r.category.isEmpty { category = r.category }
-        if let q = r.quantity, q > 0 {
+        if let q = r.quantity.map({ min(999, $0) }), q > 0 {
             quantity = q
             lowAt = CabinetLogic.firstWarning(quantity: q)
         }

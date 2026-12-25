@@ -112,7 +112,7 @@ private func dayText(_ days: Int) -> String {
 
 private func money(_ amount: Double?) -> String? {
     guard let amount, amount > 0 else { return nil }
-    return "₹\(Int(amount).formatted())"  // as on the Dues screen
+    return "₹\(Int(safe: amount).formatted())"  // as on the Dues screen
 }
 
 // MARK: - Meds
@@ -442,8 +442,8 @@ struct MealsWidgetView: View {
 
     private func numbers(_ s: WidgetSnapshot.MealsSummary) -> String? {
         var parts: [String] = []
-        if let k = s.kcal { parts.append("\(Int(k.rounded())) kcal") }
-        if let p = s.protein { parts.append("\(Int(p.rounded())) g") }
+        if let k = s.kcal { parts.append("\(Int(safe: k.rounded())) kcal") }
+        if let p = s.protein { parts.append("\(Int(safe: p.rounded())) g") }
         // "Today" so it isn't read as the planned meal's own numbers.
         return parts.isEmpty ? nil : "Today " + parts.joined(separator: " · ")
     }
@@ -457,9 +457,9 @@ struct MealsWidgetView: View {
                 Text(s.nextIsTomorrow ? "Tomorrow, \(next.slot.lowercased())" : next.slot).font(.caption).foregroundStyle(.secondary)
                 Text(next.title).font(.headline).lineLimit(2).minimumScaleFactor(0.85)
             } else if let k = s.kcal {
-                Text(Int(k.rounded()).formatted()).font(.title.bold().monospacedDigit())
+                Text(Int(safe: k.rounded()).formatted()).font(.title.bold().monospacedDigit())
                 Text(snapshot.meals?.kcalTarget.map { "of \($0.formatted()) kcal" } ?? "kcal today").font(.caption).foregroundStyle(.secondary)
-                if let p = s.protein { Text("\(Int(p.rounded())) g protein").font(.caption2).foregroundStyle(.secondary) }
+                if let p = s.protein { Text("\(Int(safe: p.rounded())) g protein").font(.caption2).foregroundStyle(.secondary) }
             } else {
                 Text(s.today.isEmpty ? "Nothing logged today" : "\(s.today.count) logged today").font(.subheadline.weight(.medium))
             }
@@ -636,7 +636,7 @@ struct AirWidgetView: View {
                     if date.timeIntervalSince(air.fetchedAt) > 3 * 3600 {
                         Text("Updated \(air.fetchedAt, style: .relative) ago").foregroundStyle(.secondary).lineLimit(1)
                     } else {
-                        Text("\(Int(air.temperature.rounded()))° · \(air.summary)").foregroundStyle(.secondary).lineLimit(1)
+                        Text("\(Int(safe: air.temperature.rounded()))° · \(air.summary)").foregroundStyle(.secondary).lineLimit(1)
                     }
                 } else {
                     Text("Open Air once")
@@ -662,8 +662,8 @@ struct AirWidgetView: View {
                         .foregroundStyle((air.level ?? 0) >= 3 || (air.level ?? 0) == 0 ? .white : .black.opacity(0.85))
                     HStack(spacing: 4) {
                         Image(systemName: air.symbol).symbolRenderingMode(.multicolor)
-                        Text("\(Int(air.temperature.rounded()))°").font(.subheadline.weight(.semibold))
-                        Text("\(Int(air.high.rounded()))° / \(Int(air.low.rounded()))°").font(.caption).foregroundStyle(.secondary)
+                        Text("\(Int(safe: air.temperature.rounded()))°").font(.subheadline.weight(.semibold))
+                        Text("\(Int(safe: air.high.rounded()))° / \(Int(safe: air.low.rounded()))°").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.top, 4)
                     if date.timeIntervalSince(air.fetchedAt) > 3 * 3600 {

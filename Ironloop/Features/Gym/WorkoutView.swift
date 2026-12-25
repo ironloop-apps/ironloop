@@ -778,8 +778,8 @@ private struct SetRow: View {
 
     private func setReps(_ new: Double) {
         let old = Double(set.reps)
-        guard Int(new) != set.reps else { return }
-        set.reps = max(0, Int(new.rounded()))
+        guard Int(safe: new) != set.reps else { return }
+        set.reps = max(0, Int(safe: new.rounded()))
         onEdit(old, false)
     }
 

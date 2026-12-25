@@ -54,7 +54,7 @@ struct DueImportView: View {
 
     private func line(_ d: DueDraft) -> String {
         var parts = [d.repeats.title]
-        if let a = d.amount { parts.append("₹\(Int(a).formatted())") }
+        if let a = d.amount { parts.append("₹\(Int(safe: a).formatted())") }
         if let day = d.day() { parts.append("next \(day.formatted(date: .abbreviated, time: .omitted))") }
         if d.autoPays == true { parts.append("paid automatically") }
         return parts.joined(separator: " · ")

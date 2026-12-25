@@ -157,7 +157,7 @@ private struct TemplatePicker: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
-                        .shortcut(.cancelAction)
+                        .keyboardShortcut(.cancelAction)
                 }
             }
             .confirmationDialog(

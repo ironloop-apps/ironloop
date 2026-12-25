@@ -91,9 +91,12 @@ struct EmergencyCard: Equatable {
         }
         if typed.contacts != opened.contacts, now.contacts == opened.contacts { out.contacts = typed.contacts }
         if typed.extraFields != opened.extraFields, now.extraFields == opened.extraFields { out.extraFields = typed.extraFields }
+        // Only what was typed here: a row left alone must not bring back what the other device changed.
         var rest = EmergencyCard()
-        if typed.contacts != opened.contacts { rest.contacts = typed.contacts }
-        if typed.extraFields != opened.extraFields { rest.extraFields = typed.extraFields }
+        for c in typed.contacts where !opened.contacts.contains(c) {
+            if let i = out.contacts.firstIndex(where: { $0.id == c.id }) { out.contacts[i] = c } else { rest.contacts.append(c) }
+        }
+        rest.extraFields = typed.extraFields.filter { !opened.extraFields.contains($0) }
         out.addMissing(rest)
         return out
     }
@@ -105,7 +108,13 @@ struct EmergencyCard: Equatable {
     }
 
     private mutating func addMissing(_ other: EmergencyCard) {
-        for c in other.contacts where !contacts.contains(where: { $0.name == c.name && $0.phone == c.phone }) { contacts.append(c) }
+        for c in other.contacts {
+            if let i = contacts.firstIndex(where: { $0.name == c.name && $0.phone == c.phone }) {
+                contacts[i].relation = SyncLogic.filled(contacts[i].relation, c.relation)
+            } else {
+                contacts.append(c)
+            }
+        }
         for f in other.extraFields where !extraFields.contains(where: { $0.label == f.label && $0.value == f.value }) { extraFields.append(f) }
     }
 }

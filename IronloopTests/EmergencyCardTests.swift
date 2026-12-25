@@ -60,6 +60,25 @@ final class EmergencyCardTests: XCTestCase {
         XCTAssertEqual(EmergencyCard.saved(opened: now, typed: typed, now: now).contacts, [one])
     }
 
+    func testChangedContactIsKeptWhenAnotherDeviceAddsOne() {
+        let mum = EmergencyContact(name: "Mum", relation: "", phone: "1")
+        let dad = EmergencyContact(name: "Dad", relation: "", phone: "2")
+        var opened = EmergencyCard(), typed = EmergencyCard(), now = EmergencyCard()
+        opened.contacts = [mum]
+        now.contacts = [mum, dad]
+        var mother = mum
+        mother.relation = "Mother"
+        typed.contacts = [mother]
+        XCTAssertEqual(EmergencyCard.saved(opened: opened, typed: typed, now: now).contacts, [mother, dad])
+
+        // the number was changed on the other device, only a new row was typed here
+        var moved = mum
+        moved.phone = "3"
+        now.contacts = [moved]
+        typed.contacts = [mum, dad]
+        XCTAssertEqual(EmergencyCard.saved(opened: opened, typed: typed, now: now).contacts, [moved, dad])
+    }
+
     func testHalfFilledFieldIsKept() {
         var typed = card()
         typed.extraFields = [EmergencyField(label: "", value: "Implant"), EmergencyField(label: " ", value: "")]

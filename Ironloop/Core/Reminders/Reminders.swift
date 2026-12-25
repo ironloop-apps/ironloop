@@ -189,6 +189,8 @@ enum Reminders {
             case "skip":
                 for med in meds { MedActions.apply(.skip, med: med, scheduled: scheduled, context: context) }
             case "snooze":
+                // All of it logged meanwhile, here or on another device: nothing left to ask.
+                if ids.allSatisfy({ logged.contains($0) }) { break }
                 let again = MedNotifier.content(title: tap.title, body: tap.body, meds: ids, slot: scheduled)
                 let id = snoozeID(med: medID, scheduled: scheduled)
                 // Through the shared swap: Capture may have filled iOS's 64 places, and then the

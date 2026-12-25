@@ -74,8 +74,22 @@ final class RestoreSwapTests: XCTestCase {
         try put("BeforeRestore/default.store-wal", "old log")
         try put("Vault/normal/index.enc", "old vault")
         try putDownload()
+        XCTAssertTrue(RestoreSwap.begun(in: support))
         XCTAssertTrue(RestoreSwap.apply(in: support))
+        XCTAssertFalse(RestoreSwap.begun(in: support))
         checkRestored()
+    }
+
+    func testAFailureThatWasPutBackIsNotHalfDone() throws {
+        try putOldPhone()
+        try putDownload()
+        XCTAssertFalse(RestoreSwap.begun(in: support))
+        XCTAssertFalse(RestoreSwap.apply(in: support, moveItem: { from, to in
+            if from.path.contains("/PendingRestore/vault") { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.moveItem(at: from, to: to)
+        }))
+        XCTAssertEqual(read("default.store"), "old")
+        XCTAssertFalse(RestoreSwap.begun(in: support))
     }
 
     func testAFailurePutsTheOldDataBack() throws {

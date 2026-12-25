@@ -37,6 +37,14 @@ enum RestoreSwap {
         ("vault", "Vault", [], false),
     ]
 
+    /// Whether a swap was cut off halfway: some of the old data is still set aside. A failed one
+    /// that was put back leaves empty folders at most.
+    static func begun(in support: URL) -> Bool {
+        let aside = support.appendingPathComponent(asideName, isDirectory: true)
+        guard let all = FileManager.default.enumerator(at: aside, includingPropertiesForKeys: [.isDirectoryKey]) else { return false }
+        return all.contains { ($0 as? URL).map { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false } ?? false }
+    }
+
     /// `store`: the folder with the database, when it isn't `support` itself (an App Group has its own).
     @discardableResult
     static func apply(in support: URL, store: URL? = nil,

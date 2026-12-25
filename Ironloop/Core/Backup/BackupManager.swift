@@ -290,15 +290,13 @@ final class BackupManager: ObservableObject {
             let first = !restoreWaiting, keyBefore = try PlainKeychain.read("backup.key")
             if first {
                 try keepOwnKey()
-                UserDefaults.standard.set(true, forKey: Self.keyOnly)
             } else if let keyBefore {
                 // If the app is closed before the new download is in place, the one waiting still needs its key.
                 guard PlainKeychain.set(keyBefore, Self.spareKey) else { throw CocoaError(.fileWriteNoPermission) }
-                let id = pendingDir.appendingPathComponent(RestoreSwap.keyIDPath)
-                if !FileManager.default.fileExists(atPath: id.path) {
-                    try Data(Self.keyID(SymmetricKey(data: keyBefore)).utf8).write(to: id, options: .completeFileProtectionUntilFirstUserAuthentication)
-                }
+                try nameKey(keyBefore)
             }
+            // For a second one too: should the waiting download get lost on the way, this phone's own key comes back.
+            UserDefaults.standard.set(true, forKey: Self.keyOnly)
             do {
                 // the key first: without it the restored vault could not be opened
                 guard PlainKeychain.set(k.withUnsafeBytes { Data($0) }, "backup.key") else { throw CocoaError(.fileWriteNoPermission) }
@@ -309,13 +307,21 @@ final class BackupManager: ObservableObject {
                     _ = try FileManager.default.replaceItemAt(pendingDir, withItemAt: staging)
                 }
             } catch {
-                // All or nothing: this phone's data (or the restore already waiting) keeps its own key.
-                if PlainKeychain.set(keyBefore, "backup.key") {
-                    if first { Self.forgetOwnKey() } else { PlainKeychain.set(nil, Self.spareKey) }
+                // All or nothing: the restore already waiting keeps its key, or this phone's data its own.
+                if restoreWaiting {
+                    if PlainKeychain.set(keyBefore, "backup.key") {
+                        PlainKeychain.set(nil, Self.spareKey)
+                        UserDefaults.standard.removeObject(forKey: Self.keyOnly)
+                    }
+                } else if Self.putOwnKeyBack() {
+                    lastBackup = UserDefaults.standard.object(forKey: "backup.last") as? Date
+                } else {
+                    PlainKeychain.set(keyBefore, "backup.key")
                 }
                 throw error
             }
             UserDefaults.standard.removeObject(forKey: Self.keyOnly)
+            UserDefaults.standard.removeObject(forKey: Self.cancelling)
             PlainKeychain.set(nil, Self.spareKey)
             BackupSettings.dropAside(in: appSupport)
             // the backup is as old as it is: "just now" would be wrong
@@ -352,6 +358,30 @@ final class BackupManager: ObservableObject {
     private static let keyOnly = "restore.keyOnly"
     /// The waiting restore's key, while another restore takes its place.
     private static let spareKey = "backup.key.waiting"
+    /// Set while a cancel is under way: the next launch finishes it if the app is closed halfway.
+    private static let cancelling = "restore.cancelling"
+
+    /// Writes the name of its key into the waiting download, where an older version left it out.
+    private func nameKey(_ key: Data) throws {
+        let id = pendingDir.appendingPathComponent(RestoreSwap.keyIDPath)
+        guard !FileManager.default.fileExists(atPath: id.path) else { return }
+        try Data(Self.keyID(SymmetricKey(data: key)).utf8).write(to: id, options: .completeFileProtectionUntilFirstUserAuthentication)
+    }
+
+    /// This phone's own key again, with what was known of its last backup. False when the Keychain
+    /// refuses, or when none was kept.
+    private static func putOwnKeyBack() -> Bool {
+        let defaults = UserDefaults.standard
+        guard let info = defaults.dictionary(forKey: ownInfo) else { return false }
+        do {
+            // nil when this phone had none yet
+            guard PlainKeychain.set(try PlainKeychain.read(ownKey), "backup.key") else { return false }
+        } catch { return false }
+        defaults.set(info["last"] as? Date, forKey: "backup.last")
+        defaults.set(info["keyID"] as? String, forKey: "backup.keyID")
+        forgetOwnKey()
+        return true
+    }
 
     private func keepOwnKey() throws {
         guard PlainKeychain.set(try PlainKeychain.read("backup.key"), Self.ownKey) else { throw CocoaError(.fileWriteNoPermission) }
@@ -368,8 +398,12 @@ final class BackupManager: ObservableObject {
         // by an older version kept none; then the key stays as it is.
         if let info = defaults.dictionary(forKey: Self.ownInfo) {
             do {
+                // The download keeps the name of its key, so it can't be put in place with this phone's.
+                if let current = try PlainKeychain.read("backup.key") { try nameKey(current) }
+                defaults.set(true, forKey: Self.cancelling)
                 guard PlainKeychain.set(try PlainKeychain.read(Self.ownKey), "backup.key") else { throw CocoaError(.fileWriteNoPermission) }
             } catch {
+                defaults.removeObject(forKey: Self.cancelling)
                 message = "The restore couldn't be cancelled just now. Try again."
                 return
             }
@@ -390,20 +424,20 @@ final class BackupManager: ObservableObject {
     }
 
     private static func forgetOwnKey() {
-        PlainKeychain.set(nil, ownKey)
-        PlainKeychain.set(nil, spareKey)
+        // The notes first: with them still there and the key gone, the next launch would take it
+        // that this phone never had a key.
         UserDefaults.standard.removeObject(forKey: ownInfo)
         UserDefaults.standard.removeObject(forKey: keyOnly)
+        UserDefaults.standard.removeObject(forKey: cancelling)
+        PlainKeychain.set(nil, ownKey)
+        PlainKeychain.set(nil, spareKey)
     }
 
     /// The app was closed between taking the backup's key and putting the download in place:
     /// nothing was restored, so this phone's own key comes back.
     private static func undoKeyOnly() {
-        guard UserDefaults.standard.bool(forKey: keyOnly), UserDefaults.standard.dictionary(forKey: ownInfo) != nil else { return }
-        do {
-            // nil when this phone had none yet; one that can't be read just now is tried again next time
-            if PlainKeychain.set(try PlainKeychain.read(ownKey), "backup.key") { forgetOwnKey() }
-        } catch {}
+        // A Keychain that can't be read just now is tried again next time.
+        if UserDefaults.standard.bool(forKey: keyOnly) || UserDefaults.standard.bool(forKey: cancelling) { _ = putOwnKeyBack() }
     }
 
     /// Makes sure the key is the waiting download's. False: it must not be put in place now.
@@ -423,17 +457,28 @@ final class BackupManager: ObservableObject {
     static func applyPendingRestore() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let pending = support.appendingPathComponent(RestoreSwap.pendingName, isDirectory: true)
+        // Killed in the middle of the swap: the key was right when it began, and it has to be finished.
+        let begun = RestoreSwap.begun(in: support)
+        if !begun, UserDefaults.standard.bool(forKey: cancelling) {
+            // You cancelled it and the app was closed halfway; the key follows below.
+            try? FileManager.default.removeItem(at: pending)
+            BackupSettings.dropAside(in: support)
+        }
         var ready = true
         if FileManager.default.fileExists(atPath: pending.path) {
             // it is in its place, so this phone's old key must not come back over it
             UserDefaults.standard.removeObject(forKey: keyOnly)
-            ready = matchKey(to: pending)
+            ready = matchKey(to: pending) || begun
             // the swap tidies the download away, so the settings wait beside it
             BackupSettings.setAside(from: pending, in: support)
         } else {
             undoKeyOnly()
         }
-        if ready, RestoreSwap.apply(in: support, store: AppStore.storeURL.deletingLastPathComponent()) { forgetOwnKey() }
+        if ready, RestoreSwap.apply(in: support, store: AppStore.storeURL.deletingLastPathComponent()) {
+            forgetOwnKey()
+            // also when the app was closed before it noted which key the backup was made with
+            if let d = PlainKeychain.get("backup.key") { UserDefaults.standard.set(keyID(SymmetricKey(data: d)), forKey: "backup.keyID") }
+        }
         // still there after a try: it failed, and every backup waits behind it
         let stuck = FileManager.default.fileExists(atPath: pending.path)
         // also when the app was closed right after the swap last time

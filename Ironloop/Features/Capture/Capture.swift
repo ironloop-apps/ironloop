@@ -118,9 +118,14 @@ struct CaptureView: View {
     @State private var filed: String?
     @State private var editingLists = false
     @State private var justDone: CaptureItem?
+    /// The module a card's row leads to, for things that are ticked rather than filled in.
+    @State private var opened: Module?
+    @State private var form: SayForm?
+    @State private var workout: WorkoutSession?
     @FocusState private var typing: Bool
 
     private let tint = Color.pink
+    private var engine: SayEngine { .shared }
 
     /// Items whose list was deleted show in Inbox.
     private func listKey(of item: CaptureItem) -> String {
@@ -134,75 +139,41 @@ struct CaptureView: View {
 
     var body: some View {
         let _ = DayClock.shared.now
+        withCards(main)
+    }
+
+    /// Split off, so the compiler can check each part in reasonable time.
+    private func withCards(_ content: some View) -> some View {
+        content
+            .sheet(item: $form, onDismiss: { engine.check() }) { SayFormView(form: $0) }
+            .fullScreenCover(item: $workout, onDismiss: { engine.check() }) { WorkoutView(session: $0, history: history) }
+            .navigationDestination(item: $opened) { ModuleScreen(module: $0) }
+            .sensoryFeedback(.success, trigger: engine.logged)
+            .onAppear {
+                SayNotifier.clear()
+                engine.check()
+            }
+            // Opened from the Control: one tap less with a hand full.
+            .onChange(of: DeepLink.shared.captureTyping, initial: true) { _, on in
+                guard on else { return }
+                DeepLink.shared.captureTyping = false
+                Task {
+                    // The field takes the keyboard only once the screen has slid in.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    typing = true
+                }
+            }
+            .onChange(of: engine.filedIn) { _, key in
+                guard let key else { return }
+                engine.filedIn = nil
+                withAnimation { filed = key }
+            }
+    }
+
+    private var main: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(lists) { l in
-                            let count = items.filter { listKey(of: $0) == l.key && !$0.done }.count
-                            Button { selected = l.key } label: {
-                                Label("\(l.name)\(count > 0 ? " \(count)" : "")", systemImage: l.symbol)
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(selected == l.key ? tint : Color(.secondarySystemGroupedBackground), in: Capsule())
-                                    .foregroundStyle(selected == l.key ? .white : .primary)
-                            }
-                            .buttonStyle(.plain)
-                            .id(l.key)
-                            .accessibilityAddTraits(selected == l.key ? .isSelected : [])
-                            .accessibilityIdentifier("capture.list.\(l.key)")
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                }
-                .onChange(of: selected, initial: true) { _, key in
-                    withAnimation { proxy.scrollTo(key, anchor: .center) }
-                }
-            }
-            List {
-                RemindersOffNote(plain: true)
-                if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) { PermissionNote(kind: .notifications, plain: true) }
-                if shown.isEmpty {
-                    Text(selected == CaptureBucket.inbox.rawValue ? "Inbox zero." : "Nothing here.")
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
-                }
-                ForEach(shown) { item in
-                    CaptureRow(item: item, tint: tint) { markDone(item) }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { context.delete(item) } label: { Label("Delete", systemImage: "trash") }
-                        }
-                        .swipeActions(edge: .leading) {
-                            Button { markDone(item) } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
-                        }
-                        .contextMenu {
-                            Menu("Remind me", systemImage: "bell") {
-                                ForEach(RemindChoice.options(now: .now), id: \.title) { choice in
-                                    Button(choice.title) {
-                                        item.unsorted = nil // your choice stands
-                                        item.remindAt = choice.date
-                                    }
-                                }
-                                if item.remindAt != nil {
-                                    Button("No reminder", systemImage: "bell.slash") {
-                                        item.unsorted = nil
-                                        item.remindAt = nil
-                                    }
-                                }
-                            }
-                            ForEach(lists.filter { $0.key != listKey(of: item) }) { l in
-                                Button("Move to \(l.name)", systemImage: l.symbol) {
-                                    item.unsorted = nil // your choice stands
-                                    item.bucketRaw = l.key
-                                }
-                            }
-                        }
-                }
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
+            listPicker
+            entries
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
@@ -255,6 +226,118 @@ struct CaptureView: View {
         }
     }
 
+    private var listPicker: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(lists) { l in
+                        let count = items.filter { listKey(of: $0) == l.key && !$0.done }.count
+                        Button { selected = l.key } label: {
+                            Label("\(l.name)\(count > 0 ? " \(count)" : "")", systemImage: l.symbol)
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(selected == l.key ? tint : Color(.secondarySystemGroupedBackground), in: Capsule())
+                                .foregroundStyle(selected == l.key ? .white : .primary)
+                        }
+                        .buttonStyle(.plain)
+                        .id(l.key)
+                        .accessibilityAddTraits(selected == l.key ? .isSelected : [])
+                        .accessibilityIdentifier("capture.list.\(l.key)")
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+            }
+            .onChange(of: selected, initial: true) { _, key in
+                withAnimation { proxy.scrollTo(key, anchor: .center) }
+            }
+        }
+    }
+
+    private var entries: some View {
+        ScrollViewReader { proxy in
+            List {
+                ForEach(SayShelf.visible(engine.sayings)) { s in
+                    SayCard(saying: s, close: { close(s) }) { open($0, of: s) }
+                }
+                RemindersOffNote(plain: true)
+                if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) { PermissionNote(kind: .notifications, plain: true) }
+                if shown.isEmpty {
+                    Text(selected == CaptureBucket.inbox.rawValue ? (SayEngine.isOn ? Self.hint : "Inbox zero.") : "Nothing here.")
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(shown) { item in
+                    CaptureRow(item: item, tint: tint) { markDone(item) }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { context.delete(item) } label: { Label("Delete", systemImage: "trash") }
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button { markDone(item) } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
+                        }
+                        .contextMenu {
+                            Menu("Remind me", systemImage: "bell") {
+                                ForEach(RemindChoice.options(now: .now), id: \.title) { choice in
+                                    Button(choice.title) {
+                                        item.unsorted = nil // your choice stands
+                                        item.remindAt = choice.date
+                                    }
+                                }
+                                if item.remindAt != nil {
+                                    Button("No reminder", systemImage: "bell.slash") {
+                                        item.unsorted = nil
+                                        item.remindAt = nil
+                                    }
+                                }
+                            }
+                            ForEach(lists.filter { $0.key != listKey(of: item) }) { l in
+                                Button("Move to \(l.name)", systemImage: l.symbol) {
+                                    item.unsorted = nil // your choice stands
+                                    item.bucketRaw = l.key
+                                }
+                            }
+                        }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            // What was just sent shows at once, however far down the list you were.
+            .onChange(of: engine.sayings.last?.id) { _, id in
+                if let id { withAnimation { proxy.scrollTo(id, anchor: .top) } }
+            }
+        }
+    }
+
+    private static let hint = "Inbox zero. Say several things at once, like “Had poha and coffee, took my vitamin D, buy eggs”, and each goes where it belongs."
+
+    private var history: GymHistory { GymHistory((try? context.fetch(FetchDescriptor<WorkoutSession>())) ?? []) }
+
+    /// One that isn't logged yet goes back into the field: a slip of the thumb loses nothing.
+    private func close(_ s: Saying) {
+        if s.phase != .done, draft.isEmpty { draft = s.text }
+        engine.close(s.id)
+    }
+
+    /// A row's own form; for a tick, the screen it is on.
+    private func open(_ row: SayRow, of s: Saying) {
+        Keyboard.close()
+        switch row.ref {
+        case .meal(let id)?, .mealEaten(let id, _)?: form = SayDoer.meal(id, context).map { SayForm(kind: .meal($0)) }
+        case .body(let id)?: form = SayDoer.reading(id, context).map { SayForm(kind: .body($0, $0.kind, card: s.id, row: row.id)) }
+        case .countdown(let id)?, .sinceAgain(let id, _)?: form = SayDoer.countdown(id, context).map { SayForm(kind: .countdown($0)) }
+        case .stock(let id, _)?: form = SayDoer.stock(id, context).map { SayForm(kind: .stock($0, $0.kind)) }
+        case .refill(let id, _)?: form = SayDoer.med(id, context).map { SayForm(kind: .med($0)) }
+        case .workout(let id, _, _)?:
+            // One still going on opens where it is: in Gym.
+            if let session = SayDoer.session(id, context), session.isFinished { workout = session } else { opened = .gym }
+        case .item(let id)?:
+            if let item = SayDoer.item(id, context) { selected = listKey(of: item) }
+        case .gotIt?: selected = Shopping.listKey
+        case .dose?, .habit?, .bill?, nil: opened = Module(rawValue: row.area)
+        }
+    }
+
     private func markDone(_ item: CaptureItem) {
         item.done = true
         withAnimation { justDone = item }
@@ -279,13 +362,15 @@ struct CaptureView: View {
                 .transition(.opacity)
             }
             HStack(spacing: 10) {
-                TextField("Dump a thought…", text: $draft, axis: .vertical)
+                TextField(SayEngine.isOn ? "What did you do, eat, take, need?" : "Dump a thought…", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($typing)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .accessibilityIdentifier("capture.field")
+                    // UI tests type one exact sentence.
+                    .autocorrectionDisabled(SayEngine.isTesting)
                     .onSubmit(add)
                     .onReturnSubmit(add)
                 Button(action: add) {
@@ -310,17 +395,28 @@ struct CaptureView: View {
             return
         }
         warning = nil
-        let keys = lists.map(\.key)
-        let item = CaptureItem(text: text, list: CaptureRules.guessKey(text, available: keys))
-        item.unsorted = text
-        item.remindAt = CaptureRules.remindDate(text)
-        if item.remindAt != nil { item.text = CaptureRules.withoutDate(text) }
-        context.insert(item)
-        try? context.save()
         draft = ""
-        withAnimation { filed = item.bucketRaw }
+        withAnimation {
+            switch engine.send(text) {
+            case .reading: filed = nil
+            case .answered(let reply): say(reply)
+            case .note(let item): follow(item)
+            }
+        }
+    }
+
+    private func say(_ reply: String) {
+        warning = reply
         Task {
-            // Better sorting from the server when it answers; the local guess stays until then.
+            try? await Task.sleep(for: .seconds(5))
+            if warning == reply { withAnimation { warning = nil } }
+        }
+    }
+
+    /// A plain note: better sorting from the server when it answers; the local guess stays until then.
+    private func follow(_ item: CaptureItem) {
+        filed = item.bucketRaw
+        Task {
             await CaptureSorter.run(context: context)
             if item.modelContext != nil { withAnimation { filed = item.bucketRaw } }
         }

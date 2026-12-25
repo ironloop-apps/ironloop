@@ -166,7 +166,23 @@ struct SplitHomeView: View {
 }
 
 private struct CaptureButton: View {
+    /// Things you said that wait for an answer: they aren't logged yet.
+    private var questions: Int { SayShelf.questions(SayEngine.shared.sayings) }
+
     var body: some View {
+        button.overlay(alignment: .topTrailing) {
+            if questions > 0 {
+                Text("\(questions)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 22, minHeight: 22)
+                    .background(.red, in: Capsule())
+                    .accessibilityLabel("\(questions) not logged yet")
+            }
+        }
+    }
+
+    private var button: some View {
         Image(systemName: "plus")
             .font(.title2.weight(.semibold))
             .frame(width: 60, height: 60)

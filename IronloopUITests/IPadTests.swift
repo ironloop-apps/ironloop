@@ -65,6 +65,32 @@ final class IPadTests: XCTestCase {
         }
     }
 
+    /// The card of "Say it once" beside the sidebar, wide and upright.
+    func testSayItOnce() {
+        app.terminate()
+        app.launchArguments += ["-sayTour"]
+        app.launch()
+        sidebar("sidebar.capture")
+        let field = app.textFields["capture.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no capture field")
+        field.tap()
+        field.typeText("Had poha and chai, took my magnesium and iron, 20 minutes on the treadmill, weight 73.2, buy bananas")
+        element("capture.send")?.tap()
+        XCTAssertTrue(app.buttons["say.undo.meals"].waitForExistence(timeout: 8), "the meal was not logged")
+        app.navigationBars.firstMatch.tap()
+        snap("ipad-24-say-card")
+        XCTAssertTrue(app.buttons["say.choice.meds.0"].waitForExistence(timeout: 3), "no question about the iron")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-25-say-card-portrait")
+        if app.buttons["say.row.body"].waitForExistence(timeout: 3), app.buttons["say.row.body"].isHittable {
+            app.buttons["say.row.body"].tap()
+            XCTAssertTrue(app.buttons["body.save"].waitForExistence(timeout: 5), "the reading's own form did not open")
+            snap("ipad-26-say-correct-weight")
+        } else {
+            XCTFail("weight row missing")
+        }
+    }
+
     /// A finished workout with a treadmill walk in it, opened from history.
     func testTreadmillInHistory() {
         XCTAssertNotNil(element("home.gym", timeout: 8), "Home tiles missing")

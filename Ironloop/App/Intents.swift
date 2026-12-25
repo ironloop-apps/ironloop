@@ -33,11 +33,13 @@ enum Patience {
     }
 }
 
+/// Capture by voice: the same box as in the app. Everything in the sentence is logged, and Siri says
+/// what was, and what still needs an answer from you.
 struct CaptureIntent: AppIntent {
-    static let title: LocalizedStringResource = "Capture a thought"
-    static let description = IntentDescription("Drop a note into Ironloop's capture inbox.")
+    static let title: LocalizedStringResource = "Say it once"
+    static let description = IntentDescription("Logs everything in one sentence: meals, doses, workouts, readings, habits, bills, shopping and reminders. The rest is kept as a note.")
 
-    @Parameter(title: "Text", requestValueDialog: "What should I capture?")
+    @Parameter(title: "Text", requestValueDialog: "What should I log?")
     var text: String
 
     @MainActor
@@ -46,25 +48,26 @@ struct CaptureIntent: AppIntent {
         if CaptureRules.looksLikeCardNumber(t) {
             return .result(dialog: "That looks like a card number, so I didn't save it. Use the Vault's hidden section.")
         }
-        let ctx = IntentStore.container.mainContext
-        CaptureLists.seedIfNeeded(ctx)
-        let lists = (try? ctx.fetch(FetchDescriptor<CaptureList>())) ?? []
-        let key = CaptureRules.guessKey(t, available: lists.map(\.key))
-        let listName = lists.first { $0.key == key }?.name ?? "Inbox"
-        let item = CaptureItem(text: t, list: key)
-        item.unsorted = t // the app sorts it when it next opens
-        item.remindAt = CaptureRules.remindDate(t)
-        if item.remindAt != nil {
-            item.text = CaptureRules.withoutDate(t)
-            item.timePromised = true // Siri says it back below
+        guard !t.isEmpty else { return .result(dialog: "I didn't catch that.") }
+        let item: CaptureItem
+        switch SayEngine.shared.send(t, siri: true) {
+        case .answered(let reply):
+            return .result(dialog: "\(reply)")
+        case .reading(let id):
+            // Siri gives up after a while and says it went wrong; the reading itself goes on.
+            let reading = Task { await SayEngine.shared.settled(id) }
+            _ = await Patience.wait(9, for: reading)
+            WidgetSync.refresh()
+            return .result(dialog: "\(SayEngine.shared.spoken(id))")
+        case .note(let note):
+            item = note // the app sorts it when it next opens
         }
-        ctx.insert(item)
-        try ctx.save()
-        CaptureNotifier.reschedule(context: ctx)
         // Now, not after the save debounce: the app may be asleep again by then.
         WidgetSync.refresh()
+        let key = item.bucketRaw
+        let lists = (try? IntentStore.container.mainContext.fetch(FetchDescriptor<CaptureList>())) ?? []
         let dialog = RemindChoice.captureDialog(
-            listName: listName,
+            listName: lists.first { $0.key == key }?.name ?? "Inbox",
             remindAt: item.remindAt,
             remindersHere: DeviceSettings.remindersHere,
             syncAvailable: CloudSync.isAvailable
@@ -215,6 +218,8 @@ final class DeepLink {
     var confirmDuringForm: Target? { formLinkSwitch.confirming }
     /// The list Quick capture should open on (from a list widget); it clears it once shown.
     var captureList: String?
+    /// Opened from the Control: the keyboard comes up by itself, ready to type or dictate.
+    var captureTyping = false
     /// Renewals a link brought, for Dues to show before adding any.
     var dueImport: [DueDraft]?
 
@@ -254,8 +259,17 @@ final class DeepLink {
     }
 
     private static func clearExtras(unlessFor target: Target) {
-        if target != .capture { shared.captureList = nil }
+        if target != .capture {
+            shared.captureList = nil
+            shared.captureTyping = false
+        }
         if target != .module(.dues) { shared.dueImport = nil }
+    }
+
+    private func dropExtras() {
+        captureList = nil
+        captureTyping = false
+        dueImport = nil
     }
 
     func confirmLeaveDuringWorkout(now: Date = .now) {
@@ -264,16 +278,14 @@ final class DeepLink {
 
     func dialogDismissedDuringWorkout() {
         if linkSwitch.dialogDismissed() {
-            captureList = nil
-            dueImport = nil
+            dropExtras()
         }
     }
 
     func flushAfterWorkout(now: Date = .now) {
         let result = linkSwitch.flush(now: now)
         if result.expired {
-            captureList = nil
-            dueImport = nil
+            dropExtras()
         }
         if let next = result.target {
             target = next
@@ -282,8 +294,7 @@ final class DeepLink {
 
     func cancelWorkoutSwitch() {
         _ = linkSwitch.cancel()
-        captureList = nil
-        dueImport = nil
+        dropExtras()
     }
 
     func confirmLeaveDuringForm(now: Date = .now) {
@@ -292,16 +303,14 @@ final class DeepLink {
 
     func dialogDismissedDuringForm() {
         if formLinkSwitch.dialogDismissed() {
-            captureList = nil
-            dueImport = nil
+            dropExtras()
         }
     }
 
     func flushAfterForm(now: Date = .now) {
         let result = formLinkSwitch.flush(now: now)
         if result.expired {
-            captureList = nil
-            dueImport = nil
+            dropExtras()
         }
         if let next = result.target {
             target = next
@@ -310,8 +319,7 @@ final class DeepLink {
 
     func cancelFormSwitch() {
         _ = formLinkSwitch.cancel()
-        captureList = nil
-        dueImport = nil
+        dropExtras()
     }
 
     static var pending: Module? {
@@ -328,6 +336,7 @@ final class DeepLink {
         case "capture":
             let key = url.pathComponents.dropFirst().first?.removingPercentEncoding
             shared.captureList = key
+            shared.captureTyping = key == nil
             shared.target = .capture
         case "due": shared.target = .module(.dues)
         case "dues":
@@ -354,8 +363,8 @@ struct IronloopShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: TookMedsIntent(), phrases: ["Took my meds in \(.applicationName)", "I took my medicines in \(.applicationName)"],
                     shortTitle: "Took my meds", systemImageName: "pills.fill")
-        AppShortcut(intent: CaptureIntent(), phrases: ["Capture in \(.applicationName)", "Note in \(.applicationName)"],
-                    shortTitle: "Capture", systemImageName: "tray.and.arrow.down.fill")
+        AppShortcut(intent: CaptureIntent(), phrases: ["Capture in \(.applicationName)", "Note in \(.applicationName)", "Log something in \(.applicationName)", "Tell \(.applicationName)"],
+                    shortTitle: "Say it once", systemImageName: "text.bubble.fill")
         AppShortcut(intent: HabitDoneIntent(), phrases: ["Mark \(\.$habit) done in \(.applicationName)"],
                     shortTitle: "Habit done", systemImageName: "checkmark.seal.fill")
         AppShortcut(intent: OpenGymIntent(), phrases: ["Start my workout in \(.applicationName)", "Open gym in \(.applicationName)"],

@@ -90,7 +90,15 @@ enum SampleData {
         omega.stock = 40
         let allergy = Medication(name: "Cetirizine", dose: "10 mg", form: .tablet, times: [22 * 60])
         allergy.weekdays = [2, 4, 6]
-        for m in [d3, omega, allergy] {
+        var all = [d3, omega, allergy]
+        // The "Say it once" tour needs doses that are due whenever the tests run, and two alike.
+        if ProcessInfo.processInfo.arguments.contains("-sayTour") {
+            let now = Calendar.current.dateComponents([.hour, .minute], from: .now)
+            all += ["Magnesium", "Iron", "Iron with folic acid"].map {
+                Medication(name: $0, dose: "1 tablet", form: .tablet, times: [(now.hour ?? 0) * 60 + (now.minute ?? 0)])
+            }
+        }
+        for m in all {
             m.startDate = Calendar.current.date(byAdding: .day, value: -30, to: today)!
             m.createdAt = m.startDate
             context.insert(m)

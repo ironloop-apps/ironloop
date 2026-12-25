@@ -497,6 +497,74 @@ final class ScreenshotTests: XCTestCase {
         snap("99b-capture-new-list")
     }
 
+    /// One sentence becomes a meal, a dose, a workout, a reading and a shopping entry; the medicine
+    /// that could be either of two asks first.
+    func testSayItOnceTour() {
+        app.terminate()
+        app.launchArguments += ["-sayTour"]
+        app.launch()
+        tap("home.capture")
+        let field = app.textFields["capture.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no capture field")
+        field.tap()
+        field.typeText("Had poha and chai, took my magnesium and iron, 20 minutes on the treadmill, weight 73.2, buy bananas")
+        tap("capture.send")
+        _ = element("say.reading", timeout: 2)
+        XCTAssertTrue(app.buttons["say.undo.meals"].waitForExistence(timeout: 8), "the meal was not logged")
+        closeKeyboard()
+        snap("99s-say-card")
+        for area in ["meds", "gym", "body"] {
+            XCTAssertTrue(reveal("say.undo.\(area)"), "\(area) was not logged")
+        }
+        XCTAssertTrue(reveal("say.undo.lists"), "shopping was not logged")
+        snap("99t-say-card-below")
+
+        // Two medicines alike: nothing is marked until one is picked.
+        XCTAssertTrue(reveal("say.choice.meds.0"), "no question about the iron")
+        snap("99u-say-question")
+        tap("say.choice.meds.0")
+        XCTAssertTrue(app.buttons["say.choice.meds.0"].waitForNonExistence(timeout: 3), "question still there")
+        snap("99v-say-answered")
+
+        tap("say.undo.gym")
+        XCTAssertTrue(app.buttons["say.redo.gym"].waitForExistence(timeout: 3), "workout not undone")
+        snap("99w-say-undone")
+        // A tap corrects it in its module's own form.
+        XCTAssertTrue(reveal("say.row.meals"), "meal row gone")
+        tap("say.row.meals")
+        XCTAssertNotNil(element("meal.title", timeout: 5), "the meal's own form did not open")
+        snap("99x-say-correct-meal")
+        tap("say.form.done")
+        XCTAssertTrue(reveal("say.row.meds"), "medicine row gone")
+        tap("say.row.meds")
+        XCTAssertNotNil(element("meds.summary", timeout: 5), "Meds did not open")
+        snap("99y-say-meds")
+        back()
+
+        // "Cancel that" takes back what is left of it.
+        field.tap()
+        field.typeText("cancel that")
+        tap("capture.send")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Undone'")).firstMatch.waitForExistence(timeout: 4), "cancel that did nothing")
+        snap("99z-say-cancelled")
+    }
+
+    /// Scrolls the card until a row's button is on screen, up first and then down.
+    private func reveal(_ id: String) -> Bool {
+        let e = app.buttons.matching(identifier: id).firstMatch
+        for i in 0..<8 {
+            if e.exists, e.isHittable { return true }
+            if i < 4 { app.swipeUp() } else { app.swipeDown() }
+        }
+        return e.exists && e.isHittable
+    }
+
+    private func closeKeyboard() {
+        guard app.keyboards.count > 0 else { return }
+        app.navigationBars.firstMatch.tap()
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+
     func testHealthRecordsTour() {
         tap("home.health")
         snap("60-health")

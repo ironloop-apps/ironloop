@@ -299,7 +299,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Text("Ironloop keeps your data on your devices, your private iCloud and your own server. Claude features send only what you ask about (the text, or the photos you scan) to your server, which asks Claude using your subscription.")
+                Text("Ironloop keeps your data on your devices, your private iCloud and your own server. Claude features send only what you ask about (the text, or the photos you scan) to your server, which asks Claude using your subscription. What you say in Capture goes with the names of your medicines, habits, bills, exercises and lists, so it knows what you mean. Nothing from the Vault is ever sent.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -252,7 +252,7 @@ struct CaptureControl: ControlWidget {
             }
         }
         .displayName("Quick capture")
-        .description("Opens Ironloop's capture.")
+        .description("Opens Capture with the keyboard up: say what you did and it's logged.")
     }
 }
 

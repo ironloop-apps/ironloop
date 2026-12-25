@@ -40,8 +40,8 @@ struct WorkoutHistoryView: View {
                             .confirmationDialog(
                                 "Delete this workout?",
                                 isPresented: Binding(
-                                    get: { deleting?.id == s.id },
-                                    set: { if !$0 && deleting?.id == s.id { deleting = nil } }
+                                    get: { deleting === s },
+                                    set: { if !$0 && deleting === s { deleting = nil } }
                                 ),
                                 titleVisibility: .visible
                             ) {

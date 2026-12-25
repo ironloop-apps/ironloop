@@ -255,7 +255,7 @@ private struct PasscodeSheet: View {
                 .buttonBorderShape(.capsule)
                 .tint(.purple)
                 .disabled(code.isEmpty)
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.save)
                 .accessibilityIdentifier("vault.passcode.submit")
             }
             .padding(24)
@@ -625,7 +625,7 @@ struct VaultEditView: View {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shortcut(.defaultAction, when: !scanning && problem == nil && !confirmDiscard)
+                        .shortcut(.save, when: !scanning && problem == nil && !confirmDiscard)
                 }
             }
             .alert("Not saved", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {

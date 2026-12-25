@@ -576,7 +576,7 @@ struct GoalEditView: View {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled((kind == .manual && title.trimmingCharacters(in: .whitespaces).isEmpty) || (kind == .streak && habitID.isEmpty))
-                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
+                        .shortcut(.save, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("goal.save")
                 }
             }

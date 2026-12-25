@@ -142,8 +142,8 @@ struct CountdownsView: View {
                         .confirmationDialog(
                             "Delete \(c.title)?",
                             isPresented: Binding(
-                                get: { deleting?.id == c.id },
-                                set: { if !$0 && deleting?.id == c.id { deleting = nil } }
+                                get: { deleting === c },
+                                set: { if !$0 && deleting === c { deleting = nil } }
                             ),
                             titleVisibility: .visible
                         ) {
@@ -284,7 +284,7 @@ struct CountdownEditView: View {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
+                        .shortcut(.save, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("countdown.save")
                 }
             }

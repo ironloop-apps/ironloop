@@ -123,7 +123,7 @@ struct MealAddSheet: View {
                     Button(planning ? "Plan" : "Log") { save() }
                         .fontWeight(.semibold)
                         .disabled(typed.isEmpty)
-                        .shortcut(.defaultAction, when: !confirmDiscard)
+                        .shortcut(.save, when: !confirmDiscard)
                         .accessibilityIdentifier("meal.save")
                 }
             }
@@ -187,7 +187,6 @@ struct PlanRecipeSheet: View {
     @State var servings: Int
     @State private var day = Date.now
     @State private var slot = MealSlot.dinner
-    @State private var confirmDiscard = false
     @State private var loaded = false
     @State private var initial: Snapshot?
 
@@ -217,7 +216,8 @@ struct PlanRecipeSheet: View {
             .interactiveDismissDisabled(hasChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Plan") {
@@ -230,7 +230,7 @@ struct PlanRecipeSheet: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .shortcut(.defaultAction, when: !confirmDiscard)
+                    .keyboardShortcut(.save)
                     .accessibilityIdentifier("recipe.plan.save")
                 }
             }

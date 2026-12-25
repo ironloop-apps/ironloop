@@ -99,7 +99,7 @@ struct LibraryView: View {
             if let onCancel {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
-                        .shortcut(.cancelAction, when: isFront && !creating && guide == nil)
+                        .shortcut(.cancelAction, when: isFront && !creating && guide == nil && !searching)
                 }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -435,7 +435,7 @@ struct CustomExerciseEditView: View {
                     Button("Save", action: save)
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shortcut(.defaultAction, when: !confirmDiscard)
+                        .shortcut(.save, when: !confirmDiscard)
                         .accessibilityIdentifier("custom.save")
                 }
             }

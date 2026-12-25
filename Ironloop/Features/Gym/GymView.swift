@@ -517,7 +517,7 @@ private struct LogPastWorkoutSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Next") { onStart(day, date, TimeInterval(minutes * 60)) }
                         .fontWeight(.semibold)
-                        .keyboardShortcut(.defaultAction)
+                        .keyboardShortcut(.save)
                         .accessibilityIdentifier("past.next")
                 }
             }

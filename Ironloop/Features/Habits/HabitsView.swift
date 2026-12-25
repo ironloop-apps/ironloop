@@ -330,7 +330,7 @@ struct HabitEditView: View {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (!everyDay && weekdays.isEmpty))
-                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
+                        .shortcut(.save, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("habit.save")
                 }
             }

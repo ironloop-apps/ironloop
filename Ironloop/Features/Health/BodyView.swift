@@ -199,7 +199,7 @@ struct BodyEntrySheet: View {
                     }
                     .fontWeight(.semibold)
                     .disabled(value <= 0 || (kind == .bloodPressure && value2 <= 0))
-                    .shortcut(.defaultAction, when: !confirmDiscard)
+                    .shortcut(.save, when: !confirmDiscard)
                     .accessibilityIdentifier("body.save")
                 }
             }

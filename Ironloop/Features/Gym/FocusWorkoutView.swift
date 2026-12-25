@@ -110,7 +110,7 @@ struct FocusWorkoutSheet: View {
                         Button("Add to plan") { save() }
                             .fontWeight(.semibold)
                             .disabled(day?.slots.isEmpty ?? true)
-                            .shortcut(.defaultAction, when: guide == nil)
+                            .shortcut(.save, when: guide == nil)
                             .accessibilityIdentifier("focus.save")
                     } else {
                         Button("Start") {
@@ -119,7 +119,7 @@ struct FocusWorkoutSheet: View {
                         }
                         .fontWeight(.semibold)
                         .disabled(day?.slots.isEmpty ?? true)
-                        .shortcut(.defaultAction, when: guide == nil)
+                        .shortcut(.save, when: guide == nil)
                         .accessibilityIdentifier("focus.start")
                     }
                 }

@@ -184,7 +184,7 @@ private struct SearchStaysDown: ViewModifier {
                 Keyboard.close()
                 closeTask?.cancel()
                 closeTask = Task { @MainActor in
-                    for delay in [50, 200] {
+                    for delay in [50, 350, 400] {
                         try? await Task.sleep(for: .milliseconds(delay))
                         guard !Task.isCancelled, Keyboard.interactionToken == token else { return }
                         Keyboard.close()
@@ -216,6 +216,22 @@ enum Keyboard {
     }
 }
 
+/// What is in front in the window you're using.
+@MainActor
+enum Front {
+    /// The sheet or dialog on top, or the main screen.
+    static var controller: UIViewController? {
+        var top = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
+        // An open search is "presented" too, but its field sits on the screen under it.
+        while let next = top?.presentedViewController, !(next is UISearchController), !next.isBeingDismissed { top = next }
+        return top
+    }
+
+    /// An alert or a "Delete this?" question is waiting for an answer.
+    static var asksSomething: Bool { controller is UIAlertController }
+}
+
 @MainActor
 enum SearchFocus {
     /// Focuses the visible search field without clearing existing search text when already
@@ -232,14 +248,9 @@ enum SearchFocus {
     }
 
     private static func focusVisibleSearchBar() -> Bool {
-        let windows = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-        for window in windows {
-            if let bar = findSearchBar(in: window) {
-                return bar.searchTextField.becomeFirstResponder()
-            }
-        }
-        return false
+        // Only on the sheet in front, never in a search field it covers.
+        guard let view = Front.controller?.view, let bar = findSearchBar(in: view) else { return false }
+        return bar.searchTextField.becomeFirstResponder()
     }
 
     private static func findSearchBar(in view: UIView) -> UISearchBar? {
@@ -256,6 +267,12 @@ enum SearchFocus {
 struct CommandAction {
     let title: String
     let perform: @MainActor () -> Void
+
+    @MainActor
+    func run() {
+        guard !Front.asksSomething else { return }
+        perform()
+    }
 }
 
 private struct NewItemCommandKey: FocusedValueKey {
@@ -278,12 +295,38 @@ extension FocusedValues {
     }
 }
 
+/// Sheets opened from deep inside a screen, which the screen itself doesn't know about: its
+/// shortcuts must rest while one is open.
 @MainActor
 final class ModalState: ObservableObject {
     static let shared = ModalState()
-    @Published var openCount = 0
+    @Published fileprivate(set) var openCount = 0
 }
 
+private struct CountsAsModal: ViewModifier {
+    @State private var counted = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard !counted else { return }
+                counted = true
+                ModalState.shared.openCount += 1
+            }
+            .onDisappear {
+                guard counted else { return }
+                counted = false
+                ModalState.shared.openCount -= 1
+            }
+    }
+}
+
+extension KeyboardShortcut {
+    /// ⌘Return. Plain Return belongs to the field you're typing in: it must not save a half-filled form.
+    static let save = KeyboardShortcut(.return, modifiers: .command)
+}
+
+@MainActor
 struct IronloopCommands: Commands {
     @FocusedValue(\.newItemAction) private var newItem
     @FocusedValue(\.findAction) private var find
@@ -294,16 +337,12 @@ struct IronloopCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button(newItem?.title ?? "New") {
-                MainActor.assumeIsolated { newItem?.perform() }
-            }
+            Button(newItem?.title ?? "New") { newItem?.run() }
             .keyboardShortcut("n", modifiers: .command)
             .disabled(blocked || newItem == nil)
         }
         CommandGroup(after: .textEditing) {
-            Button(find?.title ?? "Search") {
-                MainActor.assumeIsolated { find?.perform() }
-            }
+            Button(find?.title ?? "Search") { find?.run() }
             .keyboardShortcut("f", modifiers: .command)
             .disabled(blocked || find == nil)
         }
@@ -313,14 +352,12 @@ struct IronloopCommands: Commands {
 extension View {
     func searchKeyboardStaysDown() -> some View { modifier(SearchStaysDown()) }
 
-    @ViewBuilder
     func shortcut(_ shortcut: KeyboardShortcut, when active: Bool) -> some View {
-        if active {
-            self.keyboardShortcut(shortcut)
-        } else {
-            self
-        }
+        keyboardShortcut(active ? shortcut : nil)
     }
+
+    /// For a sheet opened from a row or a button inside a screen: see `ModalState`.
+    func countsAsModal() -> some View { modifier(CountsAsModal()) }
 
     /// Submits a multi-line field on Return from a hardware keyboard while keeping Shift-Return
     /// for a new line and leaving the iPhone on-screen keyboard unchanged.

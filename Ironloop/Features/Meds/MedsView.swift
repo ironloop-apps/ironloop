@@ -379,7 +379,6 @@ private struct RestockView: View {
     @State private var added = 30
     @State private var initialAdded = 30
     @State private var loaded = false
-    @State private var confirmDiscard = false
 
     private var hasChanges: Bool { added != initialAdded }
 
@@ -425,7 +424,8 @@ private struct RestockView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
@@ -436,7 +436,7 @@ private struct RestockView: View {
                         MedNotifier.reschedule(context: context)
                         dismiss()
                     }
-                    .shortcut(.defaultAction, when: !confirmDiscard)
+                    .keyboardShortcut(.save)
                 }
             }
         }

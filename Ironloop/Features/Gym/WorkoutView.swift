@@ -27,6 +27,7 @@ struct WorkoutView: View {
     @State private var restEnds: Date?
     private static let restKey = "gym.rest"
     @State private var guide: Exercise?
+    @ObservedObject private var modals = ModalState.shared
     @State private var confirmFinishToolbar = false
     @State private var alertFinish = false
     @State private var confirmReset = false
@@ -172,7 +173,7 @@ struct WorkoutView: View {
     }
 
     private var hasModalOpen: Bool {
-        confirmFinishToolbar || alertFinish || confirmReset || confirmDiscard || confirmDeleteEmpty
+        modals.openCount > 0 || confirmFinishToolbar || alertFinish || confirmReset || confirmDiscard || confirmDeleteEmpty
             || editingDate || guide != nil || adding || swapping != nil || DeepLink.shared.confirmDuringWorkout != nil
     }
 
@@ -202,7 +203,7 @@ struct WorkoutView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { doneEditing() }
                     .fontWeight(.semibold)
-                    .shortcut(.defaultAction, when: !hasModalOpen)
+                    .shortcut(.save, when: !hasModalOpen)
                     .accessibilityIdentifier("workout.doneEditing")
                     .confirmationDialog("No sets ticked", isPresented: $confirmDeleteEmpty, titleVisibility: .visible) {
                         Button("Delete workout", role: .destructive) { discard() }
@@ -227,7 +228,7 @@ struct WorkoutView: View {
                 Button("Save") { finish() }
                     .fontWeight(.semibold)
                     .disabled(doneCount == 0)
-                    .shortcut(.defaultAction, when: !hasModalOpen)
+                    .shortcut(.save, when: !hasModalOpen)
                     .accessibilityIdentifier("workout.save")
             }
         } else {
@@ -962,7 +963,6 @@ private struct ValueEntrySheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
-    @State private var confirmDiscard = false
     @State private var committed = false
     @FocusState private var focused: Bool
 
@@ -1017,13 +1017,14 @@ private struct ValueEntrySheet: View {
             .interactiveDismissDisabled(hasChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    EditorCancelButton(hasChanges: hasChanges, confirming: $confirmDiscard) { dismiss() }
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { commit() }
                         .fontWeight(.semibold)
                         .disabled(entryResult == .invalid)
-                        .shortcut(.defaultAction, when: !confirmDiscard)
+                        .keyboardShortcut(.save)
                         .accessibilityIdentifier("entry.done")
                 }
             }
@@ -1031,6 +1032,7 @@ private struct ValueEntrySheet: View {
         }
         .tint(Module.gym.tint)
         .presentationDetents([.medium])
+        .countsAsModal()
     }
 
     private func commit() {
@@ -1198,7 +1200,7 @@ private struct WorkoutDateSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
-                        .shortcut(.defaultAction, when: !confirmDiscard)
+                        .shortcut(.save, when: !confirmDiscard)
                 }
             }
             .onAppear {

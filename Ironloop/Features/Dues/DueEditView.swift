@@ -123,7 +123,7 @@ struct DueEditView: View {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shortcut(.defaultAction, when: !scanning && !confirmDelete && !confirmDiscard)
+                        .shortcut(.save, when: !scanning && !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("due.save")
                 }
             }

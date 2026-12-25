@@ -278,6 +278,7 @@ struct CaptureView: View {
                     .padding(.vertical, 10)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .accessibilityIdentifier("capture.field")
+                    .onSubmit(add)
                     .onReturnSubmit(add)
                 Button(action: add) {
                     Image(systemName: "arrow.up").font(.headline).frame(width: 42, height: 42)
@@ -353,7 +354,7 @@ struct CaptureListsEditor: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(.save)
                 }
             }
         }

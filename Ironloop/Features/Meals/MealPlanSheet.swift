@@ -62,7 +62,7 @@ struct MealPlanSheet: View {
                         Button("Add \(n)") { add() }
                             .fontWeight(.semibold)
                             .disabled(n == 0 || drafts.contains(where: \.changing))
-                            .shortcut(.defaultAction, when: anotherError == nil)
+                            .shortcut(.save, when: anotherError == nil)
                             .accessibilityIdentifier("plan.add")
                     }
                 }
@@ -315,7 +315,7 @@ struct MealShoppingSheet: View {
                         }
                         .fontWeight(.semibold)
                         .disabled(chosen.isEmpty)
-                        .keyboardShortcut(.defaultAction)
+                        .keyboardShortcut(.save)
                         .accessibilityIdentifier("shopping.add")
                     }
                 }

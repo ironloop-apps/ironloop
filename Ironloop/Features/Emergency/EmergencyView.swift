@@ -165,18 +165,9 @@ struct EmergencyView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.name)
                                 .font(.body.weight(.semibold))
-                                .textSelection(.enabled)
-                            HStack(spacing: 0) {
-                                if !c.relation.isEmpty {
-                                    Text(c.phone.isEmpty ? c.relation : "\(c.relation) · ")
-                                }
-                                if !c.phone.isEmpty {
-                                    Text(c.phone)
-                                        .textSelection(.enabled)
-                                }
-                            }
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            Text([c.relation, c.phone].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                         Spacer()
                         if let url = URL(string: "tel:\(c.phone.filter { $0.isNumber || $0 == "+" })"), !c.phone.isEmpty {
@@ -186,11 +177,9 @@ struct EmergencyView: View {
                                     .background(Color.green, in: Circle())
                                     .foregroundStyle(.white)
                             }
-                            .contextMenu {
-                                Button("Copy number", systemImage: "doc.on.doc") { UIPasteboard.general.string = c.phone }
-                            }
                         }
                     }
+                    .contentShape(Rectangle())
                     .contextMenu {
                         if !c.phone.isEmpty {
                             Button("Copy number", systemImage: "doc.on.doc") { UIPasteboard.general.string = c.phone }
@@ -318,7 +307,7 @@ struct EmergencyEditView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
-                        .shortcut(.defaultAction, when: !confirmDiscard)
+                        .shortcut(.save, when: !confirmDiscard)
                 }
             }
             .onAppear {

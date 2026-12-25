@@ -140,8 +140,8 @@ struct CabinetView: View {
                         .confirmationDialog(
                             "Throw out \(item.name)?",
                             isPresented: Binding(
-                                get: { throwing?.id == item.id },
-                                set: { if !$0 && throwing?.id == item.id { throwing = nil } }
+                                get: { throwing === item },
+                                set: { if !$0 && throwing === item { throwing = nil } }
                             ),
                             titleVisibility: .visible
                         ) {

@@ -43,7 +43,7 @@ struct DueImportView: View {
                     Button(fresh.isEmpty ? "Add" : "Add \(fresh.count)") { add() }
                         .fontWeight(.semibold)
                         .disabled(fresh.isEmpty)
-                        .keyboardShortcut(.defaultAction)
+                        .keyboardShortcut(.save)
                         .accessibilityIdentifier("dues.import.add")
                 }
             }

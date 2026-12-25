@@ -620,7 +620,7 @@ struct RecipeEditView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).fontWeight(.semibold)
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shortcut(.defaultAction, when: !confirmDelete && !confirmDiscard)
+                        .shortcut(.save, when: !confirmDelete && !confirmDiscard)
                         .accessibilityIdentifier("recipe.save")
                 }
             }

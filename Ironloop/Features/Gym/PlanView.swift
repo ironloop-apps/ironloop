@@ -290,7 +290,7 @@ struct SlotEditSheet: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .shortcut(.defaultAction, when: !showGuide)
+                    .shortcut(.save, when: !showGuide)
                 }
             }
         }

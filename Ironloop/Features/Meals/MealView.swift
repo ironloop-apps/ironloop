@@ -276,7 +276,7 @@ struct MealProfileSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .fontWeight(.semibold)
-                        .shortcut(.defaultAction, when: !confirmDiscard)
+                        .shortcut(.save, when: !confirmDiscard)
                 }
             }
             .onAppear {

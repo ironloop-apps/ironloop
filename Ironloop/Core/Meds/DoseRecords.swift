@@ -67,6 +67,10 @@ struct DoseRecords: Hashable {
         }
     }
 
+    /// Taken at `at` again, after a later skip or undo was itself taken back. The undo goes, or it
+    /// would cover this one, being older.
+    static func takenAgain(_ at: Date) -> DoseRecords { DoseRecords(marks: [DoseMark(takenAt: at, loggedAt: at)]) }
+
     /// Without what an undo covers, and without undos that no longer matter. The same on every
     /// device, so all of them may do it: the last word is never what goes.
     func tidied() -> DoseRecords {

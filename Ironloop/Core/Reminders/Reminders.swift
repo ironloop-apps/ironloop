@@ -18,14 +18,27 @@ enum MedActions {
         let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
         let before = DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at))
         guard let after = before.after(action, when: min(when, now), now: now) else { return false }
+        write(after, from: before, logs, undos, med: med, scheduled: scheduled, now: now, context: context)
+        return true
+    }
+
+    /// Back to the time it was first marked with, when what came after that is taken back.
+    static func takenAgain(_ at: Date, med: Medication, scheduled: Date, context: ModelContext) {
+        let id = med.id
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
+        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
+        let before = DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at))
+        write(.takenAgain(at), from: before, logs, undos, med: med, scheduled: scheduled, now: .now, context: context)
+    }
+
+    private static func write(_ after: DoseRecords, from before: DoseRecords, _ logs: [DoseLog], _ undos: [DoseUndo], med: Medication, scheduled: Date, now: Date, context: ModelContext) {
         let had = med.stock
         DoseSync.moveStock(of: med, at: scheduled, from: before, to: after, now: now, context: context)
-        DoseSync.replace(logs, undos, with: after, slot: DoseSlot(med: id, time: scheduled), context: context)
+        DoseSync.replace(logs, undos, with: after, slot: DoseSlot(med: med.id, time: scheduled), context: context)
         // Running out soon: put it on the shopping list once.
-        if action == .take, med.wentLow(from: had) { Shopping.add(med.name, context: context) }
+        if after.isTaken, med.wentLow(from: had) { Shopping.add(med.name, context: context) }
         try? context.save()
         MedNotifier.reschedule(context: context)
-        return true
     }
 
     /// Whatever you added last time for this medicine; packs are usually the same size.

@@ -14,7 +14,7 @@ enum Shopping {
     static func add(_ name: String, context: ModelContext) -> Bool { entry(name, context: context) != nil }
 
     /// The same, with the entry it made; nil when it was already there.
-    static func entry(_ name: String, context: ModelContext) -> CaptureItem? {
+    static func entry(_ name: String, id: UUID = UUID(), context: ModelContext) -> CaptureItem? {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return nil }
         let open = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { !$0.done }))) ?? []
@@ -24,6 +24,7 @@ enum Shopping {
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>())) ?? []
         let key = lists.contains { $0.key == listKey } ? listKey : CaptureBucket.inbox.rawValue
         let item = CaptureItem(text: line(for: n), list: key)
+        item.id = id
         context.insert(item)
         try? context.save()
         return item

@@ -25,10 +25,18 @@ enum SayDoer {
     static func stock(_ id: UUID, _ c: ModelContext) -> CabinetItem? { one(FetchDescriptor(predicate: #Predicate<CabinetItem> { $0.id == id }), c) }
 
     /// `beside`: what the same sentence has already logged. Its exercises make one workout.
-    static func perform(_ action: SayAction, said: Date, beside: [SayRef] = [], context: ModelContext) -> Result {
+    /// `tapped`: you chose it just now, so it is the latest word. Otherwise it is as old as the
+    /// sentence, and what was undone since stays undone. `id`: of the record it makes, so that one
+    /// already made is found again. `before`: the count it started from, when it may have been done.
+    static func perform(_ action: SayAction, said: Date, tapped: Bool = false, id record: UUID = UUID(), before: Int? = nil, beside: [SayRef] = [], context: ModelContext) -> Result {
         switch action {
         case let .meal(title, slot, date, eaten):
+            if let made = meal(record, context) {
+                if made.nutrition == MealNutrition() { estimate(made, context) }
+                return .done(.meal(record))
+            }
             let m = Meal(title: title, slot: slot, date: date, eaten: eaten)
+            m.id = record
             m.servings = max(1, one(FetchDescriptor<MealProfile>(), context)?.people ?? 1)
             context.insert(m)
             guard save(context) else { return .failed }
@@ -42,27 +50,33 @@ enum SayDoer {
             return .done(.mealEaten(id, was: was))
         case let .dose(id, time, at, what):
             guard let med = Self.med(id, context) else { return .failed }
-            let before = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.scheduledFor == time })
-            let wasTaken = before?.takenAt != nil
+            let mark = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.scheduledFor == time })
+            let wasTaken = mark?.takenAt, wasSkipped = wasTaken == nil && mark?.skipped == true
             // Marked meanwhile, by a widget or on another device: never a second time.
-            if what == .take, wasTaken { return .already("Already marked taken") }
+            if what == .take, wasTaken != nil { return .already("Already marked taken") }
             let tap: MedActions.Action = switch what {
             case .take: .take
             case .skip: .skip
             case .undo: .undo
             }
-            // Refused when the dose was undone after the time said: then this is the later word.
+            // Refused when the dose was changed after `at`. Whether this is the later word depends on
+            // when it was said: a sentence read an hour later must not bring back what you undid.
             guard MedActions.apply(tap, med: med, scheduled: time, when: at, context: context)
-                    || MedActions.apply(tap, med: med, scheduled: time, context: context) else { return .already("Nothing changed") }
-            return .done(.dose(med: id, time: time, what, wasTaken: wasTaken))
+                    || MedActions.apply(tap, med: med, scheduled: time, when: tapped ? .now : said, context: context) else {
+                return .already(what == .skip && wasSkipped ? "Already marked skipped" : "Changed in Meds after you said this, so it stays as it is")
+            }
+            return .done(.dose(med: id, time: time, what, wasTaken: wasTaken, wasSkipped: wasSkipped))
         case let .workout(w):
-            return workout(w, beside: beside, context: context)
+            return workout(w, id: record, beside: beside, context: context)
         case let .body(kind, value, value2, date):
+            if reading(record, context) != nil { return .done(.body(record)) }
             let r = BodyReading(kind: kind, value: value, value2: value2, date: date)
+            r.id = record
             context.insert(r)
             return save(context) ? .done(.body(r.id)) : .failed
         case let .habit(id, day):
-            guard HabitSync.set(id, day: day, done: true, context: context) else { return .failed }
+            guard HabitSync.set(id, day: day, done: true, when: tapped ? .now : said, context: context) else { return .failed }
+            guard isTicked(id, day, context) else { return .already("Unticked after you said this, so it stays that way") }
             HabitNotifier.reschedule(context: context)
             return .done(.habit(id, day: day))
         case let .bill(id, due, paidAt):
@@ -73,7 +87,8 @@ enum SayDoer {
             syncCalendar(context)
             return .done(.bill(id, due: due))
         case let .shopping(name):
-            guard let item = Shopping.entry(name, context: context) else { return .already("Already on the shopping list") }
+            if item(record, context) != nil { return .done(.item(record)) }
+            guard let item = Shopping.entry(name, id: record, context: context) else { return .already("Already on the shopping list") }
             return .done(.item(item.id))
         case let .gotIt(ids):
             let items = ids.compactMap { item($0, context) }.filter { !$0.done }
@@ -83,8 +98,10 @@ enum SayDoer {
             CaptureNotifier.reschedule(context: context)
             return .done(.gotIt(items.map(\.id)))
         case let .note(text, list, remindAt):
+            if item(record, context) != nil { return .done(.item(record)) }
             let lists = (try? context.fetch(FetchDescriptor<CaptureList>())) ?? []
             let note = CaptureItem(text: text, list: lists.contains { $0.key == list } ? list : CaptureBucket.inbox.rawValue)
+            note.id = record
             note.createdAt = said
             // Its time may have passed while the question was open.
             note.remindAt = remindAt.flatMap { $0 > .now ? $0 : nil }
@@ -93,7 +110,9 @@ enum SayDoer {
             CaptureNotifier.reschedule(context: context)
             return .done(.item(note.id))
         case let .countdown(title, date, since, yearly):
+            if countdown(record, context) != nil { return .done(.countdown(record)) }
             let c = Countdown(title: title, date: yearly ? CountdownLogic.nextYearly(date) : date, since: since, symbol: CountdownLogic.symbol(for: title))
+            c.id = record
             c.yearly = yearly && !since
             context.insert(c)
             return save(context) ? .done(.countdown(c.id)) : .failed
@@ -104,12 +123,14 @@ enum SayDoer {
             return save(context) ? .done(.sinceAgain(id, was: was)) : .failed
         case let .stock(id, by):
             guard let i = stock(id, context) else { return .failed }
-            let before = i.quantity
+            if let before, i.quantity != before { return .done(.stock(id, by: by)) }
+            let had = i.quantity
             CabinetActions.change(i, by: by, context: context)
             CabinetNotifier.reschedule(context: context)
-            return .done(.stock(id, by: i.quantity - before))
+            return .done(.stock(id, by: i.quantity - had))
         case let .refill(id, by):
             guard let m = med(id, context) else { return .failed }
+            if let before, m.stock != before { return .done(.refill(id, by: by)) }
             MedActions.refill(m, by: by, context: context)
             return .done(.refill(id, by: by))
         }
@@ -126,10 +147,13 @@ enum SayDoer {
             guard let m = meal(id, context) else { return false }
             MealActions.markNotEaten(m, planned: was, context: context)
             return true
-        case let .dose(id, time, what, wasTaken):
+        case let .dose(id, time, _, wasTaken, wasSkipped):
             guard let med = Self.med(id, context) else { return false }
-            if what != .undo { MedActions.apply(.undo, med: med, scheduled: time, context: context) }
-            if wasTaken { MedActions.apply(.take, med: med, scheduled: time, context: context) }
+            if let wasTaken {
+                MedActions.takenAgain(wasTaken, med: med, scheduled: time, context: context)
+            } else {
+                MedActions.apply(wasSkipped ? .skip : .undo, med: med, scheduled: time, context: context)
+            }
             return true
         case let .workout(id, exercise, sets):
             return undoWorkout(id, exercise, sets, context)
@@ -177,16 +201,45 @@ enum SayDoer {
         }
     }
 
-    /// Whether what a row logged is still there: it can be deleted in its own form.
-    static func exists(_ ref: SayRef, context: ModelContext) -> Bool {
+    /// Whether what a row logged still stands. It can be deleted in its own form, or undone in its
+    /// own module or on another device: then the card must not go on saying it's logged.
+    static func stands(_ ref: SayRef, context: ModelContext) -> Bool {
         switch ref {
-        case let .meal(id): meal(id, context) != nil
-        case let .workout(id, _, _): session(id, context) != nil
-        case let .body(id): reading(id, context) != nil
-        case let .item(id): item(id, context) != nil
-        case let .countdown(id): countdown(id, context) != nil
-        case .mealEaten, .dose, .habit, .bill, .gotIt, .sinceAgain, .stock, .refill: true
+        case let .meal(id): return meal(id, context) != nil
+        case let .mealEaten(id, _): return meal(id, context)?.eaten == true
+        case let .dose(id, time, what, _, _):
+            let mark = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.scheduledFor == time })
+            switch what {
+            case .take: return mark?.takenAt != nil
+            case .skip: return mark?.takenAt == nil && mark?.skipped == true
+            case .undo: return mark?.takenAt == nil
+            }
+        case let .workout(id, exercise, _): return session(id, context)?.sets.contains { $0.exerciseID == exercise } == true
+        case let .body(id): return reading(id, context) != nil
+        case let .habit(id, day): return isTicked(id, day, context)
+        case let .bill(id, due):
+            guard let item = bill(id, context) else { return false }
+            return item.rule.isPaid(due, by: item.paidCycle)
+        case let .item(id): return item(id, context) != nil
+        case let .gotIt(ids): return ids.contains { item($0, context)?.done == true }
+        case let .countdown(id): return countdown(id, context) != nil
+        case let .sinceAgain(id, _): return countdown(id, context) != nil
+        case let .stock(id, _): return stock(id, context) != nil
+        case let .refill(id, _): return med(id, context) != nil
         }
+    }
+
+    /// How many there are of what an action only counts, noted before it is carried out.
+    static func count(for action: SayAction, context: ModelContext) -> Int? {
+        switch action {
+        case let .stock(id, _): return stock(id, context)?.quantity
+        case let .refill(id, _): return med(id, context)?.stock
+        default: return nil
+        }
+    }
+
+    private static func isTicked(_ id: UUID, _ day: Date, _ context: ModelContext) -> Bool {
+        HabitCheck.standing(from: day, context: context).contains { $0.habitID == id && $0.day == day }
     }
 
     private static func save(_ context: ModelContext) -> Bool {
@@ -212,8 +265,12 @@ enum SayDoer {
         ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)
     }
 
-    private static func workout(_ w: SayWorkout, beside: [SayRef], context: ModelContext) -> Result {
+    private static func workout(_ w: SayWorkout, id record: UUID, beside: [SayRef], context: ModelContext) -> Result {
         guard let exercise = ExerciseLibrary.exercise(w.exerciseID) else { return .failed }
+        let ids = (0..<max(1, w.sets)).map { nth(record, $0) }
+        let since = w.end.addingTimeInterval(-2 * 86_400)
+        let near = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.startedAt >= since }))) ?? []
+        if let made = near.first(where: { $0.sets.contains { $0.id == ids[0] } }) { return .done(.workout(made.id, exercise: w.exerciseID, sets: ids)) }
         let mates = beside.compactMap { ref -> WorkoutSession? in
             if case let .workout(id, _, _) = ref { return Self.session(id, context) } else { return nil }
         }
@@ -226,7 +283,7 @@ enum SayDoer {
                 // Finished meanwhile: on its own, then.
                 var alone = w
                 alone.intoOpen = false
-                return workout(alone, beside: beside, context: context)
+                return workout(alone, id: record, beside: beside, context: context)
             }
             session = first
         } else if let mate = mates.first(where: { $0.finishedAt == w.end }) {
@@ -245,8 +302,9 @@ enum SayDoer {
         }
         let start = session.sets(for: w.exerciseID).count
         var added: [LoggedSet] = []
-        for i in 0..<max(1, w.sets) {
+        for i in ids.indices {
             let set = LoggedSet(exerciseID: w.exerciseID, index: start + i, weight: w.weight, reps: w.reps)
+            set.id = ids[i]
             set.distanceKm = w.km
             set.incline = w.incline
             set.done = true
@@ -261,6 +319,13 @@ enum SayDoer {
             if isNew { HealthWorkouts.save(item) } else if item != old { HealthWorkouts.replace(item) }
         }
         return .done(.workout(session.id, exercise: w.exerciseID, sets: added.map(\.id)))
+    }
+
+    /// The ids of an exercise's sets follow from the row's own.
+    private static func nth(_ id: UUID, _ i: Int) -> UUID {
+        var u = id.uuid
+        u.15 = u.15 &+ UInt8(truncatingIfNeeded: i)
+        return UUID(uuid: u)
     }
 
     /// When each set ended, as for a workout logged afterwards by hand.

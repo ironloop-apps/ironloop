@@ -31,6 +31,7 @@ final class SayEngine {
     @ObservationIgnored private var withSiri: Set<UUID> = []
     /// What became an ordinary note while Siri was waiting, by sentence: she answers as she always did.
     @ObservationIgnored private var plain: [UUID: UUID] = [:]
+    @ObservationIgnored private var recovered = false
     @ObservationIgnored private var sending = false
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private let network = NWPathMonitor()
@@ -58,6 +59,7 @@ final class SayEngine {
 
     /// Never call it with a card number in it: `CaptureRules.looksLikeCardNumber` comes first.
     func send(_ text: String, siri: Bool = false) -> Sent {
+        recover()
         if SayShelf.isCancel(text), let reply = cancelLast() { return .answered(reply) }
         guard Self.isOn, text.count <= Self.longest else {
             return .note(note(text, said: .now, promised: siri))
@@ -73,6 +75,7 @@ final class SayEngine {
     /// Everything not read yet, oldest first. Runs when the app comes forward, when the network does,
     /// and on background refresh.
     func sendWaiting() async {
+        check()
         guard !sending else { return }
         sending = true
         defer { sending = false }
@@ -141,6 +144,7 @@ final class SayEngine {
 
     /// The answer came while the app was closed, and iOS woke it up with it.
     func arrived(id: String, data: Data) {
+        recover()
         guard let s = sayings.first(where: { $0.answerID == id }), running[s.id] == nil,
               let read: SayRead = try? ServerAPI.decodeResponse(data: data, statusCode: 200) else { return }
         finish(s.id, read)
@@ -150,31 +154,44 @@ final class SayEngine {
         // One answer is acted on once, however often it arrives.
         guard var s = saying(id), s.phase != .done else { return }
         let now = Date()
-        var rows = SayPlan.rows(read, SaySource.facts(s, context: context, now: now))
-        for i in rows.indices where rows[i].state == .sure {
-            let beside = rows.compactMap(\.ref)
-            write(&rows[i], said: s.at, beside: beside)
+        let rows = SayPlan.rows(read, SaySource.facts(s, context: context, now: now))
+        let note = s.noteID
+        s.rows = rows.map { r in
+            var r = r
+            if r.state == .sure, let action = r.action { r.before = SayDoer.count(for: action, context: context) }
+            return r
         }
-        // It was kept as a note until now.
-        if let note = s.noteID, !rows.isEmpty { _ = SayDoer.undo(.item(note), context: context) }
-        s.rows = rows
         s.late = SayPlan.isLate(said: s.at, now: now)
         s.phase = .done
         s.doneAt = now
         s.answerID = nil
         s.noteID = nil
         s.busy = nil
+        // On file first, see `SayRow.State.sure`.
         change(id) { $0 = s }
+        settle(id, tapped: false)
+        // It was kept as a note until now.
+        if let note, !rows.isEmpty { _ = SayDoer.undo(.item(note), context: context) }
         // Now, not after the save debounce: the app may be asleep again by then.
         WidgetSync.refresh()
-        if !withSiri.contains(id) { SayNotifier.ask(rows) }
+        if !withSiri.contains(id) { SayNotifier.ask(saying(id)?.rows ?? []) }
     }
 
     // MARK: The card
 
-    private func write(_ row: inout SayRow, said: Date, beside: [SayRef]) {
-        guard let action = row.action else { return }
-        switch SayDoer.perform(action, said: said, beside: beside, context: context) {
+    /// Writes every row that is certain. They are on file by now.
+    private func settle(_ card: UUID, tapped: Bool, again: Bool = false) {
+        guard var s = saying(card) else { return }
+        for i in s.rows.indices where s.rows[i].state == .sure {
+            let beside = s.rows.compactMap(\.ref)
+            write(&s.rows[i], said: s.at, tapped: tapped, again: again, beside: beside)
+        }
+        change(card) { $0.rows = s.rows }
+    }
+
+    private func write(_ row: inout SayRow, said: Date, tapped: Bool, again: Bool, beside: [SayRef]) {
+        guard let action = row.action else { return row.state = .failed }
+        switch SayDoer.perform(action, said: said, tapped: tapped, id: row.record ?? row.id, before: again ? row.before : nil, beside: beside, context: context) {
         case .done(let ref):
             row.ref = ref
             row.state = .logged
@@ -186,6 +203,15 @@ final class SayEngine {
             row.state = .failed
             row.detail = "Couldn't be saved. Try it in its own section."
         }
+        row.before = nil
+    }
+
+    /// iOS closed the app in the middle of writing: the rest of the card is written now, and what was
+    /// written already is recognised.
+    private func recover() {
+        guard !recovered else { return }
+        recovered = true
+        for s in sayings where s.rows.contains(where: { $0.state == .sure }) { settle(s.id, tapped: false, again: true) }
     }
 
     private func onRow(_ card: UUID, _ row: UUID, _ work: (inout SayRow, Saying) -> Void) {
@@ -197,14 +223,17 @@ final class SayEngine {
     }
 
     func choose(_ choice: SayRow.Choice, row: UUID, in card: UUID) {
-        onRow(card, row) { r, s in
+        onRow(card, row) { r, _ in
             guard r.state == .asking else { return }
             r.action = choice.action
             r.detail = choice.detail
             if let name = choice.name { r.title = name }
             if case .note = choice.action { r.area = "lists" }
-            write(&r, said: s.at, beside: s.rows.compactMap(\.ref))
+            r.before = SayDoer.count(for: choice.action, context: context)
+            r.state = .sure
         }
+        settle(card, tapped: true)
+        WidgetSync.refresh()
     }
 
     /// "Don't log".
@@ -228,10 +257,15 @@ final class SayEngine {
     }
 
     func putBack(_ row: UUID, in card: UUID) {
-        onRow(card, row) { r, s in
-            guard r.state == .undone else { return }
-            write(&r, said: s.at, beside: s.rows.compactMap(\.ref))
+        onRow(card, row) { r, _ in
+            guard r.state == .undone, let action = r.action else { return }
+            // A record of its own: the undone one may still be on its way out on the other device.
+            r.record = UUID()
+            r.before = SayDoer.count(for: action, context: context)
+            r.state = .sure
         }
+        settle(card, tapped: true)
+        WidgetSync.refresh()
     }
 
     /// Something old, and all of it is right.
@@ -246,10 +280,11 @@ final class SayEngine {
         }
     }
 
-    /// Deleted in its own form: the card doesn't go on saying it's logged.
+    /// Deleted in its own form, or undone in its own module: the card doesn't go on saying it's logged.
     func check() {
+        recover()
         for s in sayings {
-            for r in s.rows where r.state == .logged && r.ref.map({ !SayDoer.exists($0, context: context) }) == true {
+            for r in s.rows where r.state == .logged && r.ref.map({ !SayDoer.stands($0, context: context) }) == true {
                 onRow(s.id, r.id) { r, _ in
                     r.ref = nil
                     r.state = .undone

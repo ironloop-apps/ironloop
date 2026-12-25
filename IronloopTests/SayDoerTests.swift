@@ -69,6 +69,108 @@ final class SayDoerTests: XCTestCase {
         XCTAssertTrue(DoseLog.standing(context: c).isEmpty)
     }
 
+    private func dueNow(_ c: ModelContext) throws -> (Medication, Date) {
+        let now = Date(), minute = Calendar.current.dateComponents([.hour, .minute], from: now)
+        let med = Medication(name: "Vitamin D3", times: [(minute.hour ?? 0) * 60 + (minute.minute ?? 0)])
+        med.stock = 10
+        med.startDate = now.addingTimeInterval(-86_400 * 30)
+        med.createdAt = med.startDate
+        c.insert(med)
+        try c.save()
+        return (med, try XCTUnwrap(med.schedule.doses(on: now).first))
+    }
+
+    private func standing(_ c: ModelContext) -> DoseLog? { DoseLog.counting(DoseLog.standing(context: c)) }
+
+    /// Said at nine, undone in Meds at half past, read at ten: the undo is the later word. Only a tap
+    /// now is later still.
+    func testWhatWasUndoneSinceStaysUndone() throws {
+        let c = try makeContext(), (med, time) = try dueNow(c), now = Date()
+        let said = now.addingTimeInterval(-3600)
+        MedActions.apply(.take, med: med, scheduled: time, when: now.addingTimeInterval(-2400), context: c)
+        MedActions.apply(.undo, med: med, scheduled: time, when: now.addingTimeInterval(-1800), context: c)
+        for at in [said, said.addingTimeInterval(-600)] {
+            guard case .already = SayDoer.perform(.dose(med: med.id, time: time, at: at, .take), said: said, context: c) else { return XCTFail("marked over a later undo") }
+        }
+        XCTAssertNil(standing(c))
+        XCTAssertEqual(med.stock, 10)
+        guard case .done = SayDoer.perform(.dose(med: med.id, time: time, at: said, .take), said: said, tapped: true, context: c) else { return XCTFail("a tap counts") }
+        XCTAssertNotNil(standing(c)?.takenAt)
+
+        // The same for a habit.
+        let habit = Habit(name: "Read"), day = Calendar.current.startOfDay(for: now)
+        c.insert(habit)
+        HabitSync.set(habit.id, day: day, done: true, when: now.addingTimeInterval(-2400), context: c)
+        HabitSync.set(habit.id, day: day, done: false, when: now.addingTimeInterval(-1800), context: c)
+        guard case .already = SayDoer.perform(.habit(id: habit.id, day: day), said: said, context: c) else { return XCTFail("ticked over a later untick") }
+        XCTAssertTrue(HabitCheck.standing(context: c).isEmpty)
+        guard case .done = SayDoer.perform(.habit(id: habit.id, day: day), said: said, tapped: true, context: c) else { return XCTFail("a tap counts") }
+    }
+
+    /// Undo brings back how it was, not just an open dose.
+    func testUndoRestoresWhatWasThereBefore() throws {
+        let c = try makeContext(), (med, time) = try dueNow(c)
+        let first = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 1200).rounded(.down))
+        MedActions.apply(.take, med: med, scheduled: time, when: first, context: c)
+        XCTAssertEqual(med.stock, 9)
+        let skip = try write(.dose(med: med.id, time: time, at: .now, .skip), c)
+        XCTAssertEqual(standing(c)?.skipped, true)
+        XCTAssertEqual(med.stock, 10)
+        XCTAssertTrue(SayDoer.stands(skip, context: c))
+        XCTAssertTrue(SayDoer.undo(skip, context: c))
+        XCTAssertEqual(standing(c)?.takenAt, first)
+        XCTAssertEqual(med.stock, 9)
+        // And another device tidying up later agrees.
+        DoseSync.settle(context: c, imported: true)
+        XCTAssertEqual(standing(c)?.takenAt, first)
+        XCTAssertEqual(med.stock, 9)
+
+        MedActions.apply(.skip, med: med, scheduled: time, context: c)
+        let take = try write(.dose(med: med.id, time: time, at: .now, .take), c)
+        XCTAssertTrue(SayDoer.undo(take, context: c))
+        XCTAssertNil(standing(c)?.takenAt)
+        XCTAssertEqual(standing(c)?.skipped, true)
+        XCTAssertEqual(med.stock, 10)
+    }
+
+    func testTheCardNoticesWhatWasUndoneElsewhere() throws {
+        let c = try makeContext(), (med, time) = try dueNow(c)
+        let ref = try write(.dose(med: med.id, time: time, at: .now, .take), c)
+        XCTAssertTrue(SayDoer.stands(ref, context: c))
+        MedActions.apply(.undo, med: med, scheduled: time, when: .now.addingTimeInterval(2), context: c)
+        XCTAssertFalse(SayDoer.stands(ref, context: c))
+        let bill = DueItem(kind: .renewal, name: "Domain")
+        bill.date = Calendar.current.startOfDay(for: .now)
+        c.insert(bill)
+        let paid = try write(.bill(id: bill.id, due: bill.current().due, paidAt: .now), c)
+        XCTAssertTrue(SayDoer.stands(paid, context: c))
+        DueActions.markUnpaid(bill, due: Calendar.current.startOfDay(for: .now), context: c)
+        XCTAssertFalse(SayDoer.stands(paid, context: c))
+    }
+
+    /// iOS closed the app after the records were written and before the card was: the same rows again.
+    func testWrittenTwiceIsThereOnce() throws {
+        let c = try makeContext(), end = Date(), row = UUID()
+        let soap = CabinetItem(kind: .home, name: "Dish soap", quantity: 2)
+        c.insert(soap)
+        let squats = SayWorkout(exerciseID: "goblet-squat", reps: 10, sets: 3, weight: 16, end: end, duration: 450)
+        let once: [SayAction] = [.workout(squats), .meal(title: "Poha", slot: .breakfast, date: end, eaten: true), .body(.weight, 73.2, nil, date: end), .shopping("eggs"),
+                                 .note(text: "Door", list: "inbox", remindAt: nil), .countdown(title: "Goa", date: end, since: false, yearly: false)]
+        for a in once {
+            guard case .done(let first) = SayDoer.perform(a, said: end, id: row, context: c), case .done(let second) = SayDoer.perform(a, said: end, id: row, before: nil, context: c) else { return XCTFail("\(a)") }
+            XCTAssertEqual(first, second)
+        }
+        XCTAssertEqual(try c.fetchCount(FetchDescriptor<WorkoutSession>()), 1)
+        XCTAssertEqual(try c.fetch(FetchDescriptor<WorkoutSession>()).first?.sets.count, 3)
+        XCTAssertEqual(try c.fetchCount(FetchDescriptor<Meal>()), 1)
+        XCTAssertEqual(try c.fetchCount(FetchDescriptor<BodyReading>()), 1)
+        // What is only counted goes by the number it started from.
+        let less = SayAction.stock(id: soap.id, by: -1), before = SayDoer.count(for: less, context: c)
+        XCTAssertEqual(before, 2)
+        for _ in 0..<2 { guard case .done = SayDoer.perform(less, said: end, before: before, context: c) else { return XCTFail() } }
+        XCTAssertEqual(soap.quantity, 1)
+    }
+
     func testExercisesOfOneSentenceAreOneWorkout() throws {
         let c = try makeContext(), end = Date()
         let walk = SayWorkout(exerciseID: "db.Walking_Treadmill", reps: 20, km: 1.9, end: end, duration: 1200)
@@ -154,7 +256,7 @@ final class SayDoerTests: XCTestCase {
         XCTAssertNil(item.remindAt, "its time has passed")
         XCTAssertNil(item.unsorted, "already read: not sorted again")
         XCTAssertTrue(SayDoer.undo(note, context: c))
-        XCTAssertFalse(SayDoer.exists(note, context: c))
+        XCTAssertFalse(SayDoer.stands(note, context: c))
     }
 
     /// Everything from the database to the decision.

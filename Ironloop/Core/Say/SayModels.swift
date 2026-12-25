@@ -92,7 +92,8 @@ struct SayWorkout: Codable, Equatable {
 enum SayRef: Codable, Equatable {
     case meal(UUID)
     case mealEaten(UUID, was: Date)
-    case dose(med: UUID, time: Date, SayAction.Dose, wasTaken: Bool)
+    /// With how it was before, so that Undo brings that back and not just an open dose.
+    case dose(med: UUID, time: Date, SayAction.Dose, wasTaken: Date?, wasSkipped: Bool)
     case workout(UUID, exercise: String, sets: [UUID])
     case body(UUID)
     case habit(UUID, day: Date)
@@ -108,7 +109,8 @@ enum SayRef: Codable, Equatable {
 /// One line on the card.
 struct SayRow: Codable, Equatable, Identifiable {
     enum State: String, Codable {
-        /// Certain, and about to be written.
+        /// Certain, and about to be written. On file before that happens: if iOS closes the app in
+        /// between, it is looked up whether it was written, and not written twice.
         case sure
         case logged
         /// Not logged: one of `choices` has to be picked first.
@@ -140,6 +142,10 @@ struct SayRow: Codable, Equatable, Identifiable {
     var question = ""
     var choices: [Choice] = []
     var ref: SayRef?
+    /// The id of the record this makes; its own once it was undone and put back.
+    var record: UUID?
+    /// How many there were before, for what is only counted.
+    var before: Int?
 
     /// Only waiting for your OK because it was said long ago.
     var isHeldBack: Bool { state == .asking && question == Self.stillLog }

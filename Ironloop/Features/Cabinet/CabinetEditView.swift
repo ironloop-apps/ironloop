@@ -202,8 +202,7 @@ struct CabinetEditView: View {
         if !r.category.isEmpty { category = r.category }
         if let q = r.quantity, q > 0 {
             quantity = q
-            // A quarter of the pack; a single bottle or bag warns only when it runs out.
-            lowAt = q >= 4 ? q / 4 : 0
+            lowAt = CabinetLogic.firstWarning(quantity: q)
         }
         if !r.unit.isEmpty { unit = r.unit }
         if let date = MedScanLogic.expiryDate(r.expiry) {

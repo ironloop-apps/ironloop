@@ -122,6 +122,7 @@ struct CaptureView: View {
     @State private var opened: Module?
     @State private var form: SayForm?
     @State private var workout: WorkoutSession?
+    @State private var puttingAway = false
     @FocusState private var typing: Bool
 
     private let tint = Color.pink
@@ -148,6 +149,7 @@ struct CaptureView: View {
             .sheet(item: $form, onDismiss: { engine.check() }) { SayFormView(form: $0) }
             .fullScreenCover(item: $workout, onDismiss: { engine.check() }) { WorkoutView(session: $0, history: history) }
             .navigationDestination(item: $opened) { ModuleScreen(module: $0) }
+            .groceries(isPresented: $puttingAway)
             .sensoryFeedback(.success, trigger: engine.logged)
             .onAppear {
                 SayNotifier.clear()
@@ -261,6 +263,7 @@ struct CaptureView: View {
                 ForEach(SayShelf.visible(engine.sayings)) { s in
                     SayCard(saying: s, close: { close(s) }) { open($0, of: s) }
                 }
+                afterShop
                 RemindersOffNote(plain: true)
                 if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) { PermissionNote(kind: .notifications, plain: true) }
                 if shown.isEmpty {
@@ -305,6 +308,17 @@ struct CaptureView: View {
             // What was just sent shows at once, however far down the list you were.
             .onChange(of: engine.sayings.last?.id) { _, id in
                 if let id { withAnimation { proxy.scrollTo(id, anchor: .top) } }
+            }
+        }
+    }
+
+    /// Only on the Shopping list, where you are when you come home with the bags.
+    @ViewBuilder
+    private var afterShop: some View {
+        if selected == Shopping.listKey {
+            GroceriesRow {
+                Keyboard.close()
+                puttingAway = true
             }
         }
     }

@@ -550,6 +550,40 @@ final class ScreenshotTests: XCTestCase {
         snap("99z-say-cancelled")
     }
 
+    /// A receipt becomes one list: things ticked off and restocked, new ones only offered. One Undo.
+    func testGroceriesByPhoto() {
+        app.open(URL(string: "ironloop://capture/shopping")!)
+        XCTAssertTrue(app.staticTexts["Buy Milk"].waitForExistence(timeout: 8), "shopping list not shown")
+        tap("groceries.open")
+        XCTAssertTrue(app.buttons["scan.read"].waitForExistence(timeout: 5), "scanner did not open")
+        snap("99g-groceries-photo")
+        tap("scan.read")
+        XCTAssertTrue(app.buttons["groceries.putAway"].waitForExistence(timeout: 8), "nothing to confirm")
+        XCTAssertTrue(app.buttons["groceries.row.Toor dal"].isSelected, "restock not ticked")
+        XCTAssertFalse(app.buttons["groceries.row.Aashirvaad atta 5 kg"].isSelected, "something new must be asked for")
+        snap("99h-groceries-confirm")
+        XCTAssertTrue(reveal("groceries.row.Aashirvaad atta 5 kg"), "new thing not offered")
+        tap("groceries.row.Aashirvaad atta 5 kg")
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Also bought (2)'")).firstMatch.tap()
+        app.swipeUp()
+        snap("99i-groceries-more")
+        tap("groceries.putAway")
+        XCTAssertTrue(app.buttons["groceries.undo"].waitForExistence(timeout: 5), "not put away")
+        XCTAssertTrue(app.staticTexts["4 restocked · 2 off your list · 1 new"].exists, "summary is wrong")
+        XCTAssertTrue(app.buttons["groceries.dinner.Dal tadka"].waitForExistence(timeout: 5), "own recipe not offered for dinner")
+        tap("groceries.plan.Dal tadka")
+        snap("99j-groceries-done")
+        tap("groceries.undo")
+        XCTAssertTrue(app.buttons["groceries.putAway"].waitForExistence(timeout: 5), "undo did not go back to the list")
+        tap("groceries.putAway")
+        tap("groceries.done")
+        XCTAssertTrue(app.buttons["groceries.undoLast"].waitForExistence(timeout: 5), "undo gone with the sheet")
+        XCTAssertFalse(app.staticTexts["Buy Milk"].exists, "milk still on the list")
+        snap("99k-groceries-list-after")
+        tap("groceries.undoLast")
+        XCTAssertTrue(app.staticTexts["Buy Milk"].waitForExistence(timeout: 3), "milk did not come back")
+    }
+
     /// Scrolls the card until a row's button is on screen, up first and then down.
     private func reveal(_ id: String) -> Bool {
         let e = app.buttons.matching(identifier: id).firstMatch

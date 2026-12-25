@@ -34,8 +34,8 @@ targets:
         NSFaceIDUsageDescription: Unlock your document vault.
         NSCalendarsFullAccessUsageDescription: Add bill and renewal reminders to your calendar.
         NSCalendarsWriteOnlyAccessUsageDescription: Add bill and renewal reminders to your calendar.
-        NSCameraUsageDescription: Scan documents into your vault and photograph medicine packs.
-        NSPhotoLibraryUsageDescription: Import documents, medicine pack photos and exercise photos.
+        NSCameraUsageDescription: Scan documents into your vault, and photograph medicine packs and shopping receipts.
+        NSPhotoLibraryUsageDescription: Import documents, medicine pack photos, shopping receipts and exercise photos.
         NSMicrophoneUsageDescription: Dictate quick-capture notes.
         NSSpeechRecognitionUsageDescription: Turn quick-capture dictation into text.
         NSLocationWhenInUseUsageDescription: Show air quality and weather for your area. Your location is rounded to about 10 km before it is used.

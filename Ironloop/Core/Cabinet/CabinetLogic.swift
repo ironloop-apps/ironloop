@@ -19,6 +19,9 @@ enum CabinetLogic {
         return quantity <= lowAt
     }
 
+    /// When a new item starts to warn: at a quarter of it; a single bottle or bag when it runs out.
+    static func firstWarning(quantity: Int) -> Int { quantity >= 4 ? quantity / 4 : 0 }
+
     /// Case-insensitive match on name, category, what it's for, location and notes.
     static func matches(_ query: String, name: String, category: String, usedFor: String, location: String, notes: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()

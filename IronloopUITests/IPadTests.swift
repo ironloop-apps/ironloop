@@ -91,6 +91,23 @@ final class IPadTests: XCTestCase {
         }
     }
 
+    /// The shopping, put away from the Home cabinet.
+    func testGroceriesByPhoto() {
+        sidebar("sidebar.homeCabinet")
+        element("cabinet.groceries", timeout: 5)?.tap()
+        XCTAssertTrue(app.buttons["scan.read"].waitForExistence(timeout: 5), "scanner did not open")
+        app.buttons["scan.read"].tap()
+        XCTAssertTrue(app.buttons["groceries.putAway"].waitForExistence(timeout: 8), "nothing to confirm")
+        snap("ipad-27-groceries-confirm")
+        app.buttons["groceries.putAway"].tap()
+        XCTAssertTrue(app.buttons["groceries.undo"].waitForExistence(timeout: 5), "not put away")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-28-groceries-done-portrait")
+        app.buttons["groceries.done"].tap()
+        XCTAssertTrue(app.buttons["groceries.undoLast"].waitForExistence(timeout: 5), "undo gone with the sheet")
+        snap("ipad-29-cabinet-after")
+    }
+
     /// A finished workout with a treadmill walk in it, opened from history.
     func testTreadmillInHistory() {
         XCTAssertNotNil(element("home.gym", timeout: 8), "Home tiles missing")

@@ -14,6 +14,7 @@ struct CabinetView: View {
     @State private var adding = false
     @State private var throwing: CabinetItem?
     @State private var isFront = false
+    @State private var puttingAway = false
 
     private var tint: Color { kind.module.tint }
     private var items: [CabinetItem] { allItems.filter { $0.kindRaw == kind.rawValue } }
@@ -39,23 +40,10 @@ struct CabinetView: View {
     var body: some View {
         let _ = DayClock.shared.now
         ScrollView {
-            VStack(spacing: 18) {
-                if items.isEmpty && scheduledStock.isEmpty {
-                    emptyState
-                } else {
-                    if search.isEmpty && !attention.isEmpty { attentionCard }
-                    ForEach(categories, id: \.self) { category in
-                        section(category, filtered.filter { $0.category == category })
-                    }
-                    if search.isEmpty && !scheduledStock.isEmpty { scheduledSection }
-                    if !search.isEmpty && filtered.isEmpty {
-                        Text("Nothing matches “\(search)”.").foregroundStyle(.secondary).padding(.top, 40)
-                    }
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
-            .readableColumn()
+            content
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
+                .readableColumn()
         }
         .moduleBackground()
         .searchable(text: $search, isPresented: $searching, prompt: kind == .medical ? "Name or what it's for" : "Search")
@@ -63,15 +51,10 @@ struct CabinetView: View {
         .navigationTitle(kind.module.title)
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { adding = true } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add item")
-                    .accessibilityIdentifier("cabinet.add")
-            }
-        }
+        .toolbar { buttons }
         .sheet(isPresented: $adding) { CabinetEditView(kind: kind, item: nil) }
         .sheet(item: $editing) { CabinetEditView(kind: kind, item: $0) }
+        .groceries(isPresented: $puttingAway)
         .onAppear { isFront = true }
         .onDisappear { isFront = false }
         .focusedSceneValue(
@@ -86,6 +69,40 @@ struct CabinetView: View {
                 ? CommandAction(title: "Search \(kind.module.title.lowercased())") { SearchFocus.focus(isPresented: $searching) }
                 : nil
         )
+    }
+
+    private var content: some View {
+        VStack(spacing: 18) {
+            if items.isEmpty && scheduledStock.isEmpty {
+                emptyState
+            } else {
+                if kind == .home, search.isEmpty, let done = GroceryShelf.shared.recent() { Card { GroceriesUndoRow(receipt: done) } }
+                if search.isEmpty && !attention.isEmpty { attentionCard }
+                ForEach(categories, id: \.self) { category in
+                    section(category, filtered.filter { $0.category == category })
+                }
+                if search.isEmpty && !scheduledStock.isEmpty { scheduledSection }
+                if !search.isEmpty && filtered.isEmpty {
+                    Text("Nothing matches “\(search)”.").foregroundStyle(.secondary).padding(.top, 40)
+                }
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var buttons: some ToolbarContent {
+        if kind == .home {
+            ToolbarItem(placement: .primaryAction) {
+                Button { Keyboard.close(); puttingAway = true } label: { Image(systemName: "camera.viewfinder") }
+                    .accessibilityLabel("Put shopping away from a photo")
+                    .accessibilityIdentifier("cabinet.groceries")
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { adding = true } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Add item")
+                .accessibilityIdentifier("cabinet.add")
+        }
     }
 
     private var categories: [String] {
@@ -107,6 +124,10 @@ struct CabinetView: View {
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
+            if kind == .home {
+                Button("Start with a receipt", systemImage: "camera.viewfinder") { puttingAway = true }
+                    .font(.subheadline.weight(.medium))
+            }
         }
         .padding(.top, 60)
     }

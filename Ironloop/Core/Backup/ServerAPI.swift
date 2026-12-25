@@ -133,6 +133,17 @@ enum ServerAPI {
         ] as [String: Any], timeout: 90, kind: kind ?? (home ? .productScan : .medicineScan))
     }
 
+    /// What was bought, off a receipt, the shopping itself or an online order. The names of what the
+    /// cabinet and the shopping list hold go along, so it can say which of them a thing is.
+    static func scanGroceries(jpegs: [Data], stock: [String], shopping: [String], categories: [String]) async throws -> GroceryRead {
+        if testing { return GrocerySamples.read }
+        func short(_ all: [String]) -> [String] { all.prefix(GroceryLogic.mostNames).map { String($0.prefix(GroceryLogic.longestName)) } }
+        return try await post("v1/scan/groceries", [
+            "images": jpegs.prefix(GroceryLogic.mostPhotos).map { $0.base64EncodedString() },
+            "stock": short(stock), "shopping": short(shopping), "categories": short(categories),
+        ] as [String: Any], timeout: 100, kind: .groceryScan)
+    }
+
     /// What Claude read off a bill, policy, receipt or invoice.
     struct DueScan: Decodable, Equatable {
         var kind: String

@@ -18,6 +18,7 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
     case medicineScan
     case medCabinetScan
     case productScan
+    case groceryScan
     case dueScan
     case gymAdvice
     case captureSort
@@ -42,6 +43,7 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
         case .bodyReading: "Body reading"
         case .medicineScan, .medCabinetScan: "Medicine scan"
         case .productScan: "Product scan"
+        case .groceryScan: "Your shopping, ready to put away"
         case .dueScan: "Due scan"
         case .gymAdvice: "Gym coach"
         case .captureSort, .say: ""
@@ -58,7 +60,7 @@ enum AnswerKind: String, Codable, Equatable, Sendable {
         case .bodyReading: "body"
         case .medicineScan: "meds"
         case .medCabinetScan: "medCabinet"
-        case .productScan: "homeCabinet"
+        case .productScan, .groceryScan: "homeCabinet"
         case .dueScan: "dues"
         case .gymAdvice: "gym"
         case .captureSort, .say: ""

@@ -106,7 +106,7 @@ struct SayPlan {
     private init(_ facts: SayFacts, _ entries: [SayEntry]) {
         f = facts
         sentence = SayDoubt.Sentence(facts.sentence, entries)
-        taken = SayTaken(facts.sentence, names: facts.meds.map(Self.names))
+        taken = SayTaken(facts.sentence, names: facts.meds.map(Self.names), said: facts.said, calendar: facts.calendar)
     }
 
     static func rows(_ read: SayRead, _ facts: SayFacts) -> [SayRow] {
@@ -116,6 +116,7 @@ struct SayPlan {
             plan.entry = i
             return plan.rows(for: entries[i])
         }
+        rows = together(rows)
         if rows.isEmpty { rows = [plan.note(facts.sentence, list: nil)] }
         return isLate(said: facts.said, now: facts.now) ? rows.map(asksFirst) : rows
     }
@@ -283,9 +284,9 @@ struct SayPlan {
     private struct Slot { var med: SayFacts.Med; var time: Date }
 
     /// Words that mean everything due, and no medicine in particular.
-    private static let everything: Set<String> = SayTaken.every.union(["med", "supplements", "everything", "doses", "goliya", "davai"])
-    private static let single: Set<String> = SayTaken.one.subtracting(["med"]).union(["supplement"])
-    private static let vague: Set<String> = SayTaken.vague.union([
+    private static let everything: Set<String> = SayWords.every.union(["med", "supplements", "everything", "doses", "goliya", "davai"])
+    private static let single: Set<String> = SayWords.one.subtracting(["med"]).union(["supplement"])
+    private static let vague: Set<String> = SayWords.small.union(SayWords.mine).union(SayWords.I).union(SayWords.ofDay).union(SayWords.set("कल नाश्ते खाने")).union([
         "my", "all", "the", "of", "both", "sab", "saari", "sari", "saare", "meri", "mera", "mere", "apni", "apna", "morning", "evening", "night", "afternoon", "subah", "shaam", "sham", "raat", "dopahar", "ki", "ka", "ke", "wali", "wala",
         "today", "todays", "aaj", "yesterday", "yesterdays", "daily", "usual", "regular", "breakfast", "lunch", "dinner", "bedtime", "a", "one", "ek",
     ])
@@ -347,6 +348,8 @@ struct SayPlan {
         }
         // "Took 2", whether the server noticed or not.
         if e.amount == nil, let i = f.meds.firstIndex(where: { m in Self.names(m).contains { SayMatch.fit(said, $0) == .words } }), let n = taken.count(for: i) { e.amount = Double(n) }
+        // "My morning meds", when the server left out which.
+        if forAll, (e.time_words ?? "").isEmpty { e.time_words = taken.partOfDay }
         return sorted(e).map { proven($0, e) }
     }
 
@@ -354,14 +357,45 @@ struct SayPlan {
     /// back from the server can only lead to a question.
     private mutating func proven(_ row: SayRow, _ e: SayEntry) -> SayRow {
         guard row.state == .sure, let action = row.action, case let .dose(id, time, _, what) = action else { return row }
-        if let i = f.meds.firstIndex(where: { $0.id == id }), what != .undo, let claim = taken.says(what == .take ? .taken : .skipped, med: i, time: e.time_words) {
+        // Until four it is still the day before.
+        func day(_ d: Date) -> Date { f.calendar.startOfDay(for: d.addingTimeInterval(-Double(SayTime.dayStarts) * 3600)) }
+        if day(time) == day(f.said), let i = f.meds.firstIndex(where: { $0.id == id }), what != .undo, let claim = taken.says(what == .take ? .taken : .skipped, med: i, time: e.time_words) {
             let n = claim.count ?? f.meds[i].units
             if n == f.meds[i].units || SayMatch.tokens(f.meds[i].dose).contains(String(n)) { return row }
         }
         claimed.remove(DoseSlot(med: id, time: time))
-        return .ask("meds", row.title, what == .take ? "Did you take it?" : "Did you skip it?", [
+        return .ask("meds", row.title, what == .take ? Self.didTake : Self.didSkip, [
             .init(title: "Yes, \(moment(time))", action: action, detail: row.detail, name: row.title),
         ])
+    }
+
+    private static let didTake = "Did you take it?", didSkip = "Did you skip it?", isThisIt = "Is this the dose?"
+
+    /// "My meds", with twelve due and something unclear about the sentence: one question, not twelve. The
+    /// same for several that were named. Only plain ones: "which dose?" can't be answered for all at once.
+    private static func together(_ all: [SayRow]) -> [SayRow] {
+        var rows = all
+        for question in [didTake, didSkip] {
+            let same = rows.filter { $0.state == .asking && ($0.question == question || (question == didTake && $0.question == isThisIt)) && $0.choices.count == 1 }
+            // Two doses of one medicine are better told apart.
+            guard same.count > 1, Set(same.map(\.title)).count == same.count else { continue }
+            let skip = question == didSkip
+            let sure = same.map { r -> SayRow in
+                var s = SayRow.sure(r.area, r.choices[0].name ?? r.title, r.choices[0].detail, r.choices[0].action)
+                s.id = r.id
+                return s
+            }
+            // With the time, or a yes to last night's would be one unseen.
+            let times = sure.map { slot($0.action!)?.time ?? .distantPast }, isOneTime = Set(times).count == 1
+            let names = zip(same, times).map { isOneTime ? $0.title : "\($0.title) (\(SayText.mark($1, .moment)))" }.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+            let one = SayRow.ask("meds", "\(same.count) medicines", "\(skip ? "Did you skip" : "Did you take") all of these\(isOneTime ? ", \(SayText.mark(times[0], .moment))" : "")? \(names)", [
+                .init(title: "Yes, all of them", action: sure[0].action!, detail: "", rows: sure),
+                .init(title: "Ask me one by one", action: sure[0].action!, detail: "", rows: same),
+            ])
+            let i = rows.firstIndex { $0.id == same[0].id } ?? 0
+            rows = Array(rows[..<i]) + [one] + rows[i...].filter { r in !same.contains { $0.id == r.id } }
+        }
+        return rows
     }
 
     private mutating func sorted(_ e: SayEntry) -> [SayRow] {
@@ -480,9 +514,9 @@ struct SayPlan {
         if several { question = "Which one?" }
         else if !sure { question = "Did you mean \(meds[0].name)?" }
         else if doubt == .someoneElse { question = "Was this yours?" }
-        else if doubt == .denied || doubt == .bare || doubt == .unsure { question = "Did you take it?" }
+        else if doubt == .denied || doubt == .bare || doubt == .unsure { question = Self.didTake }
         else if open.count > 1 { question = "Which dose?" }
-        else if w.loose { question = "Is this the dose?" }
+        else if w.loose { question = Self.isThisIt }
         else if let count, count != meds[0].units, !SayMatch.tokens(meds[0].dose).contains(String(count)) {
             question = "You said \(count), a dose is \(meds[0].units). Mark one dose?"
         }

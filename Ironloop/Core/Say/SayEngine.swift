@@ -223,15 +223,13 @@ final class SayEngine {
     }
 
     func choose(_ choice: SayRow.Choice, row: UUID, in card: UUID) {
-        onRow(card, row) { r, _ in
-            guard r.state == .asking else { return }
-            r.action = choice.chosen
-            r.detail = choice.detail
-            if let name = choice.name { r.title = name }
-            if case .note = choice.chosen { r.area = "lists" }
-            r.before = SayDoer.count(for: choice.action, context: context)
-            r.state = .sure
+        guard let s = saying(card), let i = s.rows.firstIndex(where: { $0.id == row }), s.rows[i].state == .asking else { return }
+        let answered = s.rows[i].answered(choice).map { r in
+            var r = r
+            if r.state == .sure, let action = r.action { r.before = SayDoer.count(for: action, context: context) }
+            return r
         }
+        change(card) { $0.rows.replaceSubrange(i...i, with: answered) }
         settle(card, tapped: true)
         WidgetSync.refresh()
     }

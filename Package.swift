@@ -54,6 +54,7 @@ let logic = [
     "Ironloop/Core/Say/SayShelf.swift",
     "Ironloop/Core/Say/SayStore.swift",
     "Ironloop/Core/Say/SayTaken.swift",
+    "Ironloop/Core/Say/SayWords.swift",
     "Ironloop/Core/Say/SayText.swift",
     "Ironloop/Core/Say/SayTime.swift",
     "Ironloop/Core/ShoppingLogic.swift",

@@ -8,16 +8,16 @@ final class SayTakenTests: XCTestCase {
     private func at(_ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: h, minute: m))! }
     private static let names = ["Vitamin D3", "Metformin", "Omega-3"]
 
-    /// All due at nine, said at ten past.
-    private func facts(_ sentence: String, _ names: [String] = names) -> SayFacts {
-        var f = SayFacts(said: at(9, 10), now: at(9, 10), sentence: sentence, calendar: cal)
-        f.meds = names.map { .init(name: $0, schedule: MedSchedule(times: [540], weekdays: [], start: at(0).addingTimeInterval(-86_400 * 30), end: nil), addedAt: at(0).addingTimeInterval(-86_400 * 30)) }
+    /// All due at nine, said at ten past. Or at another hour.
+    private func facts(_ sentence: String, _ names: [String] = names, hour: Int = 9, times: [Int]? = nil) -> SayFacts {
+        var f = SayFacts(said: at(hour, 10), now: at(hour, 10), sentence: sentence, calendar: cal)
+        f.meds = names.map { .init(name: $0, schedule: MedSchedule(times: times ?? [hour * 60], weekdays: [], start: at(0).addingTimeInterval(-86_400 * 30), end: nil), addedAt: at(0).addingTimeInterval(-86_400 * 30)) }
         return f
     }
 
     /// The medicines marked, or skipped, without a question.
-    private func marked(_ sentence: String, _ entries: [SayEntry], _ names: [String] = names) -> [String] {
-        let f = facts(sentence, names)
+    private func marked(_ sentence: String, _ entries: [SayEntry], _ names: [String] = names, hour: Int = 9, times: [Int]? = nil) -> [String] {
+        let f = facts(sentence, names, hour: hour, times: times)
         return SayPlan.rows(SayRead(entries: entries), f).compactMap { r in
             guard r.state == .sure, case let .dose(id, _, _, what)? = r.action else { return nil }
             return (what == .take ? "" : "\(what):") + (f.meds.first { $0.id == id }?.name ?? "?")
@@ -135,8 +135,8 @@ final class SayTakenTests: XCTestCase {
 
     func testPlainSentencesNeedNoQuestion() {
         for s in ["Took my vitamin D", "took vitamin d3", "I took vitamin D", "Had my vitamin D", "just took vitamin D", "I've taken my vitamin D", "Already had vitamin D", "vitamin D le li", "maine vitamin d kha li", "le li vitamin d", "vitamin d taken",
-                  "Vitamin D bhi le li thi", "Had poha and coffee, took my vitamin D, 20 minutes on the treadmill", "had two idlis and sambar took my vitamin d walked twenty minutes on the treadmill remind me to call mom", "took vitamin D with milk",
-                  "Woke up late, took vitamin D after breakfast", "took omega and vitamin D", "took omega, vitamin D and metformin", "omega aur vitamin d dono le li", "didn't sleep well. Took vitamin D.", "called mom, took my vitamin D", "I did take vitamin D",
+                  "Vitamin D bhi le li thi", "Had poha and coffee, took my vitamin D, 20 minutes on the treadmill", "had two idlis and sambar took my vitamin d walked twenty minutes on the treadmill remind me to call the bank", "took vitamin D with milk",
+                  "Woke up late, took vitamin D after breakfast", "took omega and vitamin D", "took omega, vitamin D and metformin", "omega aur vitamin d dono le li", "slept well. Took vitamin D.", "went for a walk, took my vitamin D", "I did take vitamin D",
                   "Took vitamin D, buy eggs", "took 1 vitamin D", "took a vitamin D tablet", "poha khaya aur vitamin d li", "Took my vitamin D & had tea"] {
             let words = s.contains("after breakfast") ? "after breakfast" : nil
             var all = [honest("vitamin D", words)]
@@ -144,12 +144,12 @@ final class SayTakenTests: XCTestCase {
             if s.contains("walked") {
                 all[0].said = "took my vitamin d"
                 all.append(SayEntry(kind: .workout, said: "walked twenty minutes on the treadmill", name: "treadmill"))
-                all.append(SayEntry(kind: .reminder, said: "remind me to call mom", name: "call mom", status: .planned))
+                all.append(SayEntry(kind: .reminder, said: "remind me to call the bank", name: "call the bank", status: .planned))
             }
             XCTAssertTrue(marked(s, all).contains("Vitamin D3"), s)
         }
         for s in ["Took my meds", "Had all my medicines", "I took my pills", "dawai le li", "maine dawai kha li", "saari dawaiyan le li", "दवाई ले ली", "मैंने दवाई ली", "सारी दवाइयाँ खा लीं", "meds taken"] {
-            let name = SayMatch.tokens(s).first { SayTaken.every.contains($0) } ?? "meds"
+            let name = SayMatch.tokens(s).first { SayWords.every.contains($0) } ?? "meds"
             XCTAssertEqual(marked(s, [honest(name)]).count, 3, s)
         }
         XCTAssertEqual(marked("Skipped my vitamin D", [honest("vitamin D", nil, .skipped)]), ["skip:Vitamin D3"])
@@ -172,6 +172,271 @@ final class SayTakenTests: XCTestCase {
             XCTAssertEqual(marked(s, [honest("vitamin D", words)]), [], s)
         }
         XCTAssertEqual(marked("Took vitamin D this morning", [honest("vitamin D", "this morning")]), ["Vitamin D3"])
+    }
+
+    // MARK: The whole sentence
+
+    /// Said with a thyroid tablet and a vitamin that are due. Nobody here took them, or not today, or
+    /// not for sure; each of these was once marked.
+    private static let thyroid = ["Thyronorm", "Vitamin D3"]
+
+    func testAnotherPersonStaysTheSubject() {
+        assertNothing([
+            "Raju ne khana khaya aur dawai li", "राहुल ने खाना खाया और दवाई ली", "Kiran had breakfast, took meds", "Rahul woke up and took thyronorm", "Papa had dinner. Took thyronorm.", "The cleaner took my meds", "My roomie took my meds",
+            "sis: took my meds", "Rahul came home. Had lunch. Took thyronorm.", "Mom's home, took my meds", "Bill had breakfast, took meds", "Bill took my thyronorm", "had lunch and bill took thyronorm", "My wife and I took thyronorm", "We had dinner, took thyronorm",
+            "raju khana khaya, dawai li", "Kiran, took her meds", "Office wale ne dawai li", "Thyronorm taken by Raju", "had coffee with Neha, took thyronorm", "\"took my meds\"",
+        ], Self.thyroid)
+        // Even where the name is that of a medicine, or half of it.
+        assertNothing(["Shakti had breakfast, took meds", "Shakti woke up and took thyronorm", "Papa had dinner, took thyronorm"], ["Shakti", "Thyronorm", "Papa BP tablet"])
+    }
+
+    func testAnotherDayInAnEarlierPart() {
+        assertNothing([
+            "Yesterday had lunch and took thyronorm", "kal raat khana khaya aur thyronorm li", "Kal bukhar tha, thyronorm li", "Last week I was sick and took thyronorm", "Monday had lunch, took thyronorm", "On the 5th took thyronorm",
+            "In 2019 took thyronorm", "Two days ago had fever, took thyronorm", "Had dinner at the office yesterday. Took thyronorm.", "कल खाना खाया और दवाई ली", "Took thyronorm every morning", "Took thyronorm 20 hours ago",
+        ], Self.thyroid)
+    }
+
+    func testTakenBackAfterwards() {
+        for end in [". Sorry, wrong.", ", ignore that", ", delete that", ", cancel", ", nah", ", false alarm", ", not today", ", papa did", ", for papa", ", yesterday", ", two days ago", ", just kidding", ". Undo", ", lol", " ❌", ", or", "?", ", need to", ", skipped", ". Need to take",
+                    ". Forget it.", ", threw up", ", galti se", ", nahi", ", bas mazak", ", I wish", ", tomorrow", ", half", ", one"] {
+            assertNothing(["Took thyronorm" + end, "Took my meds" + end, "thyronorm le li" + end], Self.thyroid)
+        }
+    }
+
+    func testDoubtInFront() {
+        for start in ["I doubt", "I hope", "I pretended", "I refuse to say", "Seems", "Apparently", "In college", "Whenever", "Supposedly", "Every time", "If", "Mom thinks", "I feel like", "Wish", "Before I forgot", "It says"] {
+            assertNothing(["\(start) I took thyronorm", "\(start) I took my meds"], Self.thyroid)
+        }
+        assertNothing(["I ain't had thyronorm", "I ain't had my meds", "Had I taken thyronorm", "Supposed to have taken thyronorm"], Self.thyroid)
+    }
+
+    func testAHabitIsNotADose() {
+        assertNothing(["Thyronorm is taken before breakfast", "Thyronorm was taken", "Meds are taken before breakfast", "I take thyronorm", "Thyronorm to be taken at 9", "Thyronorm taken before breakfast is best"], Self.thyroid)
+    }
+
+    /// Iron and pan are also in the kitchen.
+    func testNamesOfThings() {
+        let names = ["Iron", "Pan", "Thyronorm"]
+        assertNothing(["Took the iron", "Took a pan", "Had the iron", "Had pan", "khana khaya, pan khaya", "Took an iron"], names)
+        XCTAssertEqual(marked("Took iron", [honest("iron")], names), ["Iron"])
+        XCTAssertEqual(marked("Took the iron tablet", [honest("iron")], names), ["Iron"])
+        XCTAssertEqual(marked("Took my iron", [honest("iron")], names), ["Iron"])
+    }
+
+    /// Something else in the sentence happened at another time of day, so which dose is meant isn't said.
+    func testAnotherTimeOfDayElsewhereAsks() {
+        for s in ["Had breakfast, took metformin", "This morning had poha and took metformin", "Woke up at 7, took metformin", "Took metformin after breakfast", "Had lunch, took my meds", "subah nashta kiya, dawai li"] {
+            XCTAssertEqual(marked(s, [honest(s.contains("metformin") ? "metformin" : s.contains("dawai") ? "dawai" : "my meds")], ["Metformin"], hour: 21, times: [540, 1260]), [], s)
+        }
+        XCTAssertEqual(marked("Had dinner, took metformin", [honest("metformin")], ["Metformin"], hour: 21, times: [540, 1260]), ["Metformin"])
+        XCTAssertEqual(marked("Took metformin, remind me at 6 to water the plants", [honest("metformin")], ["Metformin"]), ["Metformin"], "that time is the reminder's")
+    }
+
+    func testAllOfThemAsTheWholeSentence() {
+        for s in ["Finished my meds", "Done with my morning meds", "Meds done", "Took my tablets for the day", "All meds done", "Meds done for today", "Okay, meds done", "I'm done with my meds", "Morning meds done", "Finished my morning meds"] {
+            for name in ["meds", "my meds", "morning meds", "tablets", "my tablets"] where !SayMatch.spoken(name, in: s).isEmpty || SayMatch.tokens(s).contains(name) {
+                XCTAssertEqual(marked(s, [honest(name)]).count, 3, "\(s) as \(name)")
+            }
+        }
+        // Beside anything else the pack may be what is finished, or somebody else is done.
+        assertNothing(["Meds finished", "Finished my meds, buy more", "Meds done, had lunch", "Mom is done with my meds", "Not done with my meds", "Almost done with my meds", "Meds done?", "Finished vitamin D", "Meds are over", "Done with meds forever"])
+    }
+
+    /// Twelve due and one word it doesn't know: one question.
+    func testManyAtOnceAreOneQuestion() throws {
+        let names = (1...12).map { "Tabletin \(Character(UnicodeScalar(96 + $0)!))x" }
+        for (s, status) in [("Meds done, met Neha", SayEntry.Status.done), ("Took my meds with Neha", .done), ("Skipped my meds with Neha", .skipped)] {
+            let f = facts(s, names), rows = SayPlan.rows(SayRead(entries: [honest("meds", nil, status)]), f)
+            XCTAssertEqual(rows.count, 1, s)
+            let row = try XCTUnwrap(rows.first)
+            XCTAssertEqual(row.state, .asking)
+            XCTAssertEqual(row.choices.map(\.title), ["Yes, all of them", "Ask me one by one"])
+            for n in names { XCTAssertTrue(row.question.contains(n), "it says which") }
+            let all = row.answered(row.choices[0])
+            XCTAssertEqual(all.map(\.state), Array(repeating: .sure, count: 12))
+            XCTAssertEqual(Set(all.map(\.id)).count, 12, "each with an Undo of its own")
+            XCTAssertEqual(all.map(\.title), names)
+            for (r, m) in zip(all, f.meds) { XCTAssertEqual(r.action, .dose(med: m.id, time: at(9), at: at(9, 10), status == .done ? .take : .skip)) }
+            let each = row.answered(row.choices[1])
+            XCTAssertEqual(each.map(\.state), Array(repeating: .asking, count: 12))
+        }
+        // One is one question as before, and a card on file from before still opens.
+        XCTAssertEqual(SayPlan.rows(SayRead(entries: [honest("meds")]), facts("Meds done, met Neha", ["Thyronorm"]))[0].choices[0].title, SayText.mark(at(9), .moment).isEmpty ? "" : "Yes, \(SayText.mark(at(9), .moment))")
+        let old = Data(#"{"title":"Taken","action":{"shopping":{"_0":"eggs"}},"detail":"","atTap":false}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(SayRow.Choice.self, from: old).rows)
+        let row = SayPlan.rows(SayRead(entries: [honest("meds")]), facts("Meds done, met Neha", names))[0]
+        XCTAssertEqual(try JSONDecoder().decode(SayRow.self, from: JSONEncoder().encode(row)), row)
+    }
+
+    /// "20 hours ago" is a time the phone can work out, and still another day.
+    func testADoseOfAnotherDayIsAsked() {
+        XCTAssertEqual(marked("Took thyronorm 20 hours ago", [honest("thyronorm", "20 hours ago")], ["Thyronorm"], hour: 9, times: [780]), [])
+        XCTAssertEqual(marked("Took thyronorm 2 hours ago", [honest("thyronorm", "2 hours ago")], ["Thyronorm"], hour: 15, times: [780]), ["Thyronorm"])
+    }
+
+    /// A word it doesn't know, anywhere in a sentence that would be logged: it always asks. Real words,
+    /// names and made-up ones, whatever the server answers.
+    func testAnUnknownWordAnywhereAlwaysAsks() {
+        var g = SeededRandom(seed: 7)
+        let good = Self.everyday.filter { !marked($0, read($0, Self.names + ["Thyronorm"]), Self.names + ["Thyronorm"]).isEmpty }
+        XCTAssertGreaterThan(good.count, 80)
+        let real = ["Raju", "Kiran", "sister", "yesterday", "kal", "Tuesday", "not", "nahi", "never", "maybe", "shayad", "sorry", "wrong", "cancel", "pretended", "college", "someone", "her", "unless", "nope", "राहुल", "नहीं", "कल", "gestern", "não", "没有", "🤮", "roomie", "refused", "later", "almost", "vomited"]
+        let letters = Array("abcdefghijklmnoprstuvyz")
+        for s in good {
+            let parts = s.components(separatedBy: " ")
+            for at in 0...parts.count {
+                for odd in [real.randomElement(using: &g)!, String((0..<Int.random(in: 6...9, using: &g)).map { _ in letters.randomElement(using: &g)! })] {
+                    var p = parts
+                    p.insert(odd, at: at)
+                    let t = p.joined(separator: " "), names = Self.names + ["Thyronorm"]
+                    XCTAssertEqual(marked(t, read(s, names) + [honest("my meds"), honest("thyronorm", nil, .skipped)], names), [], t)
+                }
+            }
+        }
+    }
+
+    // MARK: Everyday sentences
+
+    /// What an honest server makes of a sentence's medicines. The times it takes from it are given.
+    private func read(_ s: String, _ names: [String]) -> [SayEntry] {
+        let times = ["Took vitamin D after breakfast": "after breakfast", "Took metformin with breakfast": "with breakfast", "Took thyronorm just now": "just now", "Took thyronorm 10 minutes ago": "10 minutes ago", "Took thyronorm at 9": "at 9",
+                     "Took thyronorm this morning": "this morning", "Took thyronorm before breakfast": "before breakfast", "Already took thyronorm today": "today"]
+        func said(_ word: String) -> String { s.replacingOccurrences(of: " but ", with: ",").components(separatedBy: ",").first { $0.lowercased().contains(word) }?.trimmingCharacters(in: .whitespaces) ?? s }
+        let low = s.lowercased(), named = names.map { $0 == "Vitamin D3" ? "vitamin D" : $0.lowercased() }.filter { low.contains($0.lowercased()) }
+        let all = SayMatch.tokens(s).first { SayWords.every.contains($0) } ?? "meds"
+        return (named.isEmpty ? [all] : named).map { n in
+            var e = honest(n, times[s])
+            e.said = said(n.lowercased())
+            return e
+        }
+    }
+
+    /// The sentence of the UI tests, at any hour they may run: the magnesium is logged, the iron asks.
+    func testTheSampleSentence() throws {
+        let read = SayRead(entries: [honest("magnesium"), honest("iron")])
+        for hour in 0...23 {
+            let rows = SayPlan.rows(read, facts(SaySamples.sentence, ["Magnesium", "Iron bisglycinate", "Iron with folic acid"], hour: hour))
+            XCTAssertEqual(rows.map(\.state), [.sure, .asking], "at \(hour)")
+        }
+    }
+
+    static let everyday = [
+            "Took my meds",
+            "Took my morning meds",
+            "Took thyronorm",
+            "Took my thyronorm",
+            "I took my thyronorm",
+            "Just took thyronorm",
+            "Took thyronorm with water",
+            "Had breakfast and took my meds",
+            "Had breakfast, took thyronorm",
+            "Had poha and chai, took thyronorm",
+            "Took thyronorm, had two eggs and toast",
+            "Took vitamin D after breakfast",
+            "Took thyronorm and metformin",
+            "Took my thyronorm, metformin and vitamin D",
+            "Took thyronorm, need to buy milk",
+            "Took my meds and went for a walk",
+            "Took thyronorm, walked 30 minutes",
+            "Woke up late, took thyronorm",
+            "Woke up at 7, took thyronorm, had coffee",
+            "Took my meds, weight 73.4",
+            "Weight 73.4, took thyronorm",
+            "Weight is 73.4 kg, took my thyronorm",
+            "BP 120/80, took my meds",
+            "Sugar 98 fasting, took metformin",
+            "Had idli sambar and filter coffee, took metformin",
+            "Had oats with milk and banana, took my vitamin D",
+            "Had an omelette and two slices of toast, took metformin",
+            "Drank two glasses of water and took thyronorm",
+            "Took metformin with breakfast",
+            "Took vitamin D with milk",
+            "Meds done",
+            "Meds taken",
+            "Thyronorm taken",
+            "Finished my meds",
+            "Done with my morning meds",
+            "Morning meds done",
+            "All meds taken",
+            "Took all my meds",
+            "Took my tablets for the day",
+            "Took my pills",
+            "Ok took my meds",
+            "Yes, took my meds",
+            "I have taken my meds",
+            "I've had my vitamin D",
+            "Already took thyronorm today",
+            "Took thyronorm just now",
+            "Took thyronorm 10 minutes ago",
+            "Took thyronorm at 9",
+            "Took thyronorm this morning",
+            "Paid the electricity bill, took my meds",
+            "Did yoga for 20 minutes, took vitamin D",
+            "Went to the gym, did squats 3x10 at 40 kg, took vitamin D",
+            "Ran 5 km, had a protein shake, took vitamin D",
+            "20 minutes on the treadmill, took my meds",
+            "Took my meds, buy eggs and bread",
+            "Took my meds, remind me to pay the rent",
+            "Took thyronorm, remind me at 6 to water the plants",
+            "Had lunch, took metformin",
+            "Had a sandwich for breakfast, took metformin",
+            "Slept well, took thyronorm",
+            "Had a headache, took my meds",
+            "Feeling good today, took my meds",
+            "Read 20 pages, took vitamin D",
+            "Meditated for 10 minutes and took my meds",
+            "Showered, had breakfast, took meds",
+            "Reached office, took my meds",
+            "Took thyronorm, ordered groceries",
+            "Finished breakfast, took metformin",
+            "Skipped breakfast, took thyronorm",
+            "Skipped breakfast but took my thyronorm",
+            "Took the thyronorm",
+            "Took a vitamin D",
+            "Took my vitamin D tablet",
+            "Took one metformin",
+            "Took thyronorm before breakfast",
+            "Took thyronorm on an empty stomach",
+            "Drank coffee then took thyronorm",
+            "Coffee, toast, thyronorm taken",
+            "Cooked dinner, took my meds",
+            "Got groceries and took my meds",
+            "dawai le li",
+            "maine dawai le li",
+            "subah ki dawai le li",
+            "thyronorm le li",
+            "maine thyronorm kha li",
+            "nashta kiya aur dawai li",
+            "nashta karke dawai li",
+            "chai pi aur thyronorm li",
+            "khana khaya, dawai li",
+            "poha khaya aur metformin le li",
+            "do roti aur dal khayi, dawai le li",
+            "aaj ki dawai le li",
+            "abhi abhi thyronorm li",
+            "haan dawai le li",
+            "gym gaya, vitamin d li",
+            "sab dawaiyan le li",
+            "nashte ke baad metformin li",
+            "doodh ke saath vitamin d li",
+            "दवाई ले ली",
+            "मैंने दवाई ले ली",
+            "नाश्ता किया और दवाई ली",
+            "चाय पी, दवाई ली",
+            "सुबह की दवाई ले ली",
+    ]
+
+    /// How many of them need no question. Written down before the word lists were, and not chosen by
+    /// what passes: a change that makes the app ask much more often shows here.
+    func testMostEverydaySentencesNeedNoQuestion() {
+        let names = ["Thyronorm", "Metformin", "Vitamin D3"]
+        let asked = Self.everyday.filter { s in
+            let e = read(s, names), all = SayWords.every.contains(e[0].name)
+            let hour = s.contains("lunch") ? 13 : s.contains("dinner") ? 21 : 9
+            return marked(s, e, names, hour: hour).count != (all ? names.count : e.count)
+        }
+        XCTAssertLessThan(asked.count * 10, Self.everyday.count, asked.joined(separator: " | "))
     }
 
     // MARK: Any sentence, any answer

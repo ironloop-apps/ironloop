@@ -189,12 +189,13 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(rows([dose("vitamin D", match: "Vitamin D3")], g)[0].state, .asking, "a list of food, then a medicine")
     }
 
-    /// What was forgotten doesn't cast doubt on what was taken.
+    /// One that was forgotten: the sentence isn't plain any more, so the other one is asked about too.
     func testTakenBesideForgotten() {
         for s in ["took vitamin D and forgot omega", "took vitamin D but forgot the omega", "forgot omega, took vitamin D", "vitamin D le li, omega bhool gaya", "didn't sleep well. Took vitamin D"] {
             let f = facts(s) { $0.meds = [med("Vitamin D3"), med("Omega-3")] }
             let r = rows([dose("vitamin D"), dose("omega", .missed)], f)
-            XCTAssertNotNil(marked(r[0]), s)
+            XCTAssertEqual(r[0].state, .asking, s)
+            XCTAssertEqual(r[0].choices.first?.action, .dose(med: f.meds[0].id, time: nine, at: f.said, .take), s)
             assertAsksOrRests(r[1], s)
         }
     }
@@ -280,7 +281,9 @@ final class SayPlanTests: XCTestCase {
         let r = at("this morning", self.at(26, 13))
         XCTAssertEqual(marked(r)?.time, nine)
         XCTAssertEqual(marked(r)?.at, nine, "the dose's own time, as only the morning is known")
-        XCTAssertEqual(marked(at("last night", self.at(26, 13)))?.time, self.at(25, 21))
+        // Another day is asked about, and the right dose offered.
+        XCTAssertEqual(at("last night", self.at(26, 13)).state, .asking)
+        XCTAssertEqual(at("last night", self.at(26, 13)).choices.map(\.action), [.dose(med: omega.id, time: self.at(25, 21), at: self.at(25, 21), .take)])
         XCTAssertEqual(marked(at("at 9:30", self.at(26, 13)))?.at, self.at(26, 9, 30))
         // At ten in the evening "at 9" fits both, and both are open.
         XCTAssertEqual(at("at 9", self.at(26, 22)).state, .asking)
@@ -311,9 +314,10 @@ final class SayPlanTests: XCTestCase {
             let r = rows([dose(words)], facts("took \(words)") { $0.meds = meds })
             XCTAssertEqual(r.compactMap { marked($0)?.time }, [nine, nine], words)
         }
-        // "Everything" may be lunch: each is asked about.
+        // "Everything" may be lunch: asked about, in one question.
         let everything = rows([dose("everything")], facts("took everything") { $0.meds = meds })
-        XCTAssertEqual(everything.map(\.state), [.asking, .asking])
+        XCTAssertEqual(everything.map(\.state), [.asking])
+        XCTAssertEqual(everything[0].answered(everything[0].choices[0]).compactMap { marked($0)?.time }, [nine, nine])
         // Said at one: the morning's are named, so they count; nothing else does.
         let late = rows([dose("morning meds", words: "morning")], facts("took my morning meds", said: at(26, 13)) { $0.meds = meds })
         XCTAssertEqual(late.compactMap { marked($0)?.time }, [nine, nine])
@@ -386,8 +390,23 @@ final class SayPlanTests: XCTestCase {
             SayEntry(kind: .workout, said: "walked twenty minutes on the treadmill one point six kilometres", name: "treadmill", match: "Treadmill", minutes: 20, km: 1.6),
             SayEntry(kind: .reminder, said: "remind me to call the plumber at six", name: "Call the plumber", status: .planned, time_words: "at six", at: "2026-12-26T18:00"),
         ], f)
-        XCTAssertEqual(r.map(\.state), Array(repeating: .sure, count: 5))
-        XCTAssertEqual(r.map(\.area), ["meals", "meds", "meds", "gym", "lists"])
+        // The plumber is somebody this doesn't know.
+        XCTAssertEqual(r.map(\.state), [.sure, .asking, .sure, .sure])
+        XCTAssertEqual(r[1].question, "Did you take all of these, \(SayText.mark(nine, .moment))? Vitamin D3 and Omega-3")
+        XCTAssertEqual(r[1].answered(r[1].choices[0]).compactMap { marked($0)?.time }, [nine, nine])
+        XCTAssertEqual(r.map(\.area), ["meals", "meds", "gym", "lists"])
+    }
+
+    /// One yes for doses of different times shows which they are.
+    func testOneQuestionForSeveralShowsTheirTimes() {
+        let s = "took omega last night, took vitamin d"
+        let r = rows([dose("omega", words: "last night", said: "took omega last night"), dose("vitamin d", said: "took vitamin d")], facts(s) { $0.meds = [med("Vitamin D3"), med("Omega-3", [21])] })
+        XCTAssertEqual(r.count, 1)
+        XCTAssertTrue(r[0].question.contains("Omega-3 (\(SayText.mark(at(25, 21), .moment)))"), r[0].question)
+        XCTAssertTrue(r[0].question.contains("Vitamin D3 (\(SayText.mark(nine, .moment)))"))
+        // Twice the same one: two questions.
+        let two = rows([dose("omega", words: "last night", said: "took omega last night"), dose("omega", words: "this morning", said: "omega this morning")], facts("took omega last night and omega this morning") { $0.meds = [med("Omega-3", [9, 21])] })
+        XCTAssertEqual(two.count, 2)
     }
 
     func testOtherPeoplesWordsAndOtherThings() {
@@ -396,7 +415,7 @@ final class SayPlanTests: XCTestCase {
         let r = rows([dose("omega", .missed, said: "didn't take my omega"), dose("pan d", .missed, said: "pan d nahi li"), dose("vitamin d", said: "I did take vitamin d")], f)
         assertAsksOrRests(r[0])
         assertAsksOrRests(r[1])
-        XCTAssertNotNil(marked(r[2]))
+        XCTAssertEqual(r[2].choices.first?.action, .dose(med: f.meds[0].id, time: nine, at: f.said, .take), "asked, as the sentence isn't plain")
         // A forgotten medicine says nothing about the bill after it.
         let bill = SayFacts.Bill(name: "Bijli", due: at(28, 0), status: .dueSoon(days: 2))
         let g = facts("omega bhool gaya, bijli ka bill bhar diya") { $0.meds = [med("Omega-3")]; $0.bills = [bill] }

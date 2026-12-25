@@ -150,6 +150,8 @@ struct SayRow: Codable, Equatable, Identifiable {
         var name: String?
         /// "I've taken it now": the time is that of the tap, whenever that is.
         var atTap = false
+        /// "Yes, all of them": these take the place of the row, and `action` isn't used.
+        var rows: [SayRow]?
 
         var chosen: SayAction {
             guard atTap, case let .dose(med, time, _, what) = action else { return action }
@@ -175,6 +177,18 @@ struct SayRow: Codable, Equatable, Identifiable {
     /// Only waiting for your OK because it was said long ago.
     var isHeldBack: Bool { state == .asking && question == Self.stillLog }
     static let stillLog = "Still log this?"
+
+    /// What this row becomes with that answer. Those that are certain are still to be written.
+    func answered(_ choice: Choice) -> [SayRow] {
+        if let rows = choice.rows { return rows }
+        var r = self
+        r.action = choice.chosen
+        r.detail = choice.detail
+        if let name = choice.name { r.title = name }
+        if case .note = choice.chosen { r.area = "lists" }
+        r.state = .sure
+        return [r]
+    }
 
     /// With its days and times in words, as of now.
     func shown(now: Date = .now) -> SayRow {

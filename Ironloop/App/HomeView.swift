@@ -332,7 +332,7 @@ struct HomeDashboard: View {
             }
             return countdowns.isEmpty ? "Add something to look forward to" : "\(countdowns.count) tracked"
         case .emergency:
-            guard let e = emergency.first, !e.isEmpty else { return "Set up your card" }
+            guard let e = EmergencyInfo.merged(emergency), !e.isEmpty else { return "Set up your card" }
             return e.bloodGroup.isEmpty ? "Ready to show" : "Blood group \(e.bloodGroup)"
         case .goals:
             if goals.isEmpty { return "Set your first goal" }

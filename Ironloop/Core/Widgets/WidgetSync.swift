@@ -61,7 +61,7 @@ enum WidgetSync {
         for day in (-1..<WidgetSnapshot.horizonDays).compactMap({ cal.date(byAdding: .day, value: $0, to: today) }) {
             for m in meds {
                 for t in m.schedule.doses(on: day) where t >= m.createdAt.addingTimeInterval(-60) && (t >= today || t > lastNight) {
-                    let log = logs.first { $0.medicationID == m.id && $0.scheduledFor == t }
+                    let log = DoseLog.counting(logs.filter { $0.medicationID == m.id && $0.scheduledFor == t })
                     s.doses.append(.init(medID: m.id, name: m.name, amount: m.dose, time: t,
                                          taken: log?.takenAt != nil, skipped: log?.skipped ?? false))
                 }

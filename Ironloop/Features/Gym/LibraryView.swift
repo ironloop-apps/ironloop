@@ -209,7 +209,8 @@ struct ExerciseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var prefs: [ExercisePreference]
     @Query private var customs: [CustomExercise]
-    @State private var editing = false
+    /// Held here, so the form stays open when another device deletes the exercise.
+    @State private var editing: CustomExercise?
     @State private var confirmDelete = false
 
     private var own: CustomExercise? { customs.first { $0.id == exercise.id } }
@@ -278,7 +279,7 @@ struct ExerciseDetailView: View {
             }
             if ex.source == .custom {
                 Section {
-                    Button("Edit exercise") { editing = true }
+                    Button("Edit exercise") { editing = own }
                     Button("Delete exercise", role: .destructive) { confirmDelete = true }
                         .confirmationDialog("Delete \(ex.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
                             Button("Delete", role: .destructive) { deleteOwn() }
@@ -300,9 +301,7 @@ struct ExerciseDetailView: View {
         .navigationBarTitleDisplayMode(.large)
         .tint(Module.gym.tint)
         .accessibilityIdentifier("detail.\(ex.id)")
-        .sheet(isPresented: $editing) {
-            if let own { CustomExerciseEditView(existing: own) { _ in } }
-        }
+        .sheet(item: $editing) { CustomExerciseEditView(existing: $0) { _ in } }
     }
 
     private func setIncrement(_ value: Double) {
@@ -366,6 +365,7 @@ struct CustomExerciseEditView: View {
     @State private var notes = ""
     @State private var photo: Data?
     @State private var pickerItem: PhotosPickerItem?
+    @State private var openedID: String?
     @State private var loaded = false
     @State private var confirmDiscard = false
     @State private var initial: Snapshot?
@@ -450,6 +450,7 @@ struct CustomExerciseEditView: View {
                 guard !loaded else { return }
                 loaded = true
                 if let e = existing {
+                    openedID = e.id
                     name = e.name
                     category = e.category
                     measure = e.measure
@@ -464,15 +465,20 @@ struct CustomExerciseEditView: View {
     }
 
     private func save() {
-        let item = existing ?? CustomExercise(name: "")
-        let edits = FormEdits(was: existing == nil ? nil : initial, now: currentSnapshot)
+        let live = context.still(existing)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if existing != nil, live == nil, !hasChanges { return dismiss() }
+        let item = live ?? CustomExercise(name: "")
+        // Made again: past workouts know it by its old id.
+        if live == nil, let openedID { item.id = openedID }
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
         if edits.changed(\.name) { item.name = name.trimmingCharacters(in: .whitespaces) }
         if edits.changed(\.category) { item.category = category }
         if edits.changed(\.measure) { item.measure = measure }
         if edits.changed(\.equipment) { item.equipment = equipment.trimmingCharacters(in: .whitespaces) }
         if edits.changed(\.notes) { item.notes = notes }
         if edits.changed(\.photo) { item.photo = photo }
-        if existing == nil { context.insert(item) }
+        if live == nil { context.insert(item) }
         try? context.save()
         ExerciseLibrary.custom[item.id] = item.exercise
         if let photo = item.photo { ExerciseLibrary.customPhotos[item.id] = photo } else { ExerciseLibrary.customPhotos[item.id] = nil }

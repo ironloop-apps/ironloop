@@ -76,7 +76,10 @@ enum AskSource {
             if !m.instructions.isEmpty { t += ". \(m.instructions)" }
             add("med\(i)", "meds", nil, t)
         }
-        for (i, d) in all(FetchDescriptor<DoseLog>(sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])).prefix(1500).enumerated() {
+        let doses = SyncLogic.single(all(FetchDescriptor<DoseLog>(sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])),
+                                     key: { ReminderPlan.doseKey($0.medicationID, $0.scheduledFor) },
+                                     score: { SyncLogic.doseScore(taken: $0.takenAt != nil, skipped: $0.skipped) })
+        for (i, d) in doses.prefix(1500).enumerated() {
             guard let n = names[d.medicationID] else { continue }
             if let at = d.takenAt {
                 add("dose\(i)", "meds", at, "Took \(n) (due \(AskStamp.time(d.scheduledFor)))")
@@ -103,7 +106,7 @@ enum AskSource {
             add("item\(i)", c.kind == .medical ? "medCabinet" : "homeCabinet", nil, t)
         }
 
-        if let e = all(FetchDescriptor<EmergencyInfo>()).first {
+        if let e = EmergencyInfo.merged(all(FetchDescriptor<EmergencyInfo>())) {
             let parts = [("Blood group", e.bloodGroup), ("Allergies", e.allergies), ("Conditions", e.conditions)].filter { !$0.1.isEmpty }
             if !parts.isEmpty { add("card", "emergency", nil, parts.map { "\($0.0): \($0.1)" }.joined(separator: ". ")) }
         }

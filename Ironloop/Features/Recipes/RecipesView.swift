@@ -394,7 +394,7 @@ struct RecipeView: View {
             CookModeView(recipe: recipe, servings: servings)
         }
         .sheet(isPresented: $editing, onDismiss: { if deleted { close() } }) {
-            RecipeEditView(recipe: recipe, onSaved: { _ in }, onDelete: { deleted = true })
+            RecipeEditView(recipe: recipe, onSaved: { if $0 !== recipe { altered = $0 } }, onDelete: { deleted = true })
         }
         .sheet(isPresented: $planning) {
             PlanRecipeSheet(recipe: recipe, servings: servings).presentationDetents([.medium])
@@ -640,19 +640,22 @@ struct RecipeEditView: View {
     }
 
     private func save() {
-        let r = recipe ?? {
+        let live = context.still(recipe)
+        // Deleted on another device, and nothing changed here: it stays deleted.
+        if recipe != nil, live == nil, !hasChanges { return dismiss() }
+        let r = live ?? {
             let n = Recipe(title: title)
             context.insert(n)
             return n
         }()
-        let edits = FormEdits(was: recipe == nil ? nil : initial, now: currentSnapshot)
+        let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
         if edits.changed(\.title) { r.title = title.trimmingCharacters(in: .whitespaces) }
         if edits.changed(\.servings) { r.servings = servings }
         if edits.changed(\.minutes) { r.minutes = Int(minutes) }
         let lines = { (s: String) in s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
         if edits.changed(\.ingredients) { r.ingredients = lines(ingredients).map(RecipeLogic.parse) }
         if edits.changed(\.steps) {
-            let old = recipe?.steps ?? []
+            let old = live?.steps ?? []
             r.steps = lines(steps).map { text in
                 // Keep a scanned step's timer when its text is unchanged.
                 RecipeStep(text: text, minutes: old.first { $0.text == text }?.minutes ?? RecipeLogic.minutes(in: text))

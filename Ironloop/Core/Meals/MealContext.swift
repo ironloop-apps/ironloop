@@ -51,7 +51,7 @@ enum MealContext {
             if let g = p.proteinTarget { t["protein_g"] = g }
             out["daily_targets"] = t
         }
-        if let card = all(FetchDescriptor<EmergencyInfo>()).first {
+        if let card = EmergencyInfo.merged(all(FetchDescriptor<EmergencyInfo>())) {
             out["allergies"] = card.allergies
             out["conditions"] = card.conditions
         }

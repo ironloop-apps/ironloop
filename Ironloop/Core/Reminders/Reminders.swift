@@ -13,7 +13,7 @@ enum MedActions {
         let id = med.id
         // Two for a moment, when both devices logged it offline: undoing or skipping means both.
         let found = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
-        let existing = found.first { $0.takenAt != nil } ?? found.first
+        let existing = DoseLog.counting(found)
         let log = existing ?? {
             let l = DoseLog(medicationID: id, scheduledFor: scheduled)
             context.insert(l)

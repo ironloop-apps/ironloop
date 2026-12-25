@@ -97,13 +97,11 @@ enum SyncTidy {
         })
 
         let cards = (try? context.fetch(FetchDescriptor<EmergencyInfo>())) ?? []
-        let otherCards = SyncLogic.extras(cards, key: { _ in "card" }) { c in
-            SyncLogic.filledCount([c.fullName, c.bloodGroup, c.allergies, c.conditions, c.doctor, c.insurance, c.notes],
-                                  extra: c.contacts.count + c.extraFields.count)
+        // What either says is kept: an allergy written on the other card must not go with it.
+        if cards.count > 1, let card = EmergencyInfo.merged(cards), let keep = EmergencyInfo.fullest(cards) {
+            keep.card = card
+            drop(cards.filter { $0 !== keep })
         }
-        // An allergy written on the other card must not go with it.
-        if let card = cards.first(where: { c in !otherCards.contains { $0 === c } }) { otherCards.forEach(card.absorb) }
-        drop(otherCards)
 
         let eating = (try? context.fetch(FetchDescriptor<MealProfile>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
         let otherEating = SyncLogic.extras(eating, key: { _ in "profile" }) { p in

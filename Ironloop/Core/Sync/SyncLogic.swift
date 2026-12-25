@@ -35,12 +35,29 @@ enum SyncLogic {
         existing.contains(inbox) ? [] : keys.indices.filter { !existing.contains(keys[$0]) }
     }
 
-    /// One text out of two copies of the same field: nothing in either is lost, nothing is said twice.
+    /// The one record that counts for every key: the highest score, the first on a tie. In order.
+    static func single<T, K: Hashable>(_ items: [T], key: (T) -> K, score: (T) -> Int) -> [T] {
+        let drop = Set(extras(Array(items.indices), key: { key(items[$0]) }, score: { score(items[$0]) }))
+        return items.indices.filter { !drop.contains($0) }.map { items[$0] }
+    }
+
+    /// What is logged for one dose, out of every record of it. Two devices can each have logged it
+    /// offline: taken wins over skipped, on every screen and in every action.
+    static func dose<T>(_ logs: [T], taken: (T) -> Bool, skipped: (T) -> Bool) -> T? {
+        single(logs, key: { _ in 0 }, score: { doseScore(taken: taken($0), skipped: skipped($0)) }).first
+    }
+
+    /// One text out of two copies of the same field: nothing in either is lost. Entries are compared
+    /// whole, so "egg" isn't taken to be in "eggplant".
     static func joined(_ kept: String, _ other: String) -> String {
-        let a = kept.trimmingCharacters(in: .whitespacesAndNewlines), b = other.trimmingCharacters(in: .whitespacesAndNewlines)
-        if b.isEmpty || a.localizedCaseInsensitiveContains(b) { return kept }
-        if a.isEmpty || b.localizedCaseInsensitiveContains(a) { return other }
-        return a + "\n" + b
+        func entries(_ s: String) -> Set<String> {
+            Set(s.components(separatedBy: CharacterSet(charactersIn: ",;\n"))
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
+        }
+        let a = entries(kept), b = entries(other)
+        if b.isSubset(of: a) { return kept }
+        if a.isSubset(of: b) { return other }
+        return kept.trimmingCharacters(in: .whitespacesAndNewlines) + "\n" + other.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// For a field that holds one thing, such as a name.

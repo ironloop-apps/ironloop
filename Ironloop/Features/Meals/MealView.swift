@@ -261,7 +261,7 @@ struct MealProfileSheet: View {
                     target("Protein", $protein, "g")
                 } header: { Text("Daily targets") } footer: { Text("Optional. Leave empty to only keep a record.") }
                 Section {
-                    LabeledContent("Allergies", value: (cards.first?.allergies).flatMap { $0.isEmpty ? nil : $0 } ?? "None entered")
+                    LabeledContent("Allergies", value: (EmergencyInfo.merged(cards)?.allergies).flatMap { $0.isEmpty ? nil : $0 } ?? "None entered")
                 } footer: {
                     Text("From your Emergency card. Claude avoids these and warns about likely sources, but always check labels and ask yourself.")
                 }

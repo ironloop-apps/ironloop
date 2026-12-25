@@ -63,7 +63,7 @@ struct DoctorSummaryView: View {
         func all<T: PersistentModel>(_ d: FetchDescriptor<T>) -> [T] { (try? context.fetch(d)) ?? [] }
         var out = DoctorSummary(made: now)
 
-        let card = all(FetchDescriptor<EmergencyInfo>()).first
+        let card = EmergencyInfo.merged(all(FetchDescriptor<EmergencyInfo>()))
         if let card {
             out.name = card.fullName
             let rows = [("Allergies", card.allergies), ("Conditions", card.conditions), ("Blood group", card.bloodGroup)]

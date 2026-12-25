@@ -19,35 +19,36 @@ final class EmergencyInfo {
 
     init() {}
 
-    var isEmpty: Bool {
-        [fullName, bloodGroup, allergies, conditions, doctor, insurance, notes].allSatisfy(\.isEmpty) && contacts.isEmpty && extraFields.isEmpty
+    var card: EmergencyCard {
+        get {
+            EmergencyCard(fullName: fullName, bloodGroup: bloodGroup, allergies: allergies, conditions: conditions,
+                          doctor: doctor, insurance: insurance, notes: notes, contacts: contacts, extraFields: extraFields)
+        }
+        set {
+            fullName = newValue.fullName
+            bloodGroup = newValue.bloodGroup
+            allergies = newValue.allergies
+            conditions = newValue.conditions
+            doctor = newValue.doctor
+            insurance = newValue.insurance
+            notes = newValue.notes
+            contacts = newValue.contacts
+            extraFields = newValue.extraFields
+        }
     }
 
-    /// Takes over what another card has and this one doesn't: one filled in on each device becomes one.
-    func absorb(_ other: EmergencyInfo) {
-        fullName = SyncLogic.filled(fullName, other.fullName)
-        bloodGroup = SyncLogic.filled(bloodGroup, other.bloodGroup)
-        allergies = SyncLogic.joined(allergies, other.allergies)
-        conditions = SyncLogic.joined(conditions, other.conditions)
-        doctor = SyncLogic.joined(doctor, other.doctor)
-        insurance = SyncLogic.joined(insurance, other.insurance)
-        notes = SyncLogic.joined(notes, other.notes)
-        for c in other.contacts where !contacts.contains(where: { $0.name == c.name && $0.phone == c.phone }) { contacts.append(c) }
-        for f in other.extraFields where !extraFields.contains(where: { $0.label == f.label && $0.value == f.value }) { extraFields.append(f) }
+    /// The same order on every device.
+    private static func ordered(_ infos: [EmergencyInfo]) -> [EmergencyInfo] {
+        infos.sorted { $0.id.uuidString < $1.id.uuidString }
     }
-}
 
-struct EmergencyField: Codable, Hashable, Identifiable {
-    var id = UUID()
-    var label: String
-    var value: String
-}
+    /// The card to show and use, also while there are two. Never read just the first one.
+    static func merged(_ infos: [EmergencyInfo]) -> EmergencyCard? { EmergencyCard.merged(ordered(infos).map(\.card)) }
 
-struct EmergencyContact: Codable, Hashable, Identifiable {
-    var id = UUID()
-    var name: String
-    var relation: String
-    var phone: String
+    static func fullest(_ infos: [EmergencyInfo]) -> EmergencyInfo? {
+        let all = ordered(infos)
+        return EmergencyCard.fullest(all.map(\.card)).map { all[$0] }
+    }
 }
 
 struct EmergencyView: View {
@@ -57,7 +58,7 @@ struct EmergencyView: View {
     @State private var editing = false
 
     private let tint = Module.emergency.tint
-    private var info: EmergencyInfo? { infos.first }
+    private var info: EmergencyCard? { EmergencyInfo.merged(infos) }
 
     var body: some View {
         ScrollView {
@@ -90,7 +91,7 @@ struct EmergencyView: View {
                     .accessibilityIdentifier("emergency.edit")
             }
         }
-        .sheet(isPresented: $editing) { EmergencyEditView(info: info) }
+        .sheet(isPresented: $editing) { EmergencyEditView(infos: infos) }
     }
 
     private var emptyState: some View {
@@ -109,7 +110,7 @@ struct EmergencyView: View {
         .padding(.top, 60)
     }
 
-    private func header(_ info: EmergencyInfo) -> some View {
+    private func header(_ info: EmergencyCard) -> some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("EMERGENCY INFO").font(.caption.weight(.heavy)).opacity(0.85)
@@ -207,7 +208,7 @@ struct EmergencyView: View {
 struct EmergencyEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
-    let info: EmergencyInfo?
+    let infos: [EmergencyInfo]
 
     @State private var fullName = ""
     @State private var bloodGroup = ""
@@ -220,8 +221,8 @@ struct EmergencyEditView: View {
     @State private var extraFields: [EmergencyField] = []
     @State private var confirmDiscard = false
     @State private var loaded = false
-    /// There was no card yet when this opened.
-    @State private var startedEmpty = false
+    /// The card as it was when this opened.
+    @State private var opened = EmergencyCard()
     @State private var initial: Snapshot?
 
     private struct Snapshot: Equatable {
@@ -328,7 +329,8 @@ struct EmergencyEditView: View {
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
-                if let info {
+                if let info = EmergencyInfo.merged(infos) {
+                    opened = info
                     fullName = info.fullName
                     bloodGroup = info.bloodGroup
                     allergies = info.allergies
@@ -339,37 +341,25 @@ struct EmergencyEditView: View {
                     contacts = info.contacts
                     extraFields = info.extraFields
                 }
-                startedEmpty = info == nil
                 initial = currentSnapshot
             }
         }
     }
 
     private func save() {
-        // A card that arrived from your other device since this opened empty is added to, never written over.
-        let arrived = startedEmpty ? info : nil
-        let edits = FormEdits(was: info == nil || arrived != nil ? nil : initial, now: currentSnapshot)
-        let target = (arrived == nil ? info : nil) ?? {
-            let i = EmergencyInfo()
-            if arrived == nil { context.insert(i) }
-            return i
-        }()
-        let t = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
-        if edits.changed(\.fullName) { target.fullName = t(fullName) }
-        if edits.changed(\.bloodGroup) { target.bloodGroup = bloodGroup }
-        if edits.changed(\.allergies) { target.allergies = t(allergies) }
-        if edits.changed(\.conditions) { target.conditions = t(conditions) }
-        if edits.changed(\.doctor) { target.doctor = t(doctor) }
-        if edits.changed(\.insurance) { target.insurance = t(insurance) }
-        if edits.changed(\.notes) { target.notes = t(notes) }
-        if edits.changed(\.contacts) { target.contacts = contacts.filter { !t($0.name).isEmpty || !t($0.phone).isEmpty } }
-        if edits.changed(\.extraFields) { target.extraFields = extraFields
-            .map { EmergencyField(id: $0.id, label: t($0.label), value: t($0.value)) }
-            .filter { !$0.label.isEmpty || !$0.value.isEmpty }
-            // Half filled in still counts: nothing you typed for an emergency is thrown away.
-            .map { EmergencyField(id: $0.id, label: $0.label.isEmpty || $0.value.isEmpty ? "Note" : $0.label, value: $0.value.isEmpty ? $0.label : $0.value) }
+        let typed = EmergencyCard(fullName: fullName, bloodGroup: bloodGroup, allergies: allergies, conditions: conditions,
+                                  doctor: doctor, insurance: insurance, notes: notes, contacts: contacts, extraFields: extraFields)
+        // As they are now: the card may have arrived, changed or been merged since this opened.
+        var cards = (try? context.fetch(FetchDescriptor<EmergencyInfo>())) ?? infos
+        let now = EmergencyInfo.merged(cards)
+        let result = now.map { EmergencyCard.saved(opened: opened, typed: typed, now: $0) } ?? typed.cleaned
+        if cards.isEmpty {
+            let new = EmergencyInfo()
+            context.insert(new)
+            cards = [new]
         }
-        arrived?.absorb(target)
+        // On both while there are two: whichever stays has it all.
+        for c in cards { c.card = result }
         try? context.save()
         dismiss()
     }

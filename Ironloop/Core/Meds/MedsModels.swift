@@ -56,6 +56,11 @@ final class DoseLog {
         self.takenAt = takenAt
         self.skipped = skipped
     }
+
+    /// The record that counts out of all those of one dose, see `SyncLogic.dose`.
+    static func counting(_ logs: [DoseLog]) -> DoseLog? {
+        SyncLogic.dose(logs, taken: { $0.takenAt != nil }, skipped: { $0.skipped })
+    }
 }
 
 extension MedLogic {

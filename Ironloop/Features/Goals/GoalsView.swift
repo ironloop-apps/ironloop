@@ -636,26 +636,21 @@ struct GoalEditView: View {
         if edits.changed(\.hasDeadline) || edits.changed(\.deadlineDay) { target.deadline = hasDeadline ? deadline : nil }
         // A new target is re-checked on the Goals screen, so a raised one goes back in progress.
         if targetChanged { target.completedAt = nil }
-        // The title and what it is about follow from these.
-        let retitle = targetChanged || edits.changed(\.title) || edits.changed(\.exerciseID) || edits.changed(\.habitID)
+        // The title follows from what is stored now, which another device may have changed meanwhile.
         switch kind {
-        case _ where !retitle: break
         case .lift:
-            target.ref = exerciseID
-            target.title = "\(ExerciseLibrary.exercise(exerciseID)?.name ?? "Lift") \(liftUnit.format(targetKg))"
+            if edits.changed(\.exerciseID) { target.ref = exerciseID }
+            target.title = "\(ExerciseLibrary.exercise(target.ref)?.name ?? "Lift") \(liftUnit.format(target.target))"
         case .workouts:
-            target.ref = ""
-            target.title = "\(Int(self.target)) workouts"
+            target.title = "\(Int(target.target)) workouts"
         case .streak:
-            target.ref = habitID
-            let name = habits.first { $0.id.uuidString == habitID }?.name ?? "Habit"
-            target.title = "\(Int(self.target))-day streak: \(name)"
+            if edits.changed(\.habitID) { target.ref = habitID }
+            let name = habits.first { $0.id.uuidString == target.ref }?.name ?? "Habit"
+            target.title = "\(Int(target.target))-day streak: \(name)"
         case .manual:
-            target.ref = ""
-            target.title = title.trimmingCharacters(in: .whitespaces)
+            if edits.changed(\.title) { target.title = title.trimmingCharacters(in: .whitespaces) }
         case .weight:
-            target.ref = ""
-            target.title = "Reach \(GoalCard.fmt(self.target)) kg"
+            target.title = "Reach \(GoalCard.fmt(target.target)) kg"
         }
         try? context.save()
         dismiss()

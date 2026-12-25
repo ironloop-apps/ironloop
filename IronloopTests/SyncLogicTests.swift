@@ -54,7 +54,9 @@ final class SyncLogicTests: XCTestCase {
     func testTwoCardsBecomeOneWithoutLosingAnything() {
         XCTAssertEqual(SyncLogic.joined("Penicillin", "Dust"), "Penicillin\nDust")
         XCTAssertEqual(SyncLogic.joined("Penicillin, dust", "penicillin"), "Penicillin, dust")
-        XCTAssertEqual(SyncLogic.joined("dust", "Dust and nuts"), "Dust and nuts")
+        XCTAssertEqual(SyncLogic.joined("dust", "nuts, Dust"), "nuts, Dust")
+        // Only whole entries count as said already.
+        XCTAssertEqual(SyncLogic.joined("egg", "eggplant"), "egg\neggplant")
         XCTAssertEqual(SyncLogic.joined(" ", "Dust"), "Dust")
         XCTAssertEqual(SyncLogic.joined("Dust", ""), "Dust")
         XCTAssertEqual(SyncLogic.filled("", "O+"), "O+")
@@ -72,6 +74,23 @@ final class SyncLogicTests: XCTestCase {
     func testBillDeletedElsewhereIsNoticed() {
         XCTAssertEqual(SyncLogic.gone(known: ["a", "b"], now: ["b", "c"]), ["a"])
         XCTAssertEqual(SyncLogic.gone(known: [], now: ["b"]), [])
+    }
+
+    /// Taken on one device, skipped on the other, in whichever order they are stored.
+    func testTakenCountsOverSkippedInAnyOrder() {
+        struct Log { let taken: Bool, skipped: Bool, tag: String }
+        let taken = Log(taken: true, skipped: false, tag: "taken"), skipped = Log(taken: false, skipped: true, tag: "skipped")
+        let empty = Log(taken: false, skipped: false, tag: "empty")
+        func counting(_ logs: [Log]) -> String? { SyncLogic.dose(logs, taken: \.taken, skipped: \.skipped)?.tag }
+        XCTAssertEqual(counting([skipped, taken]), "taken")
+        XCTAssertEqual(counting([taken, skipped]), "taken")
+        XCTAssertEqual(counting([empty, skipped]), "skipped")
+        XCTAssertNil(counting([]))
+    }
+
+    func testSingleKeepsOnePerKeyInOrder() {
+        let recs = [Rec(key: "A", score: 1, tag: "a1"), Rec(key: "B", score: 0, tag: "b"), Rec(key: "A", score: 2, tag: "a2")]
+        XCTAssertEqual(SyncLogic.single(recs, key: { $0.key ?? "" }, score: { $0.score }).map(\.tag), ["b", "a2"])
     }
 
     func testUntouchedSeedDayLosesToEditedOne() {

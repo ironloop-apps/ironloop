@@ -32,7 +32,7 @@ struct MedsView: View {
         let recent = logs.filter { $0.scheduledFor >= from }
         return active.flatMap { med in
             MedLogic.listed(med.schedule, addedAt: med.createdAt, now: now).map { t in
-                DoseItem(med: med, time: t, log: recent.first { $0.medicationID == med.id && $0.scheduledFor == t })
+                DoseItem(med: med, time: t, log: DoseLog.counting(recent.filter { $0.medicationID == med.id && $0.scheduledFor == t }))
             }
         }
         .sorted { $0.time < $1.time }

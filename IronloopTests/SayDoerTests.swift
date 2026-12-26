@@ -95,7 +95,9 @@ final class SayDoerTests: XCTestCase {
         XCTAssertNil(standing(c))
         XCTAssertEqual(med.stock, 10)
         guard case .done = SayDoer.perform(.dose(med: med.id, time: time, at: said, .take), said: said, tapped: true, context: c) else { return XCTFail("a tap counts") }
-        XCTAssertNotNil(standing(c)?.takenAt)
+        // With the time you said, not that of the tap.
+        XCTAssertEqual(standing(c)?.takenAt, Date(timeIntervalSince1970: said.timeIntervalSince1970.rounded(.down)))
+        XCTAssertEqual(med.stock, 9)
 
         // The same for a habit.
         let habit = Habit(name: "Read"), day = Calendar.current.startOfDay(for: now)
@@ -105,6 +107,50 @@ final class SayDoerTests: XCTestCase {
         guard case .already = SayDoer.perform(.habit(id: habit.id, day: day), said: said, context: c) else { return XCTFail("ticked over a later untick") }
         XCTAssertTrue(HabitCheck.standing(context: c).isEmpty)
         guard case .done = SayDoer.perform(.habit(id: habit.id, day: day), said: said, tapped: true, context: c) else { return XCTFail("a tap counts") }
+    }
+
+    /// "Forgot my metformin" asks, the dose is taken from the lock screen, and then the old card is tapped.
+    func testAnOldCardLeavesADoseTakenSince() throws {
+        let c = try makeContext(), (med, time) = try dueNow(c), now = Date(), said = now.addingTimeInterval(-3600)
+        MedActions.apply(.take, med: med, scheduled: time, when: now.addingTimeInterval(-600), context: c)
+        for what in [SayAction.Dose.skip, .undo] {
+            guard case .already = SayDoer.perform(.dose(med: med.id, time: time, at: said, what), said: said, tapped: true, context: c) else { return XCTFail("undid a dose taken since") }
+        }
+        XCTAssertNotNil(standing(c)?.takenAt)
+        XCTAssertEqual(med.stock, 9)
+        // Said after it was taken: that one is meant.
+        let ref = SayDoer.perform(.dose(med: med.id, time: time, at: now, .undo), said: now, tapped: true, context: c)
+        guard case .done(let ref) = ref else { return XCTFail("a correction counts") }
+        XCTAssertNil(standing(c))
+        // Taken again elsewhere: its Undo has nothing left to take back.
+        MedActions.apply(.take, med: med, scheduled: time, when: .now.addingTimeInterval(3), context: c)
+        XCTAssertFalse(SayDoer.undo(ref, context: c))
+        XCTAssertNotNil(standing(c)?.takenAt)
+        XCTAssertEqual(med.stock, 9)
+    }
+
+    /// Undo and Redo of a skip over a dose taken before it.
+    func testRedoOfASkipAfterItsUndo() throws {
+        let c = try makeContext(), (med, time) = try dueNow(c), said = Date().addingTimeInterval(-60)
+        MedActions.apply(.take, med: med, scheduled: time, when: said.addingTimeInterval(-1200), context: c)
+        let skip = SayAction.dose(med: med.id, time: time, at: said, .skip)
+        guard case .done(let ref) = SayDoer.perform(skip, said: said, tapped: true, context: c) else { return XCTFail("not skipped") }
+        XCTAssertTrue(SayDoer.undo(ref, context: c))
+        guard case .done = SayDoer.perform(skip, said: said, tapped: true, undone: .now, context: c) else { return XCTFail("Redo refused") }
+        XCTAssertEqual(standing(c)?.skipped, true)
+    }
+
+    /// iOS closed the app between writing the dose and noting it on the card.
+    func testADoseWrittenJustBeforeTheAppClosedKeepsItsUndo() throws {
+        let c = try makeContext(), (med, time) = try dueNow(c), now = Date()
+        let take = SayAction.dose(med: med.id, time: time, at: now, .take)
+        _ = try write(take, c)
+        guard case .done(let ref) = SayDoer.perform(take, said: now, again: true, context: c) else { return XCTFail("its Undo is gone") }
+        XCTAssertEqual(med.stock, 9)
+        XCTAssertTrue(SayDoer.undo(ref, context: c))
+        XCTAssertNil(standing(c))
+        MedActions.apply(.take, med: med, scheduled: time, when: now.addingTimeInterval(90), context: c)
+        guard case .already = SayDoer.perform(take, said: now, again: true, context: c) else { return XCTFail("another mark isn't its own") }
     }
 
     /// Undo brings back how it was, not just an open dose.

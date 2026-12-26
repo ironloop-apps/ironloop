@@ -53,13 +53,15 @@ struct DoseRecords: Hashable {
 
     var isTaken: Bool { current?.takenAt != nil }
 
-    /// The records after a tap at `when`, handled at `now`; nil when it changes nothing.
-    func after(_ action: Action, when: Date, now: Date) -> DoseRecords? {
+    /// The records after a tap at `when`, handled at `now`; nil when it changes nothing. `takenAt`: the
+    /// time you say you took it, when that was before the tap.
+    func after(_ action: Action, when: Date, now: Date, takenAt said: Date? = nil) -> DoseRecords? {
         guard let at = SyncLogic.tapTime(when, now: now, last: (undos + marks.compactMap(\.saidAt)).max()) else { return nil }
         switch action {
         case .take:
             // Nothing from before matters once it is taken.
-            return isTaken ? nil : DoseRecords(marks: [DoseMark(takenAt: at, loggedAt: at)])
+            let then = said.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) } ?? at
+            return isTaken ? nil : DoseRecords(marks: [DoseMark(takenAt: min(then, at), loggedAt: at)])
         case .skip:
             if let current, current.takenAt == nil { return nil }
             return DoseRecords(marks: [DoseMark(skipped: true, loggedAt: at)], undos: isTaken ? [at] : undos)

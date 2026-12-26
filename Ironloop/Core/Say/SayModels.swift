@@ -173,6 +173,8 @@ struct SayRow: Codable, Equatable, Identifiable {
     var record: UUID?
     /// How many there were before, for what is only counted.
     var before: Int?
+    /// When you took it back on the card. Not when it was undone elsewhere.
+    var undone: Date?
 
     /// Only waiting for your OK because it was said long ago.
     var isHeldBack: Bool { state == .asking && question == Self.stillLog }

@@ -9,15 +9,16 @@ import UserNotifications
 enum MedActions {
     typealias Action = DoseRecords.Action
 
-    /// `when` is the tap itself; a widget's can be handled later. Returns whether anything changed.
+    /// `when` is the tap itself; a widget's can be handled later. `takenAt` is the time you say you took
+    /// it, if not the tap's. Returns whether anything changed.
     @discardableResult
-    static func apply(_ action: Action, med: Medication, scheduled: Date, when: Date = .now, context: ModelContext) -> Bool {
+    static func apply(_ action: Action, med: Medication, scheduled: Date, when: Date = .now, takenAt: Date? = nil, context: ModelContext) -> Bool {
         let id = med.id, now = Date()
         // Several for a moment, when both devices logged it offline: a tap is about all of them.
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
         let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
         let before = DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at))
-        guard let after = before.after(action, when: min(when, now), now: now) else { return false }
+        guard let after = before.after(action, when: min(when, now), now: now, takenAt: takenAt) else { return false }
         write(after, from: before, logs, undos, med: med, scheduled: scheduled, now: now, context: context)
         return true
     }

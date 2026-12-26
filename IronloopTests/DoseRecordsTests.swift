@@ -389,6 +389,13 @@ final class DoseRecordsTests: XCTestCase {
     func testAWidgetTapHandledLateDoesNotBeatALaterUndo() {
         let undone = DoseRecords(undos: [Self.at(5)])
         XCTAssertNil(undone.after(.take, when: Self.at(1), now: Self.at(60)))
+        // The time said is kept, and it is the later word all the same.
+        let said = undone.after(.take, when: Self.at(7), now: Self.at(60), takenAt: Self.at(1))
+        XCTAssertEqual(said?.current?.takenAt, Self.at(1))
+        XCTAssertEqual(said?.current?.saidAt, Self.at(7))
+        XCTAssertEqual(said?.current?.notesStock, true)
+        XCTAssertEqual(DoseRecords(marks: said?.marks ?? [], undos: undone.undos).isTaken, true, "beside an undo that arrives later")
+        XCTAssertEqual(undone.after(.take, when: Self.at(7), now: Self.at(60), takenAt: Self.at(20))?.current?.takenAt, Self.at(7), "never later than it was said")
         XCTAssertEqual(undone.after(.take, when: Self.at(7), now: Self.at(60))?.current?.takenAt, Self.at(7))
     }
 

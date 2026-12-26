@@ -228,7 +228,8 @@ struct MedsView: View {
                 .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .swipeActions(edge: .leading) {
+                // Never by one long swipe, on either side: scrolling with a slanting thumb would mark a dose.
+                .swipeActions(edge: .leading, allowsFullSwipe: false) {
                     if isTaken {
                         Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                             .tint(.secondary)
@@ -237,7 +238,6 @@ struct MedsView: View {
                             .tint(tint)
                     }
                 }
-                // Never by one long swipe: a dose skipped by accident is easily overlooked.
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     if isTaken {
                         EmptyView()

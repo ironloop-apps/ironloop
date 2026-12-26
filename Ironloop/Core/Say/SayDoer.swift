@@ -28,7 +28,9 @@ enum SayDoer {
     /// `tapped`: you chose it just now, so it is the latest word. Otherwise it is as old as the
     /// sentence, and what was undone since stays undone. `id`: of the record it makes, so that one
     /// already made is found again. `before`: the count it started from, when it may have been done.
-    static func perform(_ action: SayAction, said: Date, tapped: Bool = false, id record: UUID = UUID(), before: Int? = nil, beside: [SayRef] = [], context: ModelContext) -> Result {
+    /// `again`: iOS closed the app while this was being written, so it may be done already.
+    /// `undone`: when this row was last taken back on the card.
+    static func perform(_ action: SayAction, said: Date, tapped: Bool = false, id record: UUID = UUID(), before: Int? = nil, again: Bool = false, undone: Date? = nil, beside: [SayRef] = [], context: ModelContext) -> Result {
         switch action {
         case let .meal(title, slot, date, eaten):
             if let made = meal(record, context) {
@@ -53,16 +55,26 @@ enum SayDoer {
             let mark = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.scheduledFor == time })
             let wasTaken = mark?.takenAt, wasSkipped = wasTaken == nil && mark?.skipped == true
             // Marked meanwhile, by a widget or on another device: never a second time.
-            if what == .take, wasTaken != nil { return .already("Already marked taken") }
+            if what == .take, let wasTaken {
+                // Written by this very row just before iOS closed the app: it keeps its Undo.
+                if again, wasTaken == Date(timeIntervalSince1970: at.timeIntervalSince1970.rounded(.down)) {
+                    return .done(.dose(med: id, time: time, what, wasTaken: nil, wasSkipped: false))
+                }
+                return .already("Already marked taken")
+            }
+            // Taken since this was said: a card still open from before must not undo that. Times are kept
+            // in whole seconds, each at least one after the last, so quick taps run a little ahead.
+            if what != .take, wasTaken != nil, let since = mark?.mark.saidAt, since > max(said, undone ?? said).addingTimeInterval(5) {
+                return .already("Marked taken after you said this, so it stays as it is")
+            }
             let tap: MedActions.Action = switch what {
             case .take: .take
             case .skip: .skip
             case .undo: .undo
             }
-            // Refused when the dose was changed after `at`. Whether this is the later word depends on
-            // when it was said: a sentence read an hour later must not bring back what you undid.
-            guard MedActions.apply(tap, med: med, scheduled: time, when: at, context: context)
-                    || MedActions.apply(tap, med: med, scheduled: time, when: tapped ? .now : said, context: context) else {
+            // Whether this is the later word depends on when it was said, not on the time it is about: a
+            // sentence read an hour later must not bring back what you undid. That time is kept beside it.
+            guard MedActions.apply(tap, med: med, scheduled: time, when: tapped ? .now : said, takenAt: at, context: context) else {
                 return .already(what == .skip && wasSkipped ? "Already marked skipped" : "Changed in Meds after you said this, so it stays as it is")
             }
             return .done(.dose(med: id, time: time, what, wasTaken: wasTaken, wasSkipped: wasSkipped))
@@ -149,6 +161,8 @@ enum SayDoer {
             return true
         case let .dose(id, time, _, wasTaken, wasSkipped):
             guard let med = Self.med(id, context) else { return false }
+            // Marked otherwise since, by a widget or on another device: there is nothing of this left to take back.
+            guard stands(ref, context: context) else { return false }
             if let wasTaken {
                 MedActions.takenAgain(wasTaken, med: med, scheduled: time, context: context)
             } else {

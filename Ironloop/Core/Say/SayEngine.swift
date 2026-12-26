@@ -191,7 +191,7 @@ final class SayEngine {
 
     private func write(_ row: inout SayRow, said: Date, tapped: Bool, again: Bool, beside: [SayRef]) {
         guard let action = row.action else { return row.state = .failed }
-        switch SayDoer.perform(action, said: said, tapped: tapped, id: row.record ?? row.id, before: again ? row.before : nil, beside: beside, context: context) {
+        switch SayDoer.perform(action, said: said, tapped: tapped, id: row.record ?? row.id, before: again ? row.before : nil, again: again, undone: row.undone, beside: beside, context: context) {
         case .done(let ref):
             row.ref = ref
             row.state = .logged
@@ -249,9 +249,10 @@ final class SayEngine {
 
     private func takeBack(_ r: inout SayRow) {
         guard r.state == .logged, let ref = r.ref else { return }
-        _ = SayDoer.undo(ref, context: context)
+        let undone = SayDoer.undo(ref, context: context)
         r.ref = nil
         r.state = .undone
+        r.undone = undone ? .now : nil
     }
 
     func putBack(_ row: UUID, in card: UUID) {
@@ -286,6 +287,7 @@ final class SayEngine {
                 onRow(s.id, r.id) { r, _ in
                     r.ref = nil
                     r.state = .undone
+                    r.undone = nil
                 }
             }
         }

@@ -282,7 +282,7 @@ struct MedEditView: View {
             return day == today || !DoseWindow.isMissed(new, at: now) ? new : nil
         }
         let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
-        target.save(target.doseStock(old: DoseLog.old(logs, undos)).retimed(moved))
+        target.save(target.doseStock(logs, undos).retimed(moved), logs)
         for log in logs {
             guard let new = moved(log.slot) else { continue }
             log.slot = new

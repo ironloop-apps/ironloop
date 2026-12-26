@@ -135,12 +135,14 @@ enum SyncTidy {
     private static func learnZone(_ context: ModelContext) {
         guard UserDefaults.standard.string(forKey: DayZone.zoneKey) == nil else { return }
         var logs = FetchDescriptor<DoseLog>(predicate: #Predicate { $0.zone == nil }, sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])
-        var ticks = FetchDescriptor<HabitCheck>(sortBy: [SortDescriptor(\.day, order: .reverse)])
         logs.fetchLimit = 300
-        ticks.fetchLimit = 300
         let old = (try? context.fetch(logs)) ?? []
         let bills = ((try? context.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.zone == nil }
-        guard !old.isEmpty || !bills.isEmpty else { return }
+        // Ticks keep no zone either, so those of a trip after the update look the same: only up to the last old record.
+        // Not up to when a bill was paid: that can be on the trip too, and its zone is still open then.
+        guard let last = (old.map { $0.loggedAt ?? $0.takenAt ?? $0.scheduledFor } + bills.map(\.createdAt)).max() else { return }
+        var ticks = FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day <= last }, sortBy: [SortDescriptor(\.day, order: .reverse)])
+        ticks.fetchLimit = 300
         let times = Dictionary(((try? context.fetch(FetchDescriptor<Medication>())) ?? []).map { ($0.id, $0.times) }, uniquingKeysWith: { a, _ in a })
         if DayZone.fits(doses: old.compactMap { l in times[l.medicationID].map { (l.scheduledFor, $0) } },
                         days: ((try? context.fetch(ticks)) ?? []).map(\.day) + bills.compactMap(\.paidCycle)) {

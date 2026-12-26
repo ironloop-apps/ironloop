@@ -51,21 +51,35 @@ final class Medication {
     var lastDay: Date? {
         get { endDate.map { DayZone.here($0, from: datesIn) } }
         set {
-            zone = datesIn ?? DayZone.current
-            endDate = newValue.map { DayZone.there($0, in: zone) }
+            // Where an old medicine was made may not be known yet. This zone isn't it, or its first day would move for
+            // good, and at noon this day is the same one nearly everywhere.
+            zone = datesIn
+            endDate = newValue.map { zone == nil ? Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: $0) ?? $0 : DayZone.there($0, in: zone) }
         }
     }
 
     /// The number left with the doses taken off it, by their times here.
-    /// - Parameter old: see `DoseLog.old`.
-    func doseStock(old: [Int: Date]) -> DoseStock {
-        DoseStock(left: stock, saved: stockDoses).renamed { old[DoseStock.slot($0)] ?? DayZone.readNote($0, zone: zone, made: createdAt) }
+    func doseStock(_ logs: [DoseLog], _ undos: [DoseUndo]) -> DoseStock {
+        let moments = moments(logs, undos)
+        return DoseStock(left: stock, saved: stockDoses).renamed { moments[DoseStock.slot($0)] ?? DayZone.readNote($0, zone: zone, made: createdAt) }
     }
 
-    func save(_ new: DoseStock) {
-        zone = datesIn ?? DayZone.current
+    /// - Parameter logs: the records of its doses as they stay, without one that is about to be replaced.
+    func save(_ new: DoseStock, _ logs: [DoseLog]) {
+        zone = datesIn
+        // Not known where it was made: each dose under the moment its own record has.
+        let moments = zone != nil ? [:] : Dictionary(logs.map { (DoseStock.slot($0.slot), $0.scheduledFor) }, uniquingKeysWith: min)
         stock = new.left
-        stockDoses = new.renamed { DayZone.noted($0, in: zone) }.saved
+        stockDoses = new.renamed { slot in
+            moments[DoseStock.slot(slot)] ?? DayZone.noted(slot, in: zone)
+        }.saved
+    }
+
+    /// Doses by the moment that was written. From before their zone was kept the stock notes that same moment, and the
+    /// medicine may have a zone by now, so there they are looked up. While it has none that goes for all of them.
+    private func moments(_ logs: [DoseLog], _ undos: [DoseUndo]) -> [Int: Date] {
+        Dictionary(logs.filter { zone == nil || $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }
+            + undos.filter { zone == nil || $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }, uniquingKeysWith: { a, _ in a })
     }
 }
 
@@ -103,13 +117,6 @@ final class DoseLog {
     static let zones: TimeInterval = 2 * 86_400
 
     var mark: DoseMark { DoseMark(takenAt: takenAt, skipped: skipped, loggedAt: loggedAt) }
-
-    /// Doses from before their zone was kept, by the moment that was written. The stock notes that same moment, and the
-    /// medicine may have a zone by now, so there they are looked up.
-    static func old(_ logs: [DoseLog], _ undos: [DoseUndo]) -> [Int: Date] {
-        Dictionary(logs.filter { $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }
-            + undos.filter { $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }, uniquingKeysWith: { a, _ in a })
-    }
 
     /// The logs that no later undo covers. A copy of an undone dose can still come in from another
     /// device, and is there until `DoseSync.settle` clears it.
@@ -209,14 +216,13 @@ enum DoseSync {
         }
         var low: [String] = []
         if imported {
-            let before = seen, old = Dictionary(grouping: logs.filter { $0.zone == nil }, by: \.medicationID)
-            let oldUndos = Dictionary(grouping: undos.filter { $0.zone == nil }, by: \.medicationID)
+            let before = seen, logsOf = Dictionary(grouping: logs, by: \.medicationID), undosOf = Dictionary(grouping: undos, by: \.medicationID)
             for med in (try? context.fetch(FetchDescriptor<Medication>())) ?? [] {
                 // Not only what is corrected here: the other device may have done that first.
                 let had = before[med.id.uuidString] ?? med.stock
-                let stock = med.doseStock(old: DoseLog.old(old[med.id] ?? [], oldUndos[med.id] ?? []))
+                let logs = logsOf[med.id] ?? [], stock = med.doseStock(logs, undosOf[med.id] ?? [])
                 if let new = stock.corrected(doses[med.id] ?? [:], units: med.unitsPerDose, since: since) {
-                    note(new, was: stock, on: med)
+                    note(new, was: stock, on: med, logs)
                     changed = true
                 }
                 if med.wentLow(from: had) { low.append(med.name) }
@@ -256,39 +262,39 @@ enum DoseSync {
     }
 
     /// The stock, and every dose of a medicine it may still follow.
-    private static func stock(of med: Medication, from: Date, context: ModelContext) -> (now: DoseStock, doses: [Date: DoseRecords]) {
+    private static func stock(of med: Medication, from: Date, context: ModelContext) -> (now: DoseStock, doses: [Date: DoseRecords], logs: [DoseLog]) {
         let id = med.id, from = from.addingTimeInterval(-DoseLog.zones)
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         var out: [Date: DoseRecords] = [:]
         for l in logs { out[l.slot, default: DoseRecords()].marks.append(l.mark) }
         for u in undos { out[u.slot, default: DoseRecords()].undos.append(u.at) }
-        return (med.doseStock(old: DoseLog.old(logs, undos)), out)
+        return (med.doseStock(logs, undos), out, logs)
     }
 
     /// The stock after one tap. Before the records themselves are changed.
     static func moveStock(of med: Medication, at time: Date, from before: DoseRecords, to after: DoseRecords, now: Date, context: ModelContext) {
         guard med.stock != nil else { return }
         // The dose itself too, when it is an old one.
-        let since = window(now), (stock, doses) = stock(of: med, from: min(since, time), context: context)
-        note(stock.moved(at: time, from: before, to: after, others: doses, units: med.unitsPerDose, since: since), was: stock, on: med)
+        let since = window(now), (stock, doses, logs) = stock(of: med, from: min(since, time), context: context)
+        note(stock.moved(at: time, from: before, to: after, others: doses, units: med.unitsPerDose, since: since), was: stock, on: med, logs.filter { $0.slot != time })
     }
 
     /// You counted them yourself: everything taken until now is already off that number.
     static func stockCounted(_ stock: Int?, of med: Medication, now: Date = .now, context: ModelContext) {
-        let (was, doses) = self.stock(of: med, from: window(now), context: context)
-        note(DoseStock(left: stock).settled(doses, units: med.unitsPerDose, since: window(now)), was: was, on: med)
+        let (was, doses, logs) = self.stock(of: med, from: window(now), context: context)
+        note(DoseStock(left: stock).settled(doses, units: med.unitsPerDose, since: window(now)), was: was, on: med, logs)
     }
 
     static func refill(_ med: Medication, by added: Int, now: Date = .now, context: ModelContext) {
-        let (stock, doses) = stock(of: med, from: window(now), context: context)
-        note(stock.refilled(by: added, doses, units: med.unitsPerDose, since: window(now)), was: stock, on: med)
+        let (stock, doses, logs) = stock(of: med, from: window(now), context: context)
+        note(stock.refilled(by: added, doses, units: med.unitsPerDose, since: window(now)), was: stock, on: med, logs)
     }
 
-    private static func note(_ new: DoseStock, was: DoseStock, on med: Medication) {
+    private static func note(_ new: DoseStock, was: DoseStock, on med: Medication, _ logs: [DoseLog]) {
         defer { saw(med) }
         guard new != was else { return }
-        med.save(new)
+        med.save(new, logs)
     }
 
     private static let seenKey = "meds.stockSeen"

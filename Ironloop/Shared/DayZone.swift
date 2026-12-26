@@ -85,15 +85,25 @@ enum DayZone {
         UserDefaults.standard.set(now.timeIntervalSince1970, forKey: sinceKey)
     }
 
-    /// Whether records without a zone were made in this one: nearly all days start at midnight here, and doses are at a
-    /// time their medicine has. Otherwise you are away right now, or were for much of it, and it is left open.
+    /// Whether records without a zone were made in this one: nearly all days start at midnight here. Otherwise you are
+    /// away right now, or were for much of it, and it is left open. Doses say less, as a medicine's time can have been
+    /// changed since: they count when there are no days, and can only object when there are few.
     /// - Parameter doses: each with the times of its medicine, in minutes after midnight.
     static func fits(doses: [(at: Date, times: [Int])], days: [Date], in zone: TimeZone = Calendar.current.timeZone) -> Bool {
         let cal = calendar(zone)
-        let fit = days.filter { cal.startOfDay(for: $0) == $0 }.count
-            + doses.filter { $0.times.contains(Int(($0.at.timeIntervalSince(cal.startOfDay(for: $0.at)) / 60).rounded())) }.count
-        let all = days.count + doses.count
-        return all > 0 && fit * 4 >= all * 3
+        // Every eight hours is every eight hours elsewhere too.
+        var even: [[Int]: Bool] = [:]
+        let told = doses.filter { dose in
+            if let known = even[dose.times] { return !known }
+            let times = Set(dose.times), same = stride(from: 15, to: 1440, by: 15).contains { by in Set(times.map { ($0 + by) % 1440 }) == times }
+            even[dose.times] = same
+            return !same
+        }
+        let good = told.filter { $0.times.contains(Int(($0.at.timeIntervalSince(cal.startOfDay(for: $0.at)) / 60).rounded())) }.count
+        guard !days.isEmpty else { return !told.isEmpty && good * 10 >= told.count * 9 }
+        guard days.filter({ cal.startOfDay(for: $0) == $0 }).count * 4 >= days.count * 3 else { return false }
+        // One bill paid on a trip isn't home.
+        return days.count >= 7 || told.isEmpty || good * 4 >= told.count
     }
 }
 

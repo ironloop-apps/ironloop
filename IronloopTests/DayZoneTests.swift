@@ -81,6 +81,26 @@ final class DayZoneTests: XCTestCase {
         XCTAssertFalse(DayZone.fits(doses: oldDoses, days: (1...14).map { at(london, 2, $0) }, in: india), "half of it was elsewhere")
     }
 
+    func testHomeIsLearntFromMidnightsBeforeDoses() {
+        // The medicine moved from 9:00 to 10:00 since.
+        let doses = (0..<300).map { (at: at(india, 1, 1, 9).addingTimeInterval(Double($0) * -86_400), times: [600]) }
+        let ticks = (0..<300).map { at(india, 1, 1).addingTimeInterval(Double($0) * -86_400) }
+        XCTAssertTrue(DayZone.fits(doses: doses, days: ticks, in: india))
+        XCTAssertFalse(DayZone.fits(doses: doses, days: [], in: india), "without them there is no telling")
+        // Every eight hours is that in Tokyo and in London; so is every twelve, and with one more between it is nearly.
+        for times in [[0, 480, 960], [540, 1260], [360, 600, 840, 1080, 1320, 120]] {
+            let even = (1...20).flatMap { d in times.map { (at: at(london, 1, d, $0 / 60), times: times) } }
+            XCTAssertFalse(DayZone.fits(doses: even, days: [], in: london), "\(times)")
+        }
+        let day = (1...20).flatMap { d in [480, 720, 960, 1200].map { (at: at(india, 1, d, $0 / 60), times: [480, 720, 960, 1200]) } }
+        XCTAssertTrue(DayZone.fits(doses: day, days: [], in: india))
+        XCTAssertFalse(DayZone.fits(doses: day, days: [], in: TimeZone(secondsFromGMT: 5 * 3600 + 1800 - 4 * 3600)!), "three of four fit four hours away")
+        // One bill was paid on the trip that is still going on.
+        let morning = (1...20).map { (at: at(india, 1, $0, 9), times: [540]) }
+        XCTAssertFalse(DayZone.fits(doses: morning, days: [at(london, 1, 21)], in: london))
+        XCTAssertTrue(DayZone.fits(doses: morning, days: [at(india, 1, 5)], in: india))
+    }
+
     /// The version before counted the minutes from midnight: on the day the clocks go forward 9:00 was at 10:00.
     func testAnOldDoseOnTheDayTheClocksChange() {
         let old = at(london, 3, 28).addingTimeInterval(9 * 3600)

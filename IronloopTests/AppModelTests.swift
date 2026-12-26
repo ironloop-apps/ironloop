@@ -251,6 +251,34 @@ final class RecordZoneTests: XCTestCase {
         }
     }
 
+    /// Updated while away: where an old medicine was made isn't known, and changing it here doesn't say it was here. Its
+    /// stock still knows its doses, those from before and those taken here, whatever home turns out to be.
+    func testAnOldMedicineIsNotGivenThisZone() throws {
+        let box = try container(), context = box.mainContext, before = india(11, 9)
+        let med = Medication(name: "Aspirin")
+        (med.zone, med.startDate, med.createdAt, med.endDate) = (nil, india(1), india(1), india(20))
+        (med.stock, med.stockDoses) = (9, "\(DoseStock.slot(before)):1")
+        let old = DoseLog(medicationID: med.id, scheduledFor: before, takenAt: before, loggedAt: before)
+        old.zone = nil
+        let new = DoseLog(medicationID: med.id, scheduledFor: here(12, 9), takenAt: here(12, 9), loggedAt: here(12, 9))
+        context.insert(med)
+        context.insert(old)
+        context.insert(new)
+        try context.save()
+        DoseSync.settle(context: context, imported: true, now: here(12, 20))
+        XCTAssertEqual(med.stock, 8, "the new one")
+        XCTAssertNil(med.zone)
+        XCTAssertEqual(med.endDate, india(20))
+        med.lastDay = here(25)
+        XCTAssertNil(med.zone)
+        XCTAssertTrue(Calendar.current.isDate(try XCTUnwrap(med.lastDay), inSameDayAs: here(25)))
+        // Home, and now it is known.
+        DayZone.remember(india.identifier, now: india(11, 12))
+        DoseSync.settle(context: context, imported: true, now: here(12, 20))
+        XCTAssertEqual(med.stock, 8, "neither comes off again")
+        XCTAssertTrue(Calendar.current.isDate(try XCTUnwrap(med.lastDay), inSameDayAs: here(25)))
+    }
+
     /// Updated while away, so where the old doses were taken wasn't known when the medicine was saved again. Then it is.
     func testTheStockFindsAnOldDoseWhereverItWasNoted() throws {
         let box = try container(), context = box.mainContext, time = india(11, 9)
@@ -267,6 +295,34 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertEqual(med.stock, 9, "not taken off again")
         XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: here(11, 9), when: here(11, 20), context: context))
         XCTAssertEqual(med.stock, 10)
+    }
+
+    /// Updated on a trip and used there for most of a year, with a bill paid there: that doesn't make it home. At home
+    /// it is learnt, also when the medicine has another time by now.
+    func testHomeIsNotLearntFromATrip() throws {
+        let trip = -5.5 * 3600
+        for (away, learnt) in [(trip, false), (0, true)] {
+            forget()
+            let box = try container(), context = box.mainContext, first = here(1)
+            func day(_ n: Int) -> Date { Calendar.current.date(byAdding: .day, value: n, to: first)! }
+            let med = Medication(name: "Aspirin")
+            (med.zone, med.createdAt, med.times) = (nil, day(-100), [600])
+            context.insert(med)
+            for n in -90 ..< 0 {
+                let at = day(n).addingTimeInterval(9 * 3600 + away)
+                let log = DoseLog(medicationID: med.id, scheduledFor: at, takenAt: at, loggedAt: at)
+                log.zone = nil
+                context.insert(log)
+                context.insert(HabitCheck(habitID: med.id, day: day(n).addingTimeInterval(away)))
+            }
+            for n in 1...300 { context.insert(HabitCheck(habitID: med.id, day: day(n))) }
+            let bill = DueItem(kind: .renewal, name: "Domain")
+            (bill.zone, bill.createdAt, bill.paidCycle, bill.paidAt) = (nil, day(-100), day(280), day(281))
+            context.insert(bill)
+            try context.save()
+            SyncTidy.run(context: context)
+            XCTAssertEqual(UserDefaults.standard.string(forKey: DayZone.zoneKey), learnt ? DayZone.current : nil)
+        }
     }
 
     /// A file from the version before, opened by this one: at home nothing changes, and later, away, it is all still on

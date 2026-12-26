@@ -58,6 +58,19 @@ final class WeekSourceTests: XCTestCase {
         XCTAssertEqual(doses.count, 8, "seven of the one still taken, one of the other")
     }
 
+    func testATimeChangedSinceLeavesNothingUnmarked() throws {
+        let c = try makeContext()
+        let med = Medication(name: "A", times: [9 * 60])
+        med.startDate = d(-30)
+        med.createdAt = med.startDate
+        c.insert(med)
+        for day in 0..<2 { c.insert(DoseLog(medicationID: med.id, scheduledFor: d(day, 8), takenAt: d(day, 8))) }
+        try c.save()
+        let doses = WeekSource.look(monday, context: c).doses
+        XCTAssertEqual(doses.count, 7)
+        XCTAssertEqual(doses.filter(\.taken).count, 2)
+    }
+
     func testBillsOnlyForTheWeekAhead() throws {
         let c = try makeContext()
         func bill(_ name: String, _ date: Date) {

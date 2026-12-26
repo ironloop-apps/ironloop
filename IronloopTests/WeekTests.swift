@@ -88,6 +88,18 @@ final class WeekTests: XCTestCase {
         XCTAssertEqual(line(l, "gym")?.detail, "Heaviest so far: Squat 24 kg")
     }
 
+    // MARK: Doses
+
+    func testDosesOfDaysBeforeTheTimeWasChanged() {
+        let days = (0..<4).map { [d($0, 9), d($0, 20)] }
+        // Moved from 8 to 9 on Wednesday. On Tuesday the evening one was forgotten.
+        let marked = [d(0, 8), d(0, 20), d(2, 9)]
+        XCTAssertEqual(WeekLogic.due(days, marked: marked, calendar: cal), [d(0, 20), d(1, 9), d(1, 20), d(2, 9), d(2, 20), d(3, 9), d(3, 20)])
+        // One a day at another time then: only what was marked counts.
+        XCTAssertEqual(WeekLogic.due([[d(0, 9)], [d(1, 9)]], marked: [d(0, 8)], calendar: cal), [d(1, 9)])
+        XCTAssertEqual(WeekLogic.due([[d(0, 9)], []], marked: [], calendar: cal), [d(0, 9)])
+    }
+
     // MARK: Weight
 
     func testWeightAgainstTheLastBefore() {

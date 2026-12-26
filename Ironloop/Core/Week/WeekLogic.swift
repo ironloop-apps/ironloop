@@ -118,6 +118,23 @@ enum WeekLogic {
         return (monday..<sunday).formatted(style)
     }
 
+    /// The doses to count for a medicine: those its schedule has now, day by day, without the ones that
+    /// had another time then. Marks of a day all at other times mean another schedule: only they count.
+    static func due(_ days: [[Date]], marked: [Date], calendar: Calendar = .current) -> [Date] {
+        days.flatMap { slots -> [Date] in
+            guard let first = slots.first else { return [] }
+            let then = marked.filter { calendar.isDate($0, inSameDayAs: first) }
+            guard then.isEmpty || then.contains(where: slots.contains) else { return [] }
+            var left = slots
+            for mark in then.sorted() where !slots.contains(mark) {
+                // Moved since: this mark is of the nearest one that has none.
+                guard let near = left.filter({ !then.contains($0) }).min(by: { abs($0.timeIntervalSince(mark)) < abs($1.timeIntervalSince(mark)) }) else { break }
+                left.removeAll { $0 == near }
+            }
+            return left
+        }
+    }
+
     /// When the quiet reminder comes next: this Sunday at that time, unless that is over or the week
     /// was already looked at. `seen`: the key of the last week looked at.
     static func reminder(minutes: Int, seen: String?, now: Date, calendar: Calendar = .current) -> Date? {

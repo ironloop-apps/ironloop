@@ -59,8 +59,9 @@ enum WeekSource {
     private static func doses(_ days: [Date], from: Date, to: Date, context: ModelContext) -> [WeekLook.Dose] {
         let logs = DoseLog.standing(from: from, context: context).filter { $0.scheduledFor < to }
         var slots: [DoseSlot: WeekLook.Dose] = [:]
+        let marked = Dictionary(grouping: logs.filter { $0.takenAt != nil || $0.skipped }, by: \.medicationID).mapValues { $0.map(\.scheduledFor) }
         for m in (try? context.fetch(FetchDescriptor<Medication>())) ?? [] where m.isActive {
-            for t in days.flatMap({ m.schedule.doses(on: $0) }) where t >= m.createdAt.addingTimeInterval(-60) {
+            for t in WeekLogic.due(days.map { m.schedule.doses(on: $0) }, marked: marked[m.id] ?? []) where t >= m.createdAt.addingTimeInterval(-60) {
                 slots[DoseSlot(med: m.id, time: t)] = .init(at: t, taken: false)
             }
         }

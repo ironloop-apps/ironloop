@@ -310,7 +310,7 @@ final class BillsArea: Area {
             i.repeatRule = new
             stage.say(d, "\(i.name): \(new.title.lowercased()) from now on")
         }
-        i.paidFor = before.carried(i.paidFor, to: i.rule)
+        i.paidFor = before.carried(i.paidFor, to: i.rule, on: i.paidAt)
         mind.bar[d.isPad]?.clean = false
         changed(i, d.isPad)
         guard Facts(i) != was, i.kind != .warranty, !i.autoPays else { return }

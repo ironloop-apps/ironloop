@@ -141,10 +141,16 @@ struct DueRule: Hashable {
     /// What was paid, after the date or the repeat was changed: the payment moves along to the
     /// nearest date under the new rule. Not when that is far off, as when you type in next year's
     /// date after paying this year's: that one is still to be paid.
-    func carried(_ paid: Date?, to new: DueRule, calendar: Calendar = .current) -> Date? {
+    /// - Parameter on: when it was paid. A year typed wrong and then put right takes the payment along, if the right one
+    ///   is nearer to that: else both years count as paid.
+    func carried(_ paid: Date?, to new: DueRule, on: Date? = nil, calendar: Calendar = .current) -> Date? {
         guard let paid, new.kind != .warranty, !isMonthlyBill, !new.isMonthlyBill,
               !calendar.isDate(date, inSameDayAs: new.date) || repeatRule != new.repeatRule else { return paid }
         let first = calendar.startOfDay(for: new.date)
+        if let on, calendar.isDate(paid, inSameDayAs: date), !calendar.isDate(date, equalTo: first, toGranularity: .year),
+           calendar.dateComponents([.month, .day], from: date) == calendar.dateComponents([.month, .day], from: first) {
+            return abs(first.timeIntervalSince(on)) < abs(paid.timeIntervalSince(on)) ? first : paid
+        }
         func away(_ d: Date) -> Int { abs(Self.daysUntil(d, from: paid, calendar: calendar)) }
         var nearest = first
         if let step = new.repeatRule.months {

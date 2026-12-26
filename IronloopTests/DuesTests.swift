@@ -214,6 +214,25 @@ final class DuesTests: XCTestCase {
         XCTAssertNotEqual(monthly.current(now: d(2027, 2, 12), paidFor: d(2037, 2, 11), calendar: cal).status, .paid)
     }
 
+    /// Paid on 10 Jan 2027 under 2028, and then the year is put right: this year's is paid, the next one isn't.
+    func testAYearTypedWrongTakesThePaymentAlong() {
+        func rule(_ y: Int, _ m: Int = 1, _ r: Repeat = .yearly) -> DueRule { DueRule(kind: .renewal, dueDay: 1, date: d(y, m, 11), repeatRule: r) }
+        let on = d(2027, 1, 10)
+        for wrong in [2026, 2028, 2037] {
+            for r in [Repeat.yearly, .none, .quarterly] {
+                let paid = rule(wrong, 1, r).carried(d(wrong, 1, 11), to: rule(2027, 1, r), on: on, calendar: cal)
+                XCTAssertEqual(paid, d(2027, 1, 11), "\(wrong) \(r)")
+            }
+        }
+        let right = rule(2027)
+        XCTAssertEqual(right.current(now: on, paidFor: d(2027, 1, 11), calendar: cal).status, .paid)
+        XCTAssertEqual(right.current(now: d(2028, 1, 5), paidFor: d(2027, 1, 11), calendar: cal).status, .dueSoon(days: 6))
+        // This year's was paid and then next year's date typed in: that one is still to be paid.
+        XCTAssertEqual(rule(2027).carried(d(2027, 1, 11), to: rule(2028), on: on, calendar: cal), d(2027, 1, 11))
+        // Paid in December for January, and the first date is put back to the year before: still January's.
+        XCTAssertEqual(rule(2028).carried(d(2028, 1, 11), to: rule(2027), on: d(2027, 12, 20), calendar: cal), d(2028, 1, 11))
+    }
+
     func testRenewalsFromALink() {
         func link(_ json: String) -> String {
             Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")

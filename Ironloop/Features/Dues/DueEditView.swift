@@ -254,7 +254,7 @@ struct DueEditView: View {
             target.repeatRule = kind == .warranty ? .none : repeatRule
         }
         if edits.changed(\.autoPays) { target.autoPays = kind != .warranty && autoPays }
-        if live != nil { target.paidFor = before.carried(target.paidFor, to: target.rule) }
+        if live != nil { target.paidFor = before.carried(target.paidFor, to: target.rule, on: target.paidAt) }
         if edits.changed(\.amountText) { target.amount = DueText.amount(amountText) }
         if edits.changed(\.notes) { target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
         try? context.save()

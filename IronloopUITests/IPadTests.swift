@@ -155,6 +155,29 @@ final class IPadTests: XCTestCase {
         snap("ipad-29-cabinet-after")
     }
 
+    /// A bill marked paid, a scan from the vault and a lab page, in the wide window.
+    func testPaidBarAndPages() {
+        sidebar("sidebar.dues")
+        element("due.paid.Card B", timeout: 5)?.tap()
+        XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "no Undo after marking paid")
+        snap("ipad-36-dues-paid-undo")
+        app.buttons["dues.undo"].tap()
+
+        sidebar("sidebar.vault")
+        element("vault.unlock", timeout: 5)?.tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5) || app.buttons["Search"].exists, "no search in the open vault")
+        snap("ipad-37-vault")
+        app.staticTexts["Passport"].firstMatch.tap()
+        let scan = app.buttons["vault.scan.0"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 5), "no scan on the entry")
+        scan.tap()
+        XCTAssertTrue(app.images["page.image.0"].firstMatch.waitForExistence(timeout: 5), "the scan did not open")
+        snap("ipad-38-vault-scan")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-39-vault-scan-portrait")
+        app.buttons["page.done"].tap()
+    }
+
     /// A finished workout with a treadmill walk in it, opened from history.
     func testTreadmillInHistory() {
         XCTAssertNotNil(element("home.gym", timeout: 8), "Home tiles missing")

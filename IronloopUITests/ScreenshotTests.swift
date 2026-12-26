@@ -404,6 +404,29 @@ final class ScreenshotTests: XCTestCase {
         tap("home.dues")
         snap("40-dues")
         breakdown("dues.breakdown", "40a-dues-breakdown")
+        // An overdue bill moves on at once: the bar says so, takes the amount and puts it back.
+        tap("due.paid.Card B")
+        XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "no Undo after marking paid")
+        // On its due day it stays, as "Paid 1 Jan"; once overdue the next one comes, with "Last paid 1 Jan".
+        let lastPaid = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Last paid ' OR label BEGINSWITH 'Paid '")).firstMatch
+        XCTAssertTrue(lastPaid.waitForExistence(timeout: 3), "the row doesn't say when it was last paid")
+        snap("40b-dues-paid-undo")
+        app.buttons["dues.paidAmount"].tap()
+        let amount = app.alerts.textFields.firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 3), "no question about the amount")
+        amount.tap()
+        amount.typeText("5")
+        snap("40c-dues-paid-amount")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "the bar left with the question")
+        app.buttons["dues.undo"].tap()
+        XCTAssertTrue(app.buttons["dues.undo"].waitForNonExistence(timeout: 3), "still offering Undo")
+        XCTAssertFalse(lastPaid.exists, "undone, and still says it was paid")
+        // What costs the same each time isn't asked about.
+        tap("due.paid.Bike insurance")
+        XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "no Undo for a renewal")
+        XCTAssertFalse(app.buttons["dues.paidAmount"].exists, "asks what a renewal cost")
+        app.buttons["dues.undo"].tap()
         app.swipeUp()
         snap("41-dues-scrolled")
         app.swipeDown()
@@ -487,6 +510,30 @@ final class ScreenshotTests: XCTestCase {
         snap("95-vault-locked")
         tap("vault.unlock")
         snap("96-vault")
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 2) { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 3), "no search in the open vault")
+        search.tap()
+        search.typeText("pass")
+        XCTAssertTrue(app.staticTexts["Vehicle RC"].waitForNonExistence(timeout: 3), "search doesn't leave anything out")
+        snap("96a-vault-search")
+        app.staticTexts["Passport"].firstMatch.tap()
+        tap("vault.scan.0")
+        let page = app.images["page.image.0"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the scan did not open")
+        snap("96b-vault-scan")
+        page.doubleTap()
+        snap("96c-vault-scan-zoomed")
+        XCTAssertTrue(app.buttons["page.share"].exists, "no way to share the scan")
+        tap("page.done")
+        press("Done")
+        // Left and come back to: locked, and nothing of the search is left.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["vault.unlock"].waitForExistence(timeout: 5), "still open after leaving the app")
+        XCTAssertFalse(app.searchFields.firstMatch.exists, "the locked vault shows a search field")
+        snap("96d-vault-locked-again")
+        tap("vault.unlock")
         if let header = element("vault.header", timeout: 3) {
             header.press(forDuration: 1.6)
             let field = app.secureTextFields["vault.passcode"]
@@ -645,10 +692,26 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         XCTAssertTrue(element("health.remarks", timeout: 3) != nil)
         snap("62a-health-report-written")
+        tap("health.page.0")
+        let page = app.images["page.image.0"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the page did not open")
+        page.pinch(withScale: 2.5, velocity: 2)
+        snap("62c-health-page-zoomed")
+        tap("page.done")
         back()
         app.swipeDown()
         tap("health.doctor")
         snap("62b-doctor-summary")
+        back()
+        app.swipeDown()
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 2) { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 3), "no search in Health records")
+        search.tap()
+        search.typeText("vitamin")
+        XCTAssertNotNil(element("health.test.Vitamin D"), "Vitamin D not found")
+        XCTAssertNil(element("health.test.TSH", timeout: 1), "search doesn't leave anything out")
+        snap("62d-health-search")
     }
 
     func testBodyTour() {
@@ -728,6 +791,10 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["plan.add"].waitForExistence(timeout: 5), "no draft shown")
         snap("95-meal-plan-draft")
         app.buttons["plan.add"].tap()
+        XCTAssertNotNil(element("shopping.planned", timeout: 5), "the plan doesn't lead to its shopping")
+        XCTAssertTrue(app.buttons["shopping.add"].exists, "nothing to buy for the plan")
+        snap("95a-meal-plan-shopping")
+        press("Done")
         tap("meals.shopping")
         snap("96-meal-shopping")
         press("Cancel", "Done")

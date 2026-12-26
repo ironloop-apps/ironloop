@@ -9,7 +9,8 @@ final class DuesTests: XCTestCase {
         XCTAssertTrue(taps.counts(a, now: t))
         XCTAssertFalse(taps.counts(a, now: t.addingTimeInterval(0.2)), "double tap on the same bill")
         XCTAssertFalse(taps.counts(a, now: t.addingTimeInterval(0.9)))
-        XCTAssertTrue(taps.counts(b, now: t.addingTimeInterval(0.2)), "another bill right after still counts")
+        XCTAssertFalse(taps.counts(b, now: t.addingTimeInterval(0.2)), "the list moved another bill under the finger")
+        XCTAssertTrue(taps.counts(b, now: t.addingTimeInterval(0.6)), "another bill soon after counts")
         XCTAssertTrue(taps.counts(a, now: t.addingTimeInterval(1.2)))
     }
 

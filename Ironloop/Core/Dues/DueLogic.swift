@@ -195,14 +195,17 @@ struct DueRule: Hashable {
     }
 }
 
-/// The second tap of a double tap on one bill's button must not act twice; tapping another bill right after still counts.
+/// The second tap of a double tap on "Mark paid" lands on whatever the list moved under the finger,
+/// so no bill counts right after another; the same bill waits longer.
 struct PaidTaps {
-    private var last: [UUID: Date] = [:]
+    static let anyBill: TimeInterval = 0.45
+    static let sameBill: TimeInterval = 1
+    private var last: (id: UUID, at: Date)?
 
-    /// False for a tap on the same bill within a second of the last one that counted.
+    /// False for a tap that may belong to the one before it.
     mutating func counts(_ id: UUID, now: Date = .now) -> Bool {
-        if let prev = last[id], abs(now.timeIntervalSince(prev)) < 1 { return false }
-        last[id] = now
+        if let last, abs(now.timeIntervalSince(last.at)) < (last.id == id ? Self.sameBill : Self.anyBill) { return false }
+        last = (id, now)
         return true
     }
 }

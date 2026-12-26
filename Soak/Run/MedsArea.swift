@@ -654,7 +654,7 @@ class MedsArea: Area {
                 guard day < 4, !doses.isEmpty, !Self.plain(on) else { continue }
                 // The clock says what you set, unless it skips that time tonight.
                 let clock = doses.map { let c = World.calendar.dateComponents([.hour, .minute], from: $0); return c.hour! * 60 + c.minute! }
-                let real = Set(m.times).filter { World.calendar.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: on).map(Stage.time) == ($0 < 600 ? "0" : "") + Stage.minutes($0) }.sorted()
+                let real = Set(m.times).filter { World.calendar.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: on).map({ World.calendar.isDate($0, inSameDayAs: on) ? Stage.time($0) : "" }) == ($0 < 600 ? "0" : "") + Stage.minutes($0) }.sorted()
                 stage.check("med.clock", Set(clock).isSuperset(of: real) || clock == m.times.sorted(), "A dose is due when the clock shows the time you set, also on the day the clocks change",
                             expected: "\(m.name) at \(real.map(Stage.minutes).joined(separator: ", ")) on \(Stage.day(on))", got: clock.map(Stage.minutes).joined(separator: ", "))
             }

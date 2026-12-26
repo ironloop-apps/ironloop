@@ -526,7 +526,10 @@ final class ScreenshotTests: XCTestCase {
         snap("96c-vault-scan-zoomed")
         // Nothing leaves the vault from here: no button, and no menu on a long press.
         page.press(forDuration: 1.2)
-        for name in ["page.share", "Share", "Copy", "Save Image"] { XCTAssertFalse(app.buttons[name].exists, "\(name) in the vault") }
+        // The entry under the scan has its own button to copy the number: not one a finger can reach here.
+        for name in ["page.share", "Share", "Copy", "Save Image"] {
+            XCTAssertFalse(app.buttons.matching(identifier: name).allElementsBoundByIndex.contains { $0.isHittable }, "\(name) in the vault")
+        }
         XCTAssertEqual(app.menuItems.count, 0, "a menu on the scan")
         // Left with the scan open and come back to: only the lock.
         XCUIDevice.shared.press(.home)
@@ -698,6 +701,8 @@ final class ScreenshotTests: XCTestCase {
         tap("health.test.Vitamin D")
         snap("61-health-test")
         back()
+        // Clear of the search field, which floats over the foot of the list.
+        app.swipeUp()
         tap("health.report.0")
         snap("62-health-report")
         app.swipeUp()

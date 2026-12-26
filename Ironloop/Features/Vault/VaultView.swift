@@ -434,6 +434,7 @@ struct VaultDetailView: View {
                                 Image(systemName: copied == label ? "checkmark" : "doc.on.doc")
                             }
                             .buttonStyle(.borderless)
+                            .accessibilityLabel(copied == label ? "Copied" : "Copy \(label)")
                         }
                     }
                 }

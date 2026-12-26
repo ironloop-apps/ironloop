@@ -36,6 +36,22 @@ final class DayZoneTests: XCTestCase {
         XCTAssertEqual(DayZone.here(odd, from: "Mars/Base", to: london), odd)
     }
 
+    /// A time the clock skips is still on its own day, also on the hour and where the clock moves half an hour.
+    func testASkippedTimeStaysOnItsDay() {
+        for (id, m, d, times) in [("Australia/Lord_Howe", 10, 3, [120, 135]), ("America/New_York", 3, 14, [120, 150]), ("Europe/London", 3, 28, [60, 90]), ("America/Santiago", 9, 5, [0, 30])] {
+            let zone = TimeZone(identifier: id)!, elsewhere = at(india, m, d)
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = zone
+            for t in times {
+                let day = cal.startOfDay(for: at(zone, m, d, 12))
+                XCTAssertTrue(cal.isDate(cal.clock(t, on: day)!, inSameDayAs: day), "\(id) \(t)")
+                let there = DayZone.there(elsewhere.addingTimeInterval(Double(t) * 60), in: id, from: india), back = DayZone.here(there, from: id, to: india)
+                XCTAssertTrue(cal.isDate(there, inSameDayAs: day), "\(id) \(t)")
+                XCTAssertLessThanOrEqual(abs(back.timeIntervalSince(elsewhere) - Double(t) * 60), 3600)
+            }
+        }
+    }
+
     // MARK: Old records
 
     /// As they were on 27 Dec 2026: no zone, a week of doses at 9:00 and 21:00 in India, habit ticks at midnight.

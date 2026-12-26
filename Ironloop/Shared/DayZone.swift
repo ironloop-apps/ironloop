@@ -88,7 +88,8 @@ extension Calendar {
         let c = dateComponents([.hour, .minute], from: at)
         // Any day but the two on which the clocks change.
         if (c.hour ?? 0) * 60 + (c.minute ?? 0) == minutes { return at }
-        guard let shown = date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else { return at }
+        // A time that isn't there today can come back as tomorrow's.
+        guard let shown = date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day), isDate(shown, inSameDayAs: day) else { return at }
         return component(.minute, from: shown) == minutes % 60 && component(.hour, from: shown) == minutes / 60 ? shown : at
     }
 }

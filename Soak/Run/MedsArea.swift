@@ -279,7 +279,8 @@ class MedsArea: Area {
                       stage.now.timeIntervalSince(last.said) < 600, was[DoseSlot(med: id, time: time)] == last.state else { continue }
                 if found == nil || found!.at < taps[taps.count - 2].said { found = (DoseSlot(med: id, time: time), taps[taps.count - 2].said) }
             } }
-            guard let found, let m = c.rows(Medication.self).first(where: { $0.id == found.slot.med }) else { return }
+            // Moved to another time on the other device only: the button isn't there for that one.
+            guard let found, let m = c.rows(Medication.self).first(where: { $0.id == found.slot.med }), listed(m).contains(found.slot.time) else { return }
             stage.say(d, "\(dose(found.slot)) was taken after all, at \(Stage.time(found.at)) as before")
             await tap(d, [found.slot], at: .now, was: was) {
                 MedActions.takenAgain(found.at, med: m, scheduled: found.slot.time, context: c)
@@ -502,7 +503,9 @@ class MedsArea: Area {
     private func edited(_ m: Medication, _ d: Device, _ new: Plan) {
         touch(m.id, d)
         truth[m.id]!.numberTouched = true
-        truth[m.id]!.plan = truth[m.id]!.touched.count == 2 ? nil : new
+        // A course that is over by now may have been put away by the other device, see README.
+        let over = m.lastDay.map { stage.now.timeIntervalSince($0) > 0 } ?? false
+        truth[m.id]!.plan = truth[m.id]!.touched.count == 2 || over ? nil : new
     }
 
     /// As `MedEditView.save` when only the times were changed.

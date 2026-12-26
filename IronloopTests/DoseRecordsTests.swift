@@ -28,6 +28,14 @@ final class DoseRecordsTests: XCTestCase {
         XCTAssertNil(DoseStock(left: 4).retimed { _ in later }.saved)
     }
 
+    /// The last one was taken in the evening, then that was undone here, and the morning's was taken on the other device.
+    func testWhatComesBackIsThereForTheNextDose() {
+        let evening = Self.slot, morning = Self.slot.addingTimeInterval(-12 * 3600)
+        let stock = DoseStock(left: 0, counted: [DoseStock.slot(evening): 1]).settled(
+            [morning: DoseRecords(marks: [DoseMark(takenAt: morning, loggedAt: morning)]), evening: DoseRecords(undos: [Self.at(5)])], units: 1, since: Self.since)
+        XCTAssertEqual(stock, DoseStock(left: 0, counted: [DoseStock.slot(morning): 1]))
+    }
+
     private static let slot = Date(timeIntervalSince1970: 1_800_000_000)
     private static let since = slot.addingTimeInterval(-14 * 86_400)
     private static func at(_ minute: Double) -> Date { slot.addingTimeInterval(minute * 60) }

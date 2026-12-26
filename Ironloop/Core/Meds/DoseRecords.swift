@@ -130,7 +130,8 @@ struct DoseStock: Equatable {
     func settled(_ doses: [Date: DoseRecords], units: Int, since: Date) -> DoseStock {
         guard var left else { return DoseStock(left: nil) }
         var done = counted ?? [:]
-        for (time, dose) in doses.sorted(by: { $0.key < $1.key }) where time >= since {
+        // Given back before anything is taken off, or a dose finds nothing left while one is coming back.
+        for (time, dose) in doses.sorted(by: { ($0.value.isTaken ? 1 : 0, $0.key) < ($1.value.isTaken ? 1 : 0, $1.key) }) where time >= since {
             let slot = Self.slot(time)
             if dose.isTaken {
                 guard done[slot] == nil else { continue }

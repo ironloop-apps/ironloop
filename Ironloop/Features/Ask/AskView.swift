@@ -186,7 +186,7 @@ struct AskView: View {
            let decoded = try? ServerAPI.decodeResponse(data: data, statusCode: 200) as ServerAPI.AskAnswer {
             let resolved = AskSource.resolve(decoded, context: context)
             withAnimation {
-                replies.insert(Reply(question: record.question ?? "", answer: resolved.answer, used: Array(resolved.used.prefix(8))), at: 0)
+                replies.insert(AskViewState.Reply(question: record.question ?? "", answer: resolved.answer, used: Array(resolved.used.prefix(8))), at: 0)
             }
             return
         }
@@ -208,7 +208,7 @@ struct AskView: View {
                 let resolved = AskSource.resolve(decoded, context: context)
                 AnswerCenter.shared.consumeFinished(id: pending.id)
                 withAnimation {
-                    replies.insert(Reply(question: q, answer: resolved.answer, used: Array(resolved.used.prefix(8))), at: 0)
+                    replies.insert(AskViewState.Reply(question: q, answer: resolved.answer, used: Array(resolved.used.prefix(8))), at: 0)
                 }
                 if typed == q { question = "" }
             } catch is CancellationError {
@@ -230,7 +230,7 @@ struct AskView: View {
             let a = try await AskSource.ask(q, context: context)
             guard isVisible else { return }
             _ = AnswerCenter.shared.takeFinished(kind: .ask)
-            withAnimation { replies.insert(Reply(question: q, answer: a.answer, used: Array(a.used.prefix(8))), at: 0) }
+            withAnimation { replies.insert(AskViewState.Reply(question: q, answer: a.answer, used: Array(a.used.prefix(8))), at: 0) }
             // keep a follow-up typed while it was answering
             if typed == q { question = "" }
         } catch {

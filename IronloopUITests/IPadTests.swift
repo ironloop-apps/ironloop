@@ -101,8 +101,13 @@ final class IPadTests: XCTestCase {
         sidebar("sidebar.meals")
         XCTAssertTrue(app.buttons["meals.profile"].waitForExistence(timeout: 5), "another module's page is on top of Meals")
         sidebar("sidebar.week")
-        XCTAssertNil(element("week.line.gym", timeout: 2), "the page left open in Check-in is gone")
+        XCTAssertNotNil(element("plan.day.0", timeout: 5), "the page left open in Check-in is gone")
         snap("ipad-35-page-kept")
+        // Once more: what was opened again is remembered again.
+        sidebar("sidebar.meals")
+        XCTAssertTrue(app.buttons["meals.profile"].waitForExistence(timeout: 5), "Meals did not open again")
+        sidebar("sidebar.week")
+        XCTAssertNotNil(element("plan.day.0", timeout: 5), "the page is gone the second time")
     }
 
     func testCheckIn() {
@@ -194,10 +199,13 @@ final class IPadTests: XCTestCase {
     /// Taps a sidebar row, scrolling the sidebar to reach it.
     private func sidebar(_ id: String, scrollUp: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let list = app.collectionViews.firstMatch
+        // A slow start: scrolling before the rows are there would only move past the first ones.
+        _ = list.waitForExistence(timeout: 20)
         var row = element(id)
         var tries = 0
-        while (row == nil || !(row?.isHittable ?? false)) && tries < 4 {
-            if scrollUp { list.swipeDown() } else { list.swipeUp() }
+        while (row == nil || !(row?.isHittable ?? false)) && tries < 8 {
+            // The one way first, then back the other: a list scrolled past it has it above.
+            if scrollUp == (tries < 4) { list.swipeDown() } else { list.swipeUp() }
             tries += 1
             row = element(id, timeout: 1)
         }

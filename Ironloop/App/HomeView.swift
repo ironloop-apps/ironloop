@@ -124,29 +124,88 @@ extension DeepLink.Target {
     }
 }
 
+/// The stack beside the sidebar for one pane, with the pages that were open there.
+///
+/// A split view drops the pages a new stack begins with. So it begins with its first page, and the
+/// others are opened again once that is on screen, one at a time: each page says itself what can follow it.
+private struct PaneStack: View {
+    let pane: Pane
+    @Binding var memory: PaneMemory<Pane, NavigationPath>
+    let openModule: (Module) -> Void
+
+    @State private var path = NavigationPath()
+    @State private var isRestoring = false
+    @State private var isReady = false
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Group {
+                if pane == .home {
+                    HomeDashboard(open: openModule)
+                } else {
+                    PaneScreen(pane: pane)
+                }
+            }
+            .navigationDestination(for: Pane.self) { PaneScreen(pane: $0) }
+            .onAppear {
+                guard !isRestoring, !isReady else { return }
+                isRestoring = true
+                // Not the page's own task: that one stops as soon as the next page covers it.
+                Task { await restore() }
+            }
+        }
+        .environment(\.pushPane, { path.append($0) })
+        .onChange(of: path) { _, now in
+            if isReady { remember(now) }
+        }
+    }
+
+    private func remember(_ now: NavigationPath) { memory.changed(pane, to: now.isEmpty ? nil : now) }
+
+    private func restore() async {
+        if let pages = memory.pages(of: pane) {
+            // A few turns more than pages, for a split view still busy that empties the stack again.
+            for _ in 0..<(pages.count + 4) {
+                let wasWhole = path.count >= pages.count
+                try? await Task.sleep(for: .milliseconds(wasWhole ? 200 : 60))
+                guard memory.shown == pane else { return }
+                if path.count >= pages.count {
+                    if wasWhole { break }
+                    continue
+                }
+                var next = pages
+                next.removeLast(pages.count - path.count - 1)
+                var quietly = Transaction()
+                quietly.disablesAnimations = true
+                withTransaction(quietly) { path = next }
+            }
+        }
+        isReady = true
+        remember(path)
+    }
+}
+
 /// iPad: a sidebar of every module, like Apple's own iPad apps, with the tile grid as Home.
 struct SplitHomeView: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
     @State private var pane: Pane? = .home
-    @State private var paths: [Pane: NavigationPath] = [:]
+    @State private var memory = PaneMemory<Pane, NavigationPath>(shown: .home)
     @State private var columns = NavigationSplitViewVisibility.all
     /// Which of the two a narrow window shows: what is open, until you go back to the list.
     @State private var compact = NavigationSplitViewColumn.detail
     @Environment(\.horizontalSizeClass) private var size
 
     private var activePane: Pane { pane ?? .home }
-    /// Each pane's own, whatever is picked by the time the stack writes back.
-    private func path(of pane: Pane) -> Binding<NavigationPath> {
-        Binding(
-            get: { paths[pane] ?? NavigationPath() },
-            set: { paths[pane] = $0 }
-        )
+    /// Every change of pane goes through here, so its pages are put away before the stack is.
+    private func show(_ new: Pane?) {
+        memory.show(new ?? .home)
+        pane = new
     }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compact) {
-            List(selection: $pane) {
+            List(selection: Binding(get: { pane }, set: { show($0) })) {
                 Label("Home", systemImage: "square.grid.2x2.fill")
                     .tag(Pane.home)
                     .accessibilityIdentifier("sidebar.home")
@@ -180,17 +239,7 @@ struct SplitHomeView: View {
             .navigationTitle("Ironloop")
         } detail: {
             let shown = activePane
-            NavigationStack(path: path(of: shown)) {
-                Group {
-                    if shown == .home {
-                        HomeDashboard { pane = .module($0) }
-                    } else {
-                        PaneScreen(pane: shown)
-                    }
-                }
-                .navigationDestination(for: Pane.self) { PaneScreen(pane: $0) }
-            }
-            .environment(\.pushPane, { paths[shown, default: NavigationPath()].append($0) })
+            PaneStack(pane: shown, memory: $memory) { show(.module($0)) }
             // A stack of its own for each: pages opened in one never stay on top of the next.
             .id(shown)
         }
@@ -202,8 +251,8 @@ struct SplitHomeView: View {
             DeepLink.route(target, wouldLeave: wouldLeave) { dest in
                 if pane != dest.pane {
                     // The link is about the screen itself, not a page you left open there.
-                    paths[dest.pane] = nil
-                    pane = dest.pane
+                    memory.forget(dest.pane)
+                    show(dest.pane)
                 }
                 compact = .detail
             }

@@ -106,17 +106,25 @@ let tests = [
     "WidgetDataTests.swift",
 ]
 
-let package = Package(
-    name: "IronloopLogic",
-    targets: [
-        .target(
-            name: "Ironloop", path: ".", sources: logic,
-            resources: [
-                .copy("Ironloop/Resources/exercises.json"),
-                .copy("Ironloop/Resources/exercise-db.json"),
-                .process("Ironloop/Resources/ExercisePhotos"),
-            ]
-        ),
-        .testTarget(name: "IronloopLogicTests", dependencies: ["Ironloop"], path: "IronloopTests", sources: tests),
-    ]
-)
+var targets: [Target] = [
+    .target(
+        name: "Ironloop", path: ".", sources: logic,
+        resources: [
+            .copy("Ironloop/Resources/exercises.json"),
+            .copy("Ironloop/Resources/exercise-db.json"),
+            .process("Ironloop/Resources/ExercisePhotos"),
+        ]
+    ),
+    .testTarget(name: "IronloopLogicTests", dependencies: ["Ironloop"], path: "IronloopTests", sources: tests),
+]
+
+#if os(Linux)
+// Plays random orders of events against the app's logic, see Soak/README.md. Never part of the app.
+targets += [
+    .executableTarget(name: "SoakGather", path: "Soak/Gather"),
+    .plugin(name: "SoakGatherPlugin", capability: .buildTool(), dependencies: ["SoakGather"], path: "Soak/GatherPlugin"),
+    .executableTarget(name: "IronloopSoak", path: "Soak/Run", plugins: ["SoakGatherPlugin"]),
+]
+#endif
+
+let package = Package(name: "IronloopLogic", targets: targets)

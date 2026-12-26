@@ -1,0 +1,59 @@
+# The app's own files the soak plays against, copied into its build each time (see Gather/main.swift).
+# file in the repo | from this text | up to this text | put before | put after      (the last four are optional)
+Ironloop/Core/Meds/DoseRecords.swift
+Ironloop/Core/Meds/MedForm.swift
+Ironloop/Core/Meds/MedSchedule.swift
+Ironloop/Core/Meds/MedsModels.swift
+Ironloop/Core/Meds/MedNotifier.swift
+Ironloop/Core/Reminders/ReminderPlan.swift
+Ironloop/Core/Reminders/Reminders.swift | /// Logging a dose, shared by | /// Receives reminder button taps
+Ironloop/Core/Reminders/BackgroundHold.swift | /// Swaps one section's pending
+Ironloop/Core/Reminders/CaptureNotifier.swift
+Ironloop/Core/Widgets/WidgetSync.swift | /// Marks every dose due now | /// What the widget buttons do | @MainActor enum WidgetSync {
+Ironloop/Features/Meds/MedEditView.swift | /// A dose already ticked today follows |     private func delete() { | @MainActor struct MedTimes { let context: ModelContext | }
+Ironloop/Core/Sync/SyncLogic.swift
+Ironloop/Core/Sync/ImportWatch.swift
+Ironloop/Core/Sync/CloudSync.swift | /// Merges records that two devices made | /// The real device, not how
+Ironloop/Core/Dues/DueLogic.swift
+Ironloop/Core/Dues/Dues.swift
+Ironloop/Core/Shopping.swift
+Ironloop/Core/ShoppingLogic.swift
+Ironloop/Core/NumberText.swift
+Ironloop/Core/Habits/HabitLogic.swift
+Ironloop/Core/Habits/HabitTicks.swift
+Ironloop/Core/Habits/Habits.swift
+Ironloop/Core/Backup/RestoreSwap.swift
+Ironloop/Core/Backup/BackupSettings.swift
+Ironloop/Core/Gym/CardioLogic.swift
+Ironloop/Core/Gym/Exercise.swift
+Ironloop/Core/Gym/FocusWorkout.swift
+Ironloop/Core/Gym/GymCoach.swift
+Ironloop/Core/Gym/GymLogic.swift
+Ironloop/Core/Gym/GymModels.swift
+Ironloop/Core/Gym/GymNames.swift
+Ironloop/Core/Gym/GymWeekDoer.swift | @Model | /// The coach's few sentences about
+Ironloop/Core/Gym/GymWeekLogic.swift
+Ironloop/Core/Gym/Program.swift
+Ironloop/Core/Gym/Progression.swift
+Ironloop/Core/Gym/WeightFormat.swift
+Ironloop/Features/Gym/WorkoutView.swift |     /// Adds sets for an exercise using |     private var progressHeader | @MainActor enum WorkoutSets { | }
+Ironloop/Core/Cabinet/Cabinet.swift
+Ironloop/Core/Cabinet/CabinetLogic.swift
+Ironloop/Core/Health/HealthLogic.swift
+Ironloop/Core/Health/HealthModels.swift
+Ironloop/Core/Home/HomeStatus.swift
+Ironloop/Core/Meals/MealLogic.swift
+Ironloop/Core/Meals/Meals.swift
+Ironloop/Core/Recipes/KitchenMeasure.swift
+Ironloop/Core/Recipes/RecipeLogic.swift
+Ironloop/Core/Recipes/Recipes.swift
+Ironloop/Core/Countdowns/CountdownLogic.swift
+Ironloop/Core/Emergency/EmergencyCard.swift
+Ironloop/Core/Breakdown.swift
+Ironloop/Core/Week/WeekClock.swift
+Ironloop/Features/Capture/Capture.swift | enum CaptureBucket | @MainActor\n@Observable
+Ironloop/Features/Countdowns/CountdownsView.swift | @Model | struct CountdownsView
+Ironloop/Features/Goals/GoalsView.swift | enum GoalKind | struct GoalsView
+Ironloop/Features/Emergency/EmergencyView.swift | @Model | struct EmergencyView
+Ironloop/Shared/SafeNumber.swift
+Ironloop/Shared/WidgetData.swift

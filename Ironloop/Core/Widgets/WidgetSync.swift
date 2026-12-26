@@ -70,18 +70,16 @@ enum WidgetSync {
         s.doses.sort { $0.time < $1.time }
 
         // Gym: the workout in progress, else the next plan day.
-        let sessions = (try? ctx.fetch(FetchDescriptor<WorkoutSession>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)]))) ?? []
         let days = ((try? ctx.fetch(FetchDescriptor<WorkoutDay>(sortBy: [SortDescriptor(\.order)]))) ?? []).map(\.program)
-        let history = GymHistory(sessions, effect: GymWeekDoer.effect(ctx, now: now))
         s.gym.hasPlan = !days.isEmpty
-        s.gym.lastWorkout = sessions.first { $0.isFinished }?.startedAt
-        if let open = sessions.first(where: { !$0.isFinished }) {
+        s.gym.lastWorkout = (try? ctx.fetch(HomeReads.lastWorkout))?.first?.startedAt
+        if let open = (try? ctx.fetch(HomeReads.openWorkout))?.first {
             s.gym.inProgress = true
             s.gym.title = WorkoutView.title(of: open, days: days)
             s.gym.setsDone = open.sets.filter(\.done).count
             s.gym.setsTotal = open.sets.count
             s.gym.exercises = open.exerciseIDs.compactMap { ExerciseLibrary.exercise($0)?.name }
-        } else if let pick = history.pickDay(days, now: now) {
+        } else if let pick = GymHistory.today(days, effect: GymWeekDoer.effect(ctx, now: now), context: ctx, now: now) {
             let next = pick.day
             s.gym.title = next.title
             s.gym.reason = pick.reason
@@ -175,7 +173,7 @@ enum WidgetSync {
     @discardableResult
     static func takeDue(at now: Date = .now, context ctx: ModelContext) -> (taken: [MedLogic.Marked], missed: [MedLogic.Marked]) {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
-        let logs = DoseLog.standing(context: ctx)
+        let logs = DoseLog.standing(from: HomeReads.dosesFrom(now), context: ctx)
         var marked: [MedLogic.Marked] = [], missed: [MedLogic.Marked] = []
         func logged(_ med: Medication, _ t: Date) -> Bool {
             logs.contains { $0.medicationID == med.id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }

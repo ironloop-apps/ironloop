@@ -322,25 +322,6 @@ struct ModuleScreen: View {
 /// The tiles: one per live module with its status, grouped by section. Two across on iPhone,
 /// more as the space widens on iPad.
 struct HomeDashboard: View {
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
-    @Query(sort: \WorkoutDay.order) private var gymDays: [WorkoutDay]
-    @Query private var gymWeeks: [GymWeekRecord]
-    @Query private var meds: [Medication]
-    @Query private var doseLogs: [DoseLog]
-    @Query private var doseUndos: [DoseUndo]
-    @Query private var cabinet: [CabinetItem]
-    @Query private var dues: [DueItem]
-    @Query private var habits: [Habit]
-    @Query private var habitChecks: [HabitCheck]
-    @Query private var habitUndos: [HabitUndo]
-    @Query(sort: \Countdown.date) private var countdowns: [Countdown]
-    @Query private var emergency: [EmergencyInfo]
-    @Query private var goals: [Goal]
-    @Query(sort: \LabResult.date, order: .reverse) private var labResults: [LabResult]
-    @Query(sort: \BodyReading.date, order: .reverse) private var bodyReadings: [BodyReading]
-    @Query private var recipes: [Recipe]
-    @Query(sort: \Meal.date, order: .reverse) private var meals: [Meal]
-
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
     @State private var width: CGFloat = 0
     let open: (Module) -> Void
@@ -350,6 +331,8 @@ struct HomeDashboard: View {
 
     var body: some View {
         let _ = DayClock.shared.now
+        // Coming back here looks at the clock again on every tile, not only on those with news.
+        let now = Date.now
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(Date.now, format: .dateTime.weekday(.wide).day().month(.wide))
@@ -375,8 +358,7 @@ struct HomeDashboard: View {
                                     HStack(spacing: 14) {
                                         ForEach(row) { module in
                                             Button { open(module) } label: {
-                                                ModuleTile(module: module, status: status(for: module),
-                                                           wide: n == 2 && i + 1 >= modules.count)
+                                                HomeTile(look: .init(module: module, wide: n == 2 && i + 1 >= modules.count), seen: now)
                                             }
                                             .buttonStyle(.plain)
                                             .accessibilityIdentifier("home.\(module.rawValue)")
@@ -413,126 +395,9 @@ struct HomeDashboard: View {
         default: "Good evening"
         }
     }
-
-    private func status(for module: Module) -> TileStatus {
-        switch module {
-        case .gym:
-            let history = GymHistory(sessions, effect: .of(gymWeeks))
-            if sessions.contains(where: { !$0.isFinished }) { return .urgent("Workout in progress") }
-            guard let next = history.pickDay(gymDays.map(\.program))?.day else { return "Set up your plan" }
-            return "Next: \(next.title)"
-        case .meds:
-            let now = Date.now
-            let active = meds.filter(\.isActive)
-            if active.isEmpty { return "Add your medicines" }
-            let listed = active.flatMap { m in
-                MedLogic.listed(m.schedule, addedAt: m.createdAt, now: now).map { (m.id, $0) }
-            }
-            let doses = listed.filter { Calendar.current.isDate($0.1, inSameDayAs: now) }
-            let times = Set(listed.map { $0.1 })
-            let logs = DoseLog.standing(doseLogs.filter { times.contains($0.scheduledFor) }, doseUndos)
-            let taken = doses.filter { id, t in logs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
-            // The same words and times as on the Meds screen: due now from half an hour before until
-            // two hours after, then missed.
-            let open = listed.filter { id, t in
-                !logs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
-            }
-            let missed = open.filter { DoseWindow.isMissed($0.1, at: now) }.count
-            let due = open.filter { DoseWindow.isDue($0.1, at: now) }.count
-            if due > 0 { return .urgent(missed > 0 ? "\(due) due now · \(missed) missed" : "\(due) dose\(due == 1 ? "" : "s") due now") }
-            if missed > 0 { return .urgent("\(missed) dose\(missed == 1 ? "" : "s") missed") }
-            if doses.isEmpty { return "Nothing due today" }
-            return "\(taken) of \(doses.count) taken today"
-        case .medCabinet, .homeCabinet:
-            let kind: CabinetKind = module == .medCabinet ? .medical : .home
-            let items = cabinet.filter { $0.kindRaw == kind.rawValue }
-            if items.isEmpty { return "Nothing added yet" }
-            let expired = items.filter { ExpiryStatus.of($0.expiry) == .expired }.count
-            let low = items.filter { CabinetLogic.isLow(quantity: $0.quantity, lowAt: $0.lowAt) }.count
-            if expired > 0 { return .urgent("\(expired) expired") }
-            if low > 0 { return .urgent("\(low) running low") }
-            return "\(items.count) item\(items.count == 1 ? "" : "s")"
-        case .dues:
-            if dues.isEmpty { return "Add card bills & renewals" }
-            // What pays itself needs nothing from you, so it doesn't call for attention here.
-            let statuses = dues.filter { $0.kind != .warranty && !$0.autoPays }.map { $0.current().status }
-            let overdue = statuses.filter { if case .overdue = $0 { return true }; return false }.count
-            let soon = statuses.filter { if case .dueSoon = $0 { return true }; return $0 == .dueToday }.count
-            if overdue > 0 { return .urgent("\(overdue) overdue") }
-            if soon > 0 { return .urgent("\(soon) due this week") }
-            let renewing = dues.filter { $0.autoPays && $0.kind != .warranty }.filter {
-                switch $0.current().status { case .dueToday, .dueSoon: true; default: false }
-            }.count
-            if renewing > 0 { return "\(renewing) renew\(renewing == 1 ? "s" : "") this week" }
-            return "All clear this week"
-        case .habits:
-            let today = Calendar.current.startOfDay(for: .now)
-            let due = habits.filter { !$0.archived && HabitLogic.isScheduled($0.weekdays, on: today) }
-            if habits.isEmpty { return "Start a habit" }
-            if due.isEmpty { return "Nothing due today" }
-            let ticks = HabitCheck.standing(habitChecks.filter { $0.day == today }, habitUndos)
-            let done = due.filter { h in ticks.contains { $0.habitID == h.id && $0.day == today } }.count
-            return done == due.count ? "All done today" : "\(done) of \(due.count) done today"
-        case .countdowns:
-            if let next = countdowns.first(where: { !$0.since && CountdownLogic.days(to: $0.date) >= 0 }) {
-                let d = CountdownLogic.days(to: next.date)
-                return d == 0 ? "\(next.title) is today" : "\(next.title) in \(d) day\(d == 1 ? "" : "s")"
-            }
-            return countdowns.isEmpty ? "Add something to look forward to" : "\(countdowns.count) tracked"
-        case .emergency:
-            guard let e = EmergencyInfo.merged(emergency), !e.isEmpty else { return "Set up your card" }
-            return e.bloodGroup.isEmpty ? "Ready to show" : "Blood group \(e.bloodGroup)"
-        case .goals:
-            if goals.isEmpty { return "Set your first goal" }
-            let p = GoalProgress(sessions: sessions, habits: habits, checks: HabitCheck.standing(habitChecks, habitUndos), body: bodyReadings)
-            let done = goals.filter { $0.completedAt != nil || p.fraction($0) >= 1 }.count
-            return TileStatus(stringLiteral: "\(goals.count - done) in progress" + (done > 0 ? " · \(done) done" : ""))
-        case .air:
-            guard let r = AirService.cached() else { return "Air quality & weather" }
-            let aqi = r.aqi.map { "AQI \($0)" } ?? "AQI —"
-            // Old numbers say so instead of passing for the air outside now.
-            if Date.now.timeIntervalSince(r.fetchedAt) > 6 * 3600 {
-                return "\(aqi), \(r.fetchedAt.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))"
-            }
-            return "\(aqi) · \(Int(safe: r.temperature.rounded()))°"
-        case .vault:
-            return "Encrypted · Face ID"
-        case .health:
-            guard let last = labResults.first else { return "Scan a lab report" }
-            let latestByKey = Dictionary(labResults.map { ($0.key.lowercased(), $0) }, uniquingKeysWith: { a, b in a.date >= b.date ? a : b })
-            let out = latestByKey.values.filter { $0.flag == .high || $0.flag == .low }.count
-            let when = last.date.formatted(.dateTime.month(.abbreviated).year())
-            return out > 0 ? "\(out) outside range · \(when)" : "All in range · \(when)"
-        case .body:
-            guard let last = bodyReadings.first else { return "Weight, BP, sugar" }
-            return "\(last.kind.title) \(BodyLogic.display(last.kind, value: last.value, value2: last.value2)) \(last.kind.unit)"
-        case .meals:
-            let today = meals.filter { Calendar.current.isDateInToday($0.date) }
-            return TileStatus(stringLiteral: MealLogic.tile((today.isEmpty ? Array(meals.prefix(1)) : today).map(\.facts)))
-        case .week:
-            if sessions.isEmpty, meals.isEmpty, bodyReadings.isEmpty, meds.isEmpty, habits.isEmpty { return "Once a week, on Sunday" }
-            let last = WeekLogic.reported(.now)
-            return WeekNotifier.seen == WeekClock.key(last) ? "Seen: \(WeekLogic.span(last))" : "Your week is ready"
-        case .recipes:
-            return recipes.isEmpty ? "Save from a link or photo" : "\(recipes.count) recipe\(recipes.count == 1 ? "" : "s")"
-        default:
-            return ""
-        }
-    }
 }
 
-/// A tile's one-line status. Urgent ones (late, overdue, expired, running low) are tinted so they stand out at a glance.
-struct TileStatus: ExpressibleByStringInterpolation {
-    var text: String
-    var urgent = false
-
-    init(stringLiteral value: String) { text = value }
-    init(stringInterpolation: DefaultStringInterpolation) { text = String(stringInterpolation: stringInterpolation) }
-    private init(text: String, urgent: Bool) { self.text = text; self.urgent = urgent }
-    static func urgent(_ text: String) -> TileStatus { TileStatus(text: text, urgent: true) }
-}
-
-private struct ModuleTile: View {
+struct ModuleTile: View {
     let module: Module
     let status: TileStatus
     var wide = false

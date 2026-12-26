@@ -30,6 +30,37 @@ final class WeightGoalTests: XCTestCase {
     }
 }
 
+/// The widgets read as little as Home does, and still know what happened long ago.
+@MainActor
+final class WidgetSnapshotTests: XCTestCase {
+    func testTheGymAfterALongBreak() throws {
+        let schema = Schema(AppStore.models)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let c = container.mainContext
+        GymSeed.seedPlanIfNeeded(c, force: true)
+        let days = try c.fetch(FetchDescriptor<WorkoutDay>(sortBy: [SortDescriptor(\.order)])).map(\.program)
+        try XCTSkipIf(days.count < 2)
+        func workout(_ day: ProgramDay, _ ago: Double, finished: Bool = true) {
+            let s = WorkoutSession(dayID: day.id, startedAt: .now.addingTimeInterval(-ago * 86400))
+            if finished { s.finishedAt = s.startedAt.addingTimeInterval(3600) }
+            c.insert(s)
+            let set = LoggedSet(exerciseID: day.slots[0].exerciseID, index: 0, weight: 10, reps: 10)
+            set.done = true
+            s.sets = [set]
+        }
+        workout(days[1], 210)
+        workout(days[0], 200)
+        try c.save()
+        let s = WidgetSync.snapshot(context: c)
+        XCTAssertEqual(s.gym.title, days[1].title, "the plan goes on where it stopped")
+        XCTAssertEqual(try XCTUnwrap(s.gym.lastWorkout).timeIntervalSinceNow, -200 * 86400, accuracy: 60)
+        XCTAssertFalse(s.gym.inProgress)
+        workout(days[0], 60, finished: false)
+        try c.save()
+        XCTAssertTrue(WidgetSync.snapshot(context: c).gym.inProgress, "left open for weeks")
+    }
+}
+
 final class GymHistoryTests: XCTestCase {
     func testFreeWorkoutsDontMoveTheRotation() {
         let done = WorkoutSession(dayID: "A", startedAt: Date().addingTimeInterval(-86400))

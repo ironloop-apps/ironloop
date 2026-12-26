@@ -107,6 +107,7 @@ enum GymCoach {
 
     /// Days since a muscle was last worked (helpers count), capped; never counts as the cap.
     static let staleCap = 30
+    static let neverWorked = "not worked yet"
 
     static func staleDays(_ s: AreaStatus?, now: Date, calendar: Calendar) -> Int {
         guard let last = s?.lastWorked else { return staleCap }
@@ -151,7 +152,7 @@ enum GymCoach {
         let lead = staleDays(status[first], now: now, calendar: calendar)
         let names = areas.prefix(2).filter { staleDays(status[$0], now: now, calendar: calendar) >= lead - 1 }.map(\.title)
         let since: String
-        if status[first]?.lastWorked == nil { since = "not worked yet" }
+        if status[first]?.lastWorked == nil { since = neverWorked }
         else if lead == 0 { since = "worked today" }
         else if lead == 1 { since = "last worked yesterday" }
         else { since = "not worked in \(lead) days" }

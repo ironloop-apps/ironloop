@@ -275,6 +275,55 @@ final class SayTakenTests: XCTestCase {
         XCTAssertEqual(marked("Took thyronorm 2 hours ago", [honest("thyronorm", "2 hours ago")], ["Thyronorm"], hour: 15, times: [780]), ["Thyronorm"])
     }
 
+    /// The medicine came first, then a night or a day: that wasn't the dose due now.
+    func testANightOrADayAfterwardsAsks() {
+        for (hour, all) in [(9, ["Dawai li aur soya, subah utha", "Took my meds, slept 7 hours, weight 73", "Took thyronorm, slept at 11, woke at 7", "Took my meds and slept", "Took thyronorm. Woke up at 7.", "thyronorm le li, so gaya", "Took my meds, had a nap",
+                                 "Took thyronorm, walked 2 hours", "दवाई ली, सोया", "Took thyronorm then went to bed"]),
+                            (21, ["Took my meds, went to work, came home, had dinner", "Took thyronorm, went to gym, had dinner", "Took my meds, reached office", "thyronorm li, office gaya, ghar aaya", "Took my meds, worked, had dinner", "Took thyronorm, had a class"])] {
+            for s in all {
+                for name in ["thyronorm", "my meds", "dawai", "दवाई"] { XCTAssertEqual(marked(s, [honest(name)], Self.thyroid, hour: hour, times: [540, 1260]), [], "\(s) as \(name)") }
+            }
+        }
+        for s in ["Slept 7 hours, took my meds", "Went to the gym, took my meds", "Woke up, took my meds", "Took my meds, had breakfast", "Took my meds, need to pay the gym bill", "After my breakfast took my meds"] {
+            var e = honest("my meds")
+            e.said = "took my meds"
+            XCTAssertEqual(marked(s, [e], Self.thyroid, times: [540, 1260]), Self.thyroid, s)
+        }
+        XCTAssertEqual(marked("Took metformin, had breakfast", [honest("metformin")]), ["Metformin"])
+        XCTAssertEqual(marked("Took metformin at 9, went to work", [honest("metformin", "at 9")]), ["Metformin"], "a time of its own")
+        XCTAssertEqual(marked("Took metformin just now, slept 7 hours", [honest("metformin", "just now")]), ["Metformin"])
+    }
+
+    func testBothMeansTwo() {
+        for s in ["Took both meds", "Took both my tablets", "Dono dawai li", "दोनों दवाई ली", "Took both of my meds"] {
+            let name = SayMatch.tokens(s).first { SayWords.every.contains($0) }!
+            assertNothing([s])
+            assertNothing([s], ["Metformin"])
+            XCTAssertEqual(marked(s, [honest(name)], Self.thyroid), Self.thyroid, s)
+        }
+        assertNothing(["Took both metformin"])
+        XCTAssertEqual(Set(marked("Took both metformin and omega", [honest("metformin"), honest("omega")])), ["Metformin", "Omega-3"])
+        XCTAssertEqual(Set(marked("omega aur metformin dono le li", [honest("metformin"), honest("omega")])), ["Metformin", "Omega-3"])
+    }
+
+    /// What is named besides "my meds" is not in "Yes, all of them".
+    func testTheExceptionIsAskedAlone() throws {
+        for s in ["Took my meds except metformin", "Took all my meds but not metformin", "Everything except metformin, took my meds"] {
+            for entries in [[honest("my meds")], [honest("my meds"), honest("metformin", nil, .missed)], [honest("metformin"), honest("my meds")]] {
+                let rows = SayPlan.rows(SayRead(entries: entries), facts(s))
+                let group = try XCTUnwrap(rows.first { $0.choices.first?.rows != nil }, s)
+                XCTAssertFalse(group.question.contains("Metformin"), group.question)
+                XCTAssertEqual(group.choices[0].rows?.map(\.title), ["Vitamin D3", "Omega-3"])
+                XCTAssertTrue(rows.contains { $0.title == "Metformin" && $0.state == .asking }, s)
+            }
+        }
+    }
+
+    func testAThingIsNotWhoTookIt() {
+        assertNothing(["The gym took my meds", "The office took my meds", "Had lunch and the gym took my meds", "My food took my meds", "A bank took thyronorm"], Self.thyroid)
+        for s in ["Went to the gym took my meds", "Cleaned the house took my meds", "20 minutes on the treadmill took my meds"] { XCTAssertEqual(marked(s, [honest("my meds")], Self.thyroid), Self.thyroid, s) }
+    }
+
     /// A word it doesn't know, anywhere in a sentence that would be logged: it always asks. Real words,
     /// names and made-up ones, whatever the server answers.
     func testAnUnknownWordAnywhereAlwaysAsks() {

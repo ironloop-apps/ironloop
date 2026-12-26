@@ -60,6 +60,13 @@ enum SayWords {
     /// They say which dose, so they have to be reckoned with.
     static let whens = ofDay.union(clock).union(minutes).union(hours).union(ago)
 
+    /// Hours go by with these: what came before them wasn't just now.
+    static let longAfter = hours.union(set("""
+        slept soya soyi sleep nap napped rest bed woke wake utha uthi work worked office class kaam gym trained home ghar came reached studied exam market shopping movie match
+        सोया सोई नींद उठा काम ऑफिस घर जिम
+        """))
+    static let both = set("both dono दोनों")
+
     // MARK: Small words
 
     static let joiners = set("and aur then phir fir but lekin magar और फिर लेकिन मगर")

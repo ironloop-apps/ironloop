@@ -27,12 +27,15 @@ struct SayTaken {
         var what: What?
         /// "Took 2".
         var count: Int?
+        /// "Both my tablets": all of them only if there are two.
+        var both = false
         /// "My morning meds".
         var part: String?
         /// The words of its clause, and those of them that say when.
         var words: Set<String> = []
         var times: Set<String> = []
-        /// Something in the sentence happened at another time than now: "had breakfast", said at night.
+        /// Something in the sentence happened at another time than now: "had breakfast", said at night. Or
+        /// a night's sleep or a day at work came after it.
         var clashes = false
     }
 
@@ -67,6 +70,10 @@ struct SayTaken {
         find(names.map { $0.map { Set(SayMatch.tokens($0).flatMap { NameMatch.forms($0) }) } }, whole: names.map { Self.needed($0.first ?? "") })
         claims = mentions.indices.map(judge)
         if let c = wholeSentence() { claims = [c] }
+        // "Both", with names: two of them.
+        if claims.contains(where: { !$0.all && $0.both }), claims.filter({ !$0.all }).count != 2 {
+            for i in claims.indices where claims[i].both && !claims[i].all { claims[i].what = nil }
+        }
         isUnderstood = isUnderstood && words.indices.allSatisfy(isKnown)
         // "Took my meds, only thyronorm": all of them, or that one?
         if claims.contains(where: \.all), claims.contains(where: { !$0.all }) {
@@ -303,13 +310,16 @@ struct SayTaken {
         let t = words[k].t
         // He is also a person.
         if t == "bill" { return false }
-        if at[k] == nil, SayWords.I.contains(t) || SayWords.joiners.contains(t) || SayWords.whens.contains(t) || SayWords.meals.contains(t) || Self.isNumber(t) { return true }
+        if at[k] == nil, SayWords.I.contains(t) || SayWords.joiners.contains(t) || SayWords.whens.contains(t) || Self.isNumber(t) { return true }
+        if SayWords.meals.contains(t), !isPrevious(k, SayWords.mine.union(["the", "a"])) { return true }
         // What an earlier verb was about: "went to the gym took ...", "had two idlis took ...".
         var b = k
-        while joined(b, v), !words[b + 1].comma, at[b] != nil || SayWords.things.contains(words[b].t) || SayWords.units.contains(words[b].t) || SayWords.food.contains(words[b].t) || SayWords.kinds.contains(words[b].t) { b -= 1 }
+        while joined(b, v), !words[b + 1].comma, at[b] != nil || SayWords.things.contains(words[b].t) || SayWords.units.contains(words[b].t) || SayWords.food.contains(words[b].t) || SayWords.meals.contains(words[b].t) || SayWords.kinds.contains(words[b].t) { b -= 1 }
         guard joined(b, v), !words[b + 1].comma else { return false }
-        let isThing = isIn(b, ["the", "a", "an", "to", "on", "at"]) || Self.value(words[b].t) != nil
-        return isThing || SayWords.did.contains(words[b].t) || SayWords.mine.contains(words[b].t) && (at[k] != nil || SayWords.food.contains(t) || SayWords.kinds.contains(t))
+        let isThing = isIn(b, ["to", "on", "at"]) || Self.value(words[b].t) != nil
+        // "Paid the bill took ...", "at the gym took ...". But "the gym took" is who took it.
+        let isObject = isPrevious(b, SayWords.did.union(["to", "on", "at", "in", "with", "for", "after", "before"]))
+        return isThing || SayWords.did.contains(words[b].t) || isObject && isIn(b, ["the", "a", "an"]) || isObject && SayWords.mine.contains(words[b].t) && (at[k] != nil || SayWords.food.contains(t) || SayWords.meals.contains(t) || SayWords.kinds.contains(t))
             || (at[k] != nil || SayWords.food.contains(t)) && (k + 1 - b) <= 2 && SayWords.joiners.contains(words[b].t) && b > 0
     }
 
@@ -439,6 +449,7 @@ struct SayTaken {
         c.what = base.all && base.count != nil ? nil : what
         let clause = clause + trail(after: max(clause.max() ?? 0, m.to))
         c.words = Set(clause.map { words[$0].t })
+        c.both = !c.words.isDisjoint(with: SayWords.both)
         c.times = Set(clause.filter { k in
             let t = words[k].t
             // How long something took is no time of day; "ago" is.
@@ -448,7 +459,7 @@ struct SayTaken {
             return Self.value(t) != nil && isClock(k)
         }.map { words[$0].t })
         if c.all, let p = [m.from - 1, m.from - 2].first(where: { clause.contains($0) && isIn($0, SayWords.ofDay) && ($0 == m.from - 1 || isIn(m.from - 1, ["ki", "wali", "की", "वाली"])) }) { c.part = words[p].t }
-        c.clashes = words.indices.contains { !clause.contains($0) && at[$0] == nil && !isErrand($0) && !fits($0) }
+        c.clashes = words.indices.contains { !clause.contains($0) && at[$0] == nil && !isErrand($0) && (!fits($0) || $0 > m.to && isLongAfter($0)) }
         return c
     }
 
@@ -547,6 +558,9 @@ struct SayTaken {
         return false
     }
 
+    /// "Took my meds, slept 7 hours": that was before the night.
+    private func isLongAfter(_ k: Int) -> Bool { SayWords.longAfter.contains(words[k].t) || (isIn(k, ["so", "सो"]) && isNext(k, SayWords.hindiDid)) }
+
     /// Whether what this word says about the time can be about now. Only then is "took metformin" the
     /// dose that is due now.
     private func fits(_ k: Int) -> Bool {
@@ -577,10 +591,16 @@ struct SayTaken {
         let given = Set(SayMatch.tokens(time ?? ""))
         return about.first { c in
             // It has a time of its own.
-            let own = given.contains { SayWords.whens.contains($0) || SayWords.parts[$0] != nil || Self.value($0) != nil }
+            let own = given.contains { ["now", "abhi", "अभी"].contains($0) || SayWords.whens.contains($0) || SayWords.parts[$0] != nil || Self.value($0) != nil }
             return given.isSubset(of: c.words) && c.times.isSubset(of: given) && (own || !c.clashes)
         }
     }
+
+    /// The sentence means all of them, and names this one besides: "my meds except metformin".
+    func namesApart(_ i: Int) -> Bool { claims.contains(where: \.all) && claims.contains { $0.meds.contains(i) } }
+
+    /// "Both my meds".
+    var saysBoth: Bool { claims.contains { $0.all && $0.both } }
 
     func count(for i: Int) -> Int? { claims.first { $0.meds.contains(i) && $0.count != nil }?.count }
 

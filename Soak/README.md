@@ -38,7 +38,7 @@ every night. A seed belongs to a build: after a change here or in the app, it ca
   screen, a widget's late tap, the lock screen, "took my meds"), refills and counting, changed plans,
   midnight, other time zones and the days clocks change, on two devices that sync now and then, partly,
   or not at all; and backups put back in between.
-- **Bills**: paid, undone, taken back, moved, with another repeat, over month ends and leap years.
+- **Bills**: paid, undone, taken back, moved, with another repeat, over month ends, leap years and time zones.
 - **Putting a backup back**: real files, with the app closed after any move, or a move that fails.
 - **Gym log**: ticked, changed, left open, finished by hand or by itself.
 
@@ -62,6 +62,18 @@ whole.
 It can't see: screens, and the few lines of logic inside them that are repeated here by hand (editing a
 medicine or a bill, ticking and finishing a workout); real SwiftData, CloudKit and Keychain; Calendar,
 Health, widgets and the Vault; the exercise library; and anything the rules don't say.
+
+## What the app doesn't promise
+
+The rules are quiet about these. They come from how iCloud keeps a record, or from days it has to stop at:
+
+- A medicine changed on both devices between two syncs is one of the two, whole: also when one of them only
+  put away a course that was over. Then its doses can be under the times of the other.
+- The stock follows doses of the last 14 days by itself, and undos are kept for 90.
+- An older version of the app that undoes a dose leaves the stock one too high; no dose is lost.
+- A dose planned for the hour a clock skips is at another time where it doesn't.
+- A workout that two devices were at closes by itself after half a day, not after four hours, and its last
+  details are settled as they hear of each other.
 
 ## Adding a rule or an event
 

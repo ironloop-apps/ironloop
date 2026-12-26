@@ -42,4 +42,12 @@ enum DueText {
         if text.hasSuffix("0") { text.removeLast() }
         return text
     }
+
+    /// Reads an amount typed or pasted in rupees, accepting "₹1,250", "1,250.50" and spaces.
+    static func amount(_ text: String) -> Double? {
+        var t = text.filter { !$0.isWhitespace }
+        if t.hasPrefix("₹") { t.removeFirst() }
+        guard let value = NumberText.parse(t), value > 0 else { return nil }
+        return value
+    }
 }

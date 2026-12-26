@@ -180,7 +180,7 @@ final class BillsArea: Area {
             await stage.open(d)
             let row = i.current()
             // Offered on the row of the next one.
-            guard row.status != .paid else { return }
+            guard DueRule.canTakeBack(status: row.status, lastPaid: i.lastPaid, paidCycle: i.paidFor) else { return }
             stage.say(d, "take back the last payment of \(i.name) (\(Stage.day(last)))")
             takeBack(i, last, me, c)
             let now = i.current(), next = i.rule.repeatRule.months.flatMap { World.calendar.date(byAdding: .month, value: $0, to: last) }

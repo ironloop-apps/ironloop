@@ -195,20 +195,28 @@ struct DueRule: Hashable {
     }
 }
 
-/// The second tap of a double tap on "Mark paid" lands on whatever the list moved under the finger.
+/// The second tap of a double tap on "Mark paid" lands on whatever the list moved under the finger,
+/// so no bill counts right after another; the same bill waits longer.
 struct PaidTaps {
-    private var last: Date?
+    static let anyBill: TimeInterval = 0.45
+    static let sameBill: TimeInterval = 1
+    private var last: (id: UUID, at: Date)?
 
-    /// False for a tap within a second of the last one that counted.
-    mutating func counts(_ now: Date = .now) -> Bool {
-        if let last, abs(now.timeIntervalSince(last)) < 1 { return false }
-        last = now
+    /// False for a tap that may belong to the one before it.
+    mutating func counts(_ id: UUID, now: Date = .now) -> Bool {
+        if let last, abs(now.timeIntervalSince(last.at)) < (last.id == id ? Self.sameBill : Self.anyBill) { return false }
+        last = (id, now)
         return true
     }
 }
 
 enum DueStatus: Equatable {
     case paid, overdue(days: Int), dueToday, dueSoon(days: Int), later(days: Int), expired
+
+    var isOverdue: Bool {
+        if case .overdue = self { return true }
+        return false
+    }
 
     /// - Parameters:
     ///   - paidFor: the due date already marked paid, if any.
@@ -230,6 +238,12 @@ extension DueRule {
         case .bill, .renewal: return repeats == .none && status == .paid
         case .warranty: return daysUntil(date, from: now) < -30
         }
+    }
+
+    /// Whether "Last One Isn't Paid" can take the previous payment back and show it as owed.
+    /// Overdue rows already have an unpaid cycle in front, so stepping back would only clear "Last paid".
+    static func canTakeBack(status: DueStatus, lastPaid: Date?, paidCycle: Date?) -> Bool {
+        status != .paid && !status.isOverdue && lastPaid != nil && paidCycle != nil
     }
 }
 

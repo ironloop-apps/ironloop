@@ -17,14 +17,22 @@ enum SharedFile {
         return file
     }
 
-    /// False when the file can't be made.
     @MainActor
-    static func share(_ data: Data, name: String) -> Bool {
-        guard let front = Front.controller else { return false }
+    static var preflight: ShareOutcome? {
+        let front = Front.controller
+        let open = front is UIActivityViewController || front?.presentedViewController is UIActivityViewController
+        return ShareLogic.preflight(hasFrontController: front != nil, isActivitySheetOpen: open)
+    }
+
+    /// Presents the system share sheet for `data`, or returns why it didn't.
+    @MainActor
+    static func share(_ data: Data, name: String) -> ShareOutcome {
+        if let early = preflight { return early }
+        guard let front = Front.controller else { return .noScreen }
         clear()
         guard let file = try? write(data, name: name) else {
             clear()
-            return false
+            return .writeFailed
         }
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
         sheet.completionWithItemsHandler = { [weak sheet] activity, completed, _, _ in
@@ -42,24 +50,25 @@ enum SharedFile {
             popover.sourceRect = CGRect(x: bounds.maxX - front.view.safeAreaInsets.right - 44, y: front.view.safeAreaInsets.top + 40, width: 1, height: 1)
         }
         front.present(sheet, animated: true)
-        return true
+        return .shown
     }
 }
 
 struct ShareFileButton: View {
     let name: String
     let make: @MainActor () -> Data?
-    @State private var failed = false
+    @State private var problem: String?
 
     var body: some View {
         Button("Share", systemImage: "square.and.arrow.up") {
             Keyboard.close()
-            failed = make().map { !SharedFile.share($0, name: name) } ?? true
+            let outcome = SharedFile.preflight ?? (make().map { SharedFile.share($0, name: name) } ?? .writeFailed)
+            problem = ShareLogic.errorMessage(for: outcome, deviceWord: Hardware.deviceWord)
         }
-        .alert("Couldn't share it", isPresented: $failed) {
+        .alert("Couldn't share it", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Your \(Hardware.deviceWord) couldn't make the file. Check the free space and try again.")
+            Text(problem ?? "")
         }
     }
 }

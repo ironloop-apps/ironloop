@@ -427,6 +427,30 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "no Undo for a renewal")
         XCTAssertFalse(app.buttons["dues.paidAmount"].exists, "asks what a renewal cost")
         app.buttons["dues.undo"].tap()
+
+        // Mark one bill paid, then another right after (separate tap clocks); unreadable amount keeps its text and says so.
+        tap("due.paid.Card A")
+        XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "Card A was not marked paid")
+        app.buttons["dues.paidAmount"].tap()
+        let badAmount = app.alerts.textFields.firstMatch
+        XCTAssertTrue(badAmount.waitForExistence(timeout: 3), "no amount alert for Card A")
+        badAmount.tap()
+        badAmount.typeText("abc")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3), "unreadable amount closed the alert without saying so")
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS 'That isn’t an amount' OR label CONTAINS \"That isn't an amount\"")).firstMatch.exists)
+        XCTAssertTrue((badAmount.value as? String ?? "").contains("abc"), "unreadable amount dropped the typed text")
+        app.alerts.buttons["Cancel"].tap()
+
+        // Marking a second bill paid immediately still counts, and unpaying the first leaves the second's Undo bar.
+        tap("due.paid.Card B")
+        XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "Card B's tap was blocked by Card A's clock")
+        Thread.sleep(forTimeInterval: 1.1)
+        tap("due.paid.Card A")
+        press("Not paid")
+        XCTAssertTrue(app.buttons["dues.undo"].exists, "Not paid on Card A closed Card B's Undo bar")
+        app.buttons["dues.undo"].tap()
+        XCTAssertTrue(app.buttons["dues.undo"].waitForNonExistence(timeout: 3))
         app.swipeUp()
         snap("41-dues-scrolled")
         app.swipeDown()
@@ -531,15 +555,29 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertFalse(app.buttons.matching(identifier: name).allElementsBoundByIndex.contains { $0.isHittable }, "\(name) in the vault")
         }
         XCTAssertEqual(app.menuItems.count, 0, "a menu on the scan")
+        // Swipe to page 2, leave the app, unlock and confirm it reopens on page 2.
+        page.doubleTap()
+        app.swipeLeft()
+        let page2 = app.images["page.image.1"].firstMatch
+        XCTAssertTrue(page2.waitForExistence(timeout: 3), "did not swipe to page 2")
         // Left with the scan open and come back to: only the lock.
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.staticTexts["Locked while you were away"].firstMatch.waitForExistence(timeout: 5), "the scan is still open after leaving the app")
-        XCTAssertFalse(page.exists, "the scan is still there under the lock")
+        XCTAssertFalse(page2.exists, "the scan is still there under the lock")
         snap("96e-vault-scan-locked")
         press("Unlock")
-        XCTAssertTrue(page.waitForExistence(timeout: 5), "the scan doesn't come back after the unlock")
+        XCTAssertTrue(page2.waitForExistence(timeout: 5), "the scan doesn't reopen on the page it was on")
         tap("page.done")
+        // Delete dialog closes when locking / going inactive so the entry title never shows over the lock.
+        tap("vault.delete")
+        XCTAssertTrue(app.staticTexts["Delete Passport?"].waitForExistence(timeout: 3), "delete dialog did not open")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Locked while you were away"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Delete Passport?"].exists, "delete dialog showed over the lock")
+        press("Unlock")
+        XCTAssertFalse(app.staticTexts["Delete Passport?"].exists, "delete dialog stayed open after unlock")
         press("Done")
         // Left and come back to: locked, and nothing of the search is left.
         XCUIDevice.shared.press(.home)

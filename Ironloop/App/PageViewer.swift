@@ -9,15 +9,17 @@ struct PageViewer: View {
     let title: String
     let count: Int
     let shareName: String?
+    let onPageChange: ((Int) -> Void)?
     let load: (Int) -> Data?
 
     @Environment(\.dismiss) private var dismiss
     @State private var page: Int
 
-    init(title: String, count: Int, start: Int, shareName: String? = nil, load: @escaping (Int) -> Data?) {
+    init(title: String, count: Int, start: Int, shareName: String? = nil, onPageChange: ((Int) -> Void)? = nil, load: @escaping (Int) -> Data?) {
         self.title = title
         self.count = count
         self.shareName = shareName
+        self.onPageChange = onPageChange
         self.load = load
         _page = State(initialValue: start)
     }
@@ -31,6 +33,7 @@ struct PageViewer: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .onChange(of: page) { _, new in onPageChange?(new) }
             .background(Color(.systemBackground))
             .navigationTitle(count > 1 ? "\(page + 1) of \(count)" : title)
             .navigationBarTitleDisplayMode(.inline)

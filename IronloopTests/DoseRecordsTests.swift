@@ -318,6 +318,25 @@ final class DoseRecordsTests: XCTestCase {
         XCTAssertEqual(phone.oldState, "open", "the old version shows it too, once the new one has tidied")
     }
 
+    /// The iPad takes it, and only the medicine gets out, without the dose; the iPhone takes it too.
+    func testTheStockCanArriveBeforeTheDose() {
+        for phoneLast in [true, false] {
+            var phone = Device(), pad = Device()
+            pad.tap(.take, 0)
+            phone.stock = pad.stock
+            phone.settle()
+            XCTAssertEqual(phone.stock.left, 9)
+            phone.tap(.take, 1)
+            XCTAssertEqual(phone.stock.left, 9, "it is off already")
+            Self.sync(&phone, &pad, last: phoneLast ? phone : pad)
+            XCTAssertEqual(phone.stock.left, 9)
+            XCTAssertEqual(phone.state, "taken")
+            phone.tap(.undo, 3)
+            XCTAssertEqual(phone.stock.left, 10)
+        }
+    }
+
+    /// What an older version does to the stock can be counted wrongly, but no dose gets lost.
     func testOldVersionsStockIsNotCountedTwice() {
         var phone = Device(), pad = Device()
         phone.oldTake(0)
@@ -335,7 +354,14 @@ final class DoseRecordsTests: XCTestCase {
         XCTAssertEqual(pad.state, "open")
         XCTAssertEqual(pad.stock.left, 10)
         pad.tap(.take, 9)
-        XCTAssertEqual(pad.stock.left, 9)
+        XCTAssertEqual(pad.state, "taken")
+        XCTAssertEqual(pad.stock.left, 10, "one too many: the old version's undo leaves no trace")
+        for n in [11.0, 13] {
+            pad.tap(.undo, n)
+            XCTAssertEqual(pad.stock.left, 11, "it stays that one, and doesn't grow")
+            pad.tap(.take, n + 1)
+            XCTAssertEqual(pad.stock.left, 10)
+        }
     }
 
     func testBothTookItOneInAnOldVersion() {

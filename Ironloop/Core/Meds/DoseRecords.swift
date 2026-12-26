@@ -180,11 +180,10 @@ struct DoseStock: Equatable {
         var doses = others
         let from = min(since, time)
         doses[time] = before
-        var s = settled(doses, units: units, since: from)
-        // Undone in an older version, which gave it back already.
-        if !before.isTaken { s.counted?[Self.slot(time)] = nil }
+        let s = settled(doses, units: units, since: from)
+        // Noted as counted, but open here: another device took it, and that is still on its way. (Or an older version
+        // undid it and gave it back, which can't be told from that; then the number is one dose too high.)
         doses[time] = after
-        s = s.settled(doses, units: units, since: from)
-        return s
+        return s.settled(doses, units: units, since: from)
     }
 }

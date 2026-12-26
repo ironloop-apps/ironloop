@@ -1,6 +1,15 @@
 import SwiftData
 import SwiftUI
 
+@MainActor
+@Observable
+final class CabinetViewState {
+    static let shared = CabinetViewState()
+    var search: [CabinetKind: String] = [:]
+
+    private init() {}
+}
+
 /// One cabinet (medical or home). Same layout, separate data and colour.
 struct CabinetView: View {
     let kind: CabinetKind
@@ -8,7 +17,11 @@ struct CabinetView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \CabinetItem.name) private var allItems: [CabinetItem]
     @Query(sort: \Medication.name) private var meds: [Medication]
-    @State private var search = ""
+    @Bindable private var viewState = CabinetViewState.shared
+    private var search: String {
+        get { viewState.search[kind] ?? "" }
+        nonmutating set { viewState.search[kind] = newValue }
+    }
     @State private var searching = false
     @State private var editing: CabinetItem?
     @State private var adding = false
@@ -46,7 +59,7 @@ struct CabinetView: View {
                 .readableColumn()
         }
         .moduleBackground()
-        .searchable(text: $search, isPresented: $searching, prompt: kind == .medical ? "Name or what it's for" : "Search")
+        .searchable(text: Binding(get: { search }, set: { search = $0 }), isPresented: $searching, prompt: kind == .medical ? "Name or what it's for" : "Search")
         .searchKeyboardStaysDown()
         .navigationTitle(kind.module.title)
         .navigationBarTitleDisplayMode(.large)

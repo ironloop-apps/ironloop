@@ -816,6 +816,112 @@ final class ScreenshotTests: XCTestCase {
         snap("95b-home-without-air")
     }
 
+    /// Item 1: set rows use real 44 pt stepper buttons and a larger done tick.
+    func testSetRowControlsTour() {
+        tap("home.gym")
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5))
+        tap("gym.start")
+        XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5))
+        let moreReps = app.buttons.matching(NSPredicate(format: "label == 'More reps'")).firstMatch
+        XCTAssertTrue(moreReps.waitForExistence(timeout: 3), "reps + button missing")
+        XCTAssertGreaterThanOrEqual(moreReps.frame.width, 43)
+        XCTAssertGreaterThanOrEqual(moreReps.frame.height, 43)
+        let done = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'done.'")).firstMatch
+        XCTAssertTrue(done.exists)
+        XCTAssertGreaterThan(done.frame.width, moreReps.frame.width)
+        moreReps.tap()
+        snap("99r1-set-row-controls")
+    }
+
+    /// Item 3: Lock Screen rest card exposes +15s and Skip App Intent buttons.
+    func testRestLockScreenIntentsTour() {
+        app.terminate()
+        app.launchArguments = ["-uiTesting", "-widgetGallery"]
+        app.launch()
+        let more = app.buttons["rest.live.more"]
+        for _ in 0..<8 where !(more.exists && more.isHittable) { app.swipeUp() }
+        XCTAssertTrue(more.waitForExistence(timeout: 3), "Lock Screen +15s button missing")
+        XCTAssertTrue(app.buttons["rest.live.skip"].exists, "Lock Screen Skip button missing")
+        snap("99r3-rest-lock-screen")
+    }
+
+    /// Item 5: Pause leaves workout running, Finish never discards, Discard asks first.
+    func testWorkoutLeavePauseDiscardTour() {
+        tap("home.gym")
+        tap("gym.start")
+        XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5))
+        tap("workout.finish")
+        XCTAssertFalse(app.buttons["Discard workout"].waitForExistence(timeout: 1), "Finish dialog must not offer Discard")
+        press("Keep going")
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'done.'")).firstMatch.tap()
+        press("Pause")
+        XCTAssertTrue(app.buttons["gym.resume"].waitForExistence(timeout: 5), "Paused workout did not stay running")
+        tap("gym.resume")
+        tap("workout.more")
+        tap("workout.discard")
+        XCTAssertTrue(app.buttons["Discard workout"].waitForExistence(timeout: 3), "Discard did not ask first")
+        snap("99r5-workout-discard-confirm")
+        press("Keep going")
+    }
+
+    /// Item 6: put-off exercise stays as a short line at the top with Back and Swap.
+    func testPutOffAndSwapTour() {
+        tap("home.gym")
+        tap("gym.start")
+        let later = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'later.'")).firstMatch
+        XCTAssertTrue(later.waitForExistence(timeout: 5), "Later button missing")
+        let id = later.identifier.replacingOccurrences(of: "later.", with: "")
+        later.tap()
+        XCTAssertTrue(app.buttons["putOff.back.\(id)"].waitForExistence(timeout: 3), "Back button missing on put-off line")
+        XCTAssertTrue(app.buttons["putOff.swap.\(id)"].exists, "Swap button missing next to Back")
+        snap("99r6-put-off-top-line")
+        tap("putOff.swap.\(id)")
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 3), "Search missing in SwapExerciseSheet")
+        press("Cancel")
+        tap("putOff.back.\(id)")
+        XCTAssertTrue(app.buttons["putOff.back.\(id)"].waitForNonExistence(timeout: 3), "Put-off line stayed after bringing back")
+    }
+
+    /// Item 9: checked-off items stay in a folded Done section with Clear and Put Away link.
+    func testCaptureDoneSectionTour() {
+        app.open(URL(string: "ironloop://capture/shopping")!)
+        let row = app.buttons.matching(NSPredicate(format: "label == 'Mark Buy Milk done'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "Buy Milk check button missing")
+        row.tap()
+        let doneSection = app.descendants(matching: .any).matching(identifier: "capture.doneSection").firstMatch
+        XCTAssertTrue(doneSection.waitForExistence(timeout: 3), "Folded Done section missing")
+        XCTAssertFalse(app.buttons["capture.clearDone"].exists, "Done section should start folded")
+        doneSection.tap()
+        XCTAssertTrue(app.buttons["capture.putAway"].waitForExistence(timeout: 3), "Put Away link missing in Shopping Done section")
+        XCTAssertTrue(app.buttons["capture.clearDone"].exists, "Clear button missing in Done section")
+        snap("99r9-capture-done-section")
+        tap("capture.clearDone")
+        XCTAssertTrue(doneSection.waitForNonExistence(timeout: 3), "Done section stayed after Clear")
+    }
+
+    /// Items 14 & 15: cook mode shows step's scaled ingredients and supports multiple named step timers.
+    func testCookModeTimersAndIngredientsTour() {
+        tap("home.recipes")
+        tap("recipes.item.Dal tadka")
+        tap("recipe.cook")
+        XCTAssertTrue(app.otherElements["cook.stepIngredients"].waitForExistence(timeout: 5), "Step ingredients missing")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Toor dal'")).firstMatch.exists)
+        snap("99r15-cook-step-ingredients")
+        tap("cook.timer")
+        XCTAssertTrue(app.otherElements["cook.timer.row.0"].waitForExistence(timeout: 3), "Step 1 timer missing")
+        tap("cook.next")
+        tap("cook.next")
+        tap("cook.timer")
+        XCTAssertTrue(app.otherElements["cook.timer.row.2"].waitForExistence(timeout: 3), "Step 3 timer missing")
+        XCTAssertTrue(app.otherElements["cook.timer.row.0"].exists, "Step 1 timer disappeared")
+        snap("99r14-cook-multi-timers")
+        tap("cook.timer.cancel.0")
+        XCTAssertTrue(app.otherElements["cook.timer.row.0"].waitForNonExistence(timeout: 3), "Cancelled timer stayed")
+        press("Close")
+        tap("recipe.cook")
+        XCTAssertTrue(app.otherElements["cook.timer.row.2"].waitForExistence(timeout: 3), "Running timer did not survive Close")
+    }
+
     /// Taps an element, scrolling the screen until it is on screen and tappable.
     /// Taps a button by identifier or label, ignoring case, trying each name in turn (iOS
     /// versions rename things: "Cancel" vs "close"). With duplicates (a sheet over a screen,

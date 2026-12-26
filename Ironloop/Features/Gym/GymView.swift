@@ -1,6 +1,24 @@
 import SwiftData
 import SwiftUI
 
+@MainActor
+@Observable
+final class GymViewState {
+    static let shared = GymViewState()
+    /// The plan day you picked for today; nil follows the rotation.
+    var chosenDayID: String?
+    /// Minutes you have today, when that's less than the full day; nil does it all.
+    var minutesCap: Int?
+    /// Exercises swapped for today's workout before starting, keyed by the plan slot's exercise id.
+    var swapped: [String: String] = [:]
+
+    private init() {}
+}
+
+private enum GymRoute: Hashable {
+    case plan, library, progress, coach, guide(Exercise)
+}
+
 /// Gym module home: next workout from your plan, entry points to plan, exercises and progress.
 struct GymView: View {
     @Environment(\.modelContext) private var context
@@ -24,16 +42,23 @@ struct GymView: View {
     }
     @State private var loggingPast = false
     @State private var pendingPast: (WorkoutSession, WorkoutView.PastLog)?
-    /// The plan day you picked for today; nil follows the rotation.
-    @State private var chosenDayID: String?
+    @Bindable private var viewState = GymViewState.shared
+    private var chosenDayID: String? {
+        get { viewState.chosenDayID }
+        nonmutating set { viewState.chosenDayID = newValue }
+    }
     /// The muscle builder, with what it opens on. Passed as the sheet's item so the sheet
     /// never sees stale values.
     @State private var focus: FocusRequest?
     @State private var pendingFocus: ProgramDay?
-    /// Minutes you have today, when that's less than the full day; nil does it all.
-    @State private var minutesCap: Int?
-    /// Exercises swapped for today's workout before starting, keyed by the plan slot's exercise id.
-    @State private var swapped: [String: String] = [:]
+    private var minutesCap: Int? {
+        get { viewState.minutesCap }
+        nonmutating set { viewState.minutesCap = newValue }
+    }
+    private var swapped: [String: String] {
+        get { viewState.swapped }
+        nonmutating set { viewState.swapped = newValue }
+    }
     @State private var swappingID: String?
 
     private struct SwapTarget: Identifiable { let id: String }
@@ -44,8 +69,6 @@ struct GymView: View {
         let areas: Set<FocusArea>
         let note: String?
     }
-    /// The exercise whose form guide is open, from a row on this screen.
-    @State private var guide: Exercise?
 
     private var effect: WeekEffect { .of(weeks) }
     private var history: GymHistory { GymHistory(sessions, effect: effect) }
@@ -93,22 +116,22 @@ struct GymView: View {
                     if !shown.isEmpty { forYou(shown) }
                 }
                 HStack(spacing: 14) {
-                    NavigationLink { PlanView() } label: {
+                    NavigationLink(value: GymRoute.plan) {
                         MiniTile(symbol: "list.bullet.rectangle.fill", title: "Plan", subtitle: planLine)
                     }
                     .accessibilityIdentifier("gym.plan")
-                    NavigationLink { LibraryView() } label: {
+                    NavigationLink(value: GymRoute.library) {
                         MiniTile(symbol: "book.fill", title: "Exercises", subtitle: "\(ExerciseLibrary.guided.count) guided · \(ExerciseLibrary.all.count) total")
                     }
                     .accessibilityIdentifier("gym.library")
                 }
                 .buttonStyle(.plain)
                 HStack(spacing: 14) {
-                    NavigationLink { GymProgressView() } label: {
+                    NavigationLink(value: GymRoute.progress) {
                         MiniTile(symbol: "chart.line.uptrend.xyaxis", title: "Progress", subtitle: progressLine)
                     }
                     .accessibilityIdentifier("gym.progress")
-                    NavigationLink { CoachView() } label: {
+                    NavigationLink(value: GymRoute.coach) {
                         MiniTile(symbol: "sparkles", title: "Ask the coach", subtitle: "Advice from your log")
                     }
                     .accessibilityIdentifier("gym.coach")
@@ -123,7 +146,15 @@ struct GymView: View {
         .navigationTitle("Gym")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
-        .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
+        .navigationDestination(for: GymRoute.self) { route in
+            switch route {
+            case .plan: PlanView()
+            case .library: LibraryView()
+            case .progress: GymProgressView()
+            case .coach: CoachView()
+            case .guide(let ex): ExerciseDetailView(exercise: ex)
+            }
+        }
         .sheet(isPresented: $showWeek) { GymWeekSheet() }
         // A different day has its own length; start over at the full workout.
         .onChange(of: chosenDayID) { _, _ in
@@ -299,7 +330,7 @@ struct GymView: View {
     private var timeChip: some View {
         if let day = effectiveNextDay, !day.slots.isEmpty, !GymCoach.shorterLengths(for: day).isEmpty {
             Menu {
-                Picker("Time you have", selection: $minutesCap) {
+                Picker("Time you have", selection: $viewState.minutesCap) {
                     Text("Full workout, about \(GymPlan.estimatedMinutes(day)) min").tag(Int?.none)
                     ForEach(GymCoach.shorterLengths(for: day), id: \.self) { m in
                         Text("\(m) min").tag(Int?.some(m))
@@ -342,7 +373,7 @@ struct GymView: View {
                     let slot = row.0, ex = row.1
                     // Tap an exercise for its form guide before you start, or swap it for today.
                     HStack(spacing: 8) {
-                        Button { guide = ex } label: {
+                        NavigationLink(value: GymRoute.guide(ex)) {
                             HStack(spacing: 14) {
                                 ExerciseThumb(exercise: ex, size: 40)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -395,7 +426,7 @@ struct GymView: View {
                     let complete = done == sets.count
                     HStack(spacing: 14) {
                         // The photo opens the form guide; the rest of the row resumes.
-                        Button { guide = ex } label: { ExerciseThumb(exercise: ex, size: 40) }
+                        NavigationLink(value: GymRoute.guide(ex)) { ExerciseThumb(exercise: ex, size: 40) }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Form guide for \(ex.name)")
                             .accessibilityIdentifier("gym.progressGuide.\(i)")

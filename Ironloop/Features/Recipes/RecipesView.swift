@@ -1,5 +1,100 @@
+import AudioToolbox
 import SwiftData
 import SwiftUI
+import UserNotifications
+
+@MainActor
+@Observable
+final class RecipesViewState {
+    static let shared = RecipesViewState()
+    var search = ""
+
+    private init() {}
+}
+
+/// Named per-step cooking timers that stay alive with local notifications if cook mode is closed.
+@MainActor
+@Observable
+final class CookTimers {
+    static let shared = CookTimers()
+    private static let storageKey = "cook.timers"
+
+    private(set) var all: [CookStepTimer] = []
+
+    private init() {
+        load()
+    }
+
+    func timers(for recipeID: UUID) -> [CookStepTimer] {
+        all.filter { $0.recipeID == recipeID }
+    }
+
+    func timer(for recipeID: UUID, stepIndex: Int) -> CookStepTimer? {
+        all.first { $0.recipeID == recipeID && $0.stepIndex == stepIndex }
+    }
+
+    func start(recipeID: UUID, recipeTitle: String, stepIndex: Int, minutes: Int) {
+        let timer = CookStepTimer(
+            recipeID: recipeID,
+            recipeTitle: recipeTitle,
+            stepIndex: stepIndex,
+            minutes: minutes,
+            ends: Date().addingTimeInterval(TimeInterval(minutes) * 60)
+        )
+        all = CookTimerLogic.upsert(timer, in: all)
+        persist()
+        CookNotifier.schedule(all)
+    }
+
+    func cancel(id: String) {
+        all = CookTimerLogic.remove(id: id, from: all)
+        persist()
+        CookNotifier.schedule(all)
+    }
+
+    private func load() {
+        guard !ProcessInfo.processInfo.arguments.contains("-uiTesting"),
+              let data = UserDefaults.standard.data(forKey: Self.storageKey),
+              let saved = try? JSONDecoder().decode([CookStepTimer].self, from: data) else { return }
+        all = saved.filter { $0.ends > .now }
+        if all.count != saved.count { persist() }
+    }
+
+    private func persist() {
+        if all.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.storageKey)
+        } else if let data = try? JSONEncoder().encode(all) {
+            UserDefaults.standard.set(data, forKey: Self.storageKey)
+        }
+    }
+}
+
+@MainActor
+enum CookNotifier {
+    static func schedule(_ timers: [CookStepTimer]) {
+        guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
+        let now = Date()
+        let active = CookTimerLogic.pendingNotifications(in: timers, now: now)
+        guard !active.isEmpty else {
+            PendingReminders.clear(prefixes: [CookTimerLogic.notificationPrefix])
+            return
+        }
+        let requests = active.compactMap { timer -> UNNotificationRequest? in
+            let delay = timer.ends.timeIntervalSince(now)
+            guard delay > 0 else { return nil }
+            let content = UNMutableNotificationContent()
+            content.title = timer.notificationTitle
+            content.body = timer.notificationBody
+            content.sound = .default
+            return UNNotificationRequest(
+                identifier: CookTimerLogic.notificationID(for: timer),
+                content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false)
+            )
+        }
+        PendingReminders.replace(prefix: CookTimerLogic.notificationPrefix, with: requests)
+    }
+}
 
 /// Saved recipes. What you can make with what's in the home cabinet comes first.
 struct RecipesView: View {
@@ -8,7 +103,11 @@ struct RecipesView: View {
     @Query private var cabinet: [CabinetItem]
 
     @State private var adding = false
-    @State private var search = ""
+    @Bindable private var viewState = RecipesViewState.shared
+    private var search: String {
+        get { viewState.search }
+        nonmutating set { viewState.search = newValue }
+    }
     @State private var searching = false
     @State private var opened: Recipe?
     @State private var isFront = false
@@ -64,7 +163,7 @@ struct RecipesView: View {
             .padding(.bottom, 32)
             .readableColumn()
         }
-        .searchable(text: $search, isPresented: $searching, prompt: "Dish or ingredient")
+        .searchable(text: $viewState.search, isPresented: $searching, prompt: "Dish or ingredient")
         .searchKeyboardStaysDown()
         .moduleBackground()
         .navigationTitle("Recipes")
@@ -74,6 +173,7 @@ struct RecipesView: View {
             AddRecipeSheet { recipe in opened = recipe }
         }
         .navigationDestination(item: $opened) { r in RecipeView(recipe: r) }
+        .navigationDestination(for: Recipe.self) { r in RecipeView(recipe: r) }
         .onAppear { isFront = true }
         .onDisappear { isFront = false }
         .focusedSceneValue(
@@ -96,10 +196,7 @@ struct RecipesView: View {
             Card(padding: 6) {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                        Button {
-                            Keyboard.close()
-                            opened = r
-                        } label: {
+                        NavigationLink(value: r) {
                             HStack(spacing: 14) {
                                 IconBadge(symbol: r.favourite ? "star.fill" : "fork.knife", tint: tint, size: 36)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -113,6 +210,7 @@ struct RecipesView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .simultaneousGesture(TapGesture().onEnded { Keyboard.close() })
                         .accessibilityIdentifier("recipes.item.\(r.title)")
                         if i < rows.count - 1 { Divider().padding(.leading, 62) }
                     }
@@ -434,41 +532,79 @@ struct IngredientAmount: View {
     }
 }
 
-/// One step at a time, big, with the screen kept on and a timer where the step needs one.
+/// One step at a time, big, with the screen kept on, scaled step ingredients and named step timers.
 struct CookModeView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let recipe: Recipe
     let servings: Int
 
     @State private var index = 0
-    @State private var timerEnds: Date?
     @State private var showIngredients = false
+    @State private var alertedTimerIDs: Set<String> = []
+    @State private var endedTick = 0
 
+    private var timers: CookTimers { .shared }
     private let tint = Module.recipes.tint
+
+    private var recipeTimers: [CookStepTimer] {
+        let mine = timers.timers(for: recipe.id)
+        let others = timers.all.filter { $0.recipeID != recipe.id }
+        return mine + others
+    }
 
     var body: some View {
         let steps = recipe.steps
+        let step = steps.indices.contains(index) ? steps[index] : nil
+        let stepIngredients = step.map { RecipeLogic.ingredients(for: $0.text, in: recipe.ingredients) } ?? []
+        let activeTimers = recipeTimers
+        let stepHasTimer = timers.timer(for: recipe.id, stepIndex: index) != nil
+
         NavigationStack {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 20) {
                 ProgressView(value: Double(index + 1), total: Double(max(steps.count, 1))).tint(tint)
-                Text("Step \(index + 1) of \(steps.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                if steps.indices.contains(index) {
+                Text("Step \(index + 1) of \(steps.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if let step {
                     ScrollView {
-                        Text(steps[index].text)
-                            .font(.system(size: 28, weight: .medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 18) {
+                            Text(step.text)
+                                .font(.title.weight(.medium))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if !stepIngredients.isEmpty {
+                                stepIngredientsCard(stepIngredients)
+                            }
+                        }
                     }
                 }
-                // A running timer stays in view on every step: you go on while the dal cooks.
-                timerView(minutes: steps.indices.contains(index) ? steps[index].minutes : nil)
+                if !activeTimers.isEmpty {
+                    activeTimersList(activeTimers)
+                }
+                if let minutes = step?.minutes, !stepHasTimer {
+                    Button {
+                        timers.start(recipeID: recipe.id, recipeTitle: recipe.title, stepIndex: index, minutes: minutes)
+                    } label: {
+                        Label("Start \(minutes) min timer", systemImage: "timer")
+                            .font(.headline)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 18)
+                            .background(tint.opacity(0.15), in: Capsule())
+                    }
+                    .accessibilityIdentifier("cook.timer")
+                }
                 Spacer(minLength: 0)
                 HStack(spacing: 14) {
                     Button { withAnimation { index -= 1 } } label: {
-                        Image(systemName: "chevron.left").font(.title2.bold()).frame(width: 64, height: 64)
+                        Image(systemName: "chevron.left")
+                            .font(.title2.bold())
+                            .frame(minWidth: 56, minHeight: 56)
+                            .padding(4)
                             .background(Color(.tertiarySystemFill), in: Circle())
                     }
                     .disabled(index == 0)
+                    .accessibilityLabel("Previous step")
                     Button {
                         if index + 1 < steps.count {
                             withAnimation { index += 1 }
@@ -476,14 +612,14 @@ struct CookModeView: View {
                             recipe.timesCooked += 1
                             recipe.lastCooked = .now
                             try? context.save()
-                            RestNotifier.cancel()
                             dismiss()
                         }
                     } label: {
                         Text(index + 1 < steps.count ? "Next step" : "Done")
                             .font(.title3.bold())
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 64)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 16)
+                            .frame(maxWidth: .infinity, minHeight: 56)
                             .background(tint, in: Capsule())
                             .foregroundStyle(.white)
                     }
@@ -491,6 +627,7 @@ struct CookModeView: View {
                 }
             }
             .padding(24)
+            .readableColumn()
             .navigationTitle(recipe.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -516,37 +653,94 @@ struct CookModeView: View {
             }
         }
         .tint(tint)
+        .sensoryFeedback(.warning, trigger: endedTick)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
-    @ViewBuilder
-    private func timerView(minutes: Int?) -> some View {
-        if let ends = timerEnds {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                let left = max(0, Int(ends.timeIntervalSince(ctx.date).rounded(.up)))
-                HStack {
-                    Image(systemName: left > 0 ? "timer" : "bell.fill").font(.title2).foregroundStyle(tint)
-                    Text(left > 0 ? "\(left / 60):\(String(format: "%02d", left % 60))" : "Time's up")
-                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                    Spacer()
-                    Button("Stop") { timerEnds = nil; RestNotifier.cancel() }
+    private func stepIngredientsCard(_ items: [RecipeIngredient]) -> some View {
+        let big = dynamicTypeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("For this step")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, i in
+                let name = i.name.prefix(1).uppercased() + i.name.dropFirst()
+                Group {
+                    if big {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(.body.weight(.medium))
+                            if !i.note.isEmpty { Text(i.note).font(.footnote).foregroundStyle(.secondary) }
+                            IngredientAmount(ingredient: i, base: recipe.servings, servings: servings)
+                        }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(name).font(.body.weight(.medium))
+                                if !i.note.isEmpty { Text(i.note).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer(minLength: 8)
+                            IngredientAmount(ingredient: i, base: recipe.servings, servings: servings)
+                        }
+                    }
                 }
-                .padding(16)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("cook.ingredient.\(i.name)")
             }
-        } else if let minutes {
-            Button {
-                let end = Date().addingTimeInterval(TimeInterval(minutes) * 60)
-                timerEnds = end
-                RestNotifier.schedule(at: end, title: "Timer done", body: recipe.title, opens: nil)
-            } label: {
-                Label("Start \(minutes) min timer", systemImage: "timer")
-                    .font(.headline)
-                    .padding(.vertical, 12).padding(.horizontal, 18)
-                    .background(tint.opacity(0.15), in: Capsule())
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cook.stepIngredients")
+    }
+
+    private func activeTimersList(_ activeTimers: [CookStepTimer]) -> some View {
+        let big = dynamicTypeSize.isAccessibilitySize
+        return TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            VStack(spacing: 10) {
+                ForEach(activeTimers) { timer in
+                    let left = CookTimerLogic.remainingSeconds(until: timer.ends, now: ctx.date)
+                    let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        HStack(spacing: 10) {
+                            Image(systemName: left > 0 ? "timer" : "bell.fill")
+                                .font(.title2)
+                                .foregroundStyle(tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(timer.recipeID == recipe.id ? timer.label : "\(timer.recipeTitle) · \(timer.label)")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Text(left > 0 ? "\(left / 60):\(String(format: "%02d", left % 60))" : "Time's up")
+                                    .font(.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit())
+                            }
+                        }
+                        if !big { Spacer(minLength: 8) }
+                        Button(left > 0 ? "Cancel" : "Done") {
+                            alertedTimerIDs.remove(timer.id)
+                            timers.cancel(id: timer.id)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.regular)
+                        .accessibilityIdentifier("cook.timer.cancel.\(timer.stepIndex)")
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("cook.timer.row.\(timer.stepIndex)")
+                    .onChange(of: left) { old, new in
+                        if old > 0, new == 0, alertedTimerIDs.insert(timer.id).inserted {
+                            endedTick += 1
+                            if !ProcessInfo.processInfo.arguments.contains("-uiTesting") {
+                                AudioServicesPlaySystemSound(1005)
+                            }
+                        }
+                    }
+                }
             }
-            .accessibilityIdentifier("cook.timer")
         }
     }
 }

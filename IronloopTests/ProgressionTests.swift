@@ -336,3 +336,59 @@ final class WorkoutLinkPolicyTests: XCTestCase {
         XCTAssertNil(unanswered.confirming)
     }
 }
+
+final class SetRowLayoutTests: XCTestCase {
+    func testStacksOnlyOnNarrowPhonesOrAccessibilitySizes() {
+        XCTAssertFalse(SetRowLayout.usesTwoLines(availableWidth: 366, hasWeight: true, isAccessibilitySize: false))
+        XCTAssertTrue(SetRowLayout.usesTwoLines(availableWidth: 329, hasWeight: true, isAccessibilitySize: false))
+        XCTAssertFalse(SetRowLayout.usesTwoLines(availableWidth: 311, hasWeight: false, isAccessibilitySize: false))
+        XCTAssertTrue(SetRowLayout.usesTwoLines(availableWidth: 500, hasWeight: false, isAccessibilitySize: true))
+        XCTAssertFalse(SetRowLayout.usesTwoLines(availableWidth: 0, hasWeight: true, isAccessibilitySize: false))
+    }
+
+    func testReleaseDoesNotDoubleStepAfterHoldRepeat() {
+        XCTAssertTrue(SetRowLayout.shouldStepOnRelease(didRepeat: false))
+        XCTAssertFalse(SetRowLayout.shouldStepOnRelease(didRepeat: true))
+    }
+}
+
+final class RestTimerLogicTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testAdjustExtendsRunningOrExpiredTimerAndClampsMinus() {
+        XCTAssertNil(RestTimerLogic.adjusted(end: nil, by: 15, now: now))
+        XCTAssertEqual(RestTimerLogic.adjusted(end: now.addingTimeInterval(30), by: 15, now: now), now.addingTimeInterval(45))
+        XCTAssertEqual(RestTimerLogic.adjusted(end: now.addingTimeInterval(-10), by: 15, now: now), now.addingTimeInterval(15))
+        XCTAssertEqual(RestTimerLogic.adjusted(end: now.addingTimeInterval(10), by: -15, now: now), now.addingTimeInterval(5))
+        XCTAssertEqual(RestTimerLogic.remainingSeconds(until: now.addingTimeInterval(12.2), now: now), 13)
+        XCTAssertEqual(RestTimerLogic.remainingSeconds(until: now.addingTimeInterval(-3), now: now), 0)
+    }
+}
+
+final class WorkoutLeavePolicyTests: XCTestCase {
+    func testLeaveKeepsLoggedWorkoutsAndDiscardsUntouchedDrafts() {
+        XCTAssertEqual(WorkoutLeavePolicy.onLeave(isUntouched: true), .discardUntouched)
+        XCTAssertEqual(WorkoutLeavePolicy.onLeave(isUntouched: false), .keepInBackground)
+        XCTAssertFalse(WorkoutLeavePolicy.canFinish(doneCount: 0))
+        XCTAssertTrue(WorkoutLeavePolicy.canFinish(doneCount: 1))
+    }
+}
+
+final class ExerciseOrderTests: XCTestCase {
+    func testPutOffAndBringBackPreserveCompletedExercises() {
+        let all = ["a", "b", "c", "d"]
+        let afterPutOff = ExerciseOrder.putOff("b", order: [], allIDs: all)
+        XCTAssertEqual(afterPutOff, ["a", "c", "d", "b"])
+        // "a" is done, "c" is currently first pending -> bringing "b" back puts it before "c".
+        let afterBack = ExerciseOrder.bringBack("b", order: afterPutOff, allIDs: all) { $0 != "a" }
+        XCTAssertEqual(afterBack, ["a", "b", "c", "d"])
+    }
+
+    func testVisiblePutOffHidesCurrentOrCompleted() {
+        let pending: Set<String> = ["b", "c"]
+        XCTAssertEqual(
+            ExerciseOrder.visiblePutOff(["a", "b", "c"], currentID: "c", isPending: { pending.contains($0) }),
+            ["b"]
+        )
+    }
+}

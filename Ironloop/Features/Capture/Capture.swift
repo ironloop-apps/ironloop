@@ -108,12 +108,34 @@ final class CaptureItem {
     }
 }
 
+@MainActor
+@Observable
+final class CaptureViewState {
+    static let shared = CaptureViewState()
+    var selected = CaptureBucket.inbox.rawValue
+    var draft = ""
+    var showDone = false
+
+    private init() {}
+}
+
 struct CaptureView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \CaptureItem.createdAt, order: .reverse) private var items: [CaptureItem]
     @Query(sort: \CaptureList.order) private var lists: [CaptureList]
-    @State private var selected = CaptureBucket.inbox.rawValue
-    @State private var draft = ""
+    @Bindable private var viewState = CaptureViewState.shared
+    private var selected: String {
+        get { viewState.selected }
+        nonmutating set { viewState.selected = newValue }
+    }
+    private var draft: String {
+        get { viewState.draft }
+        nonmutating set { viewState.draft = newValue }
+    }
+    private var showDone: Bool {
+        get { viewState.showDone }
+        nonmutating set { viewState.showDone = newValue }
+    }
     @State private var warning: String?
     @State private var filed: String?
     @State private var editingLists = false
@@ -133,7 +155,11 @@ struct CaptureView: View {
         lists.contains { $0.key == item.bucketRaw } ? item.bucketRaw : CaptureBucket.inbox.rawValue
     }
 
-    private var shown: [CaptureItem] { items.filter { listKey(of: $0) == selected && !$0.done } }
+    private var partitioned: (open: [CaptureItem], done: [CaptureItem]) {
+        CaptureListPartition.split(items.filter { listKey(of: $0) == selected }, isDone: \.done)
+    }
+
+    private var shown: [CaptureItem] { partitioned.open }
 
     private func name(_ key: String) -> String { lists.first { $0.key == key }?.name ?? "Inbox" }
     private func symbol(_ key: String) -> String { lists.first { $0.key == key }?.symbol ?? "tray.fill" }
@@ -220,6 +246,9 @@ struct CaptureView: View {
         .onChange(of: lists.map(\.key)) {
             if !lists.contains(where: { $0.key == selected }) { selected = CaptureBucket.inbox.rawValue }
         }
+        .onChange(of: selected) { _, _ in
+            showDone = false
+        }
         // Opened from a list widget: show that list.
         .onChange(of: DeepLink.shared.captureList, initial: true) { _, key in
             guard let key else { return }
@@ -258,7 +287,8 @@ struct CaptureView: View {
     }
 
     private var entries: some View {
-        ScrollViewReader { proxy in
+        let parts = partitioned
+        return ScrollViewReader { proxy in
             List {
                 ForEach(SayShelf.visible(engine.sayings)) { s in
                     SayCard(saying: s, close: { close(s) }) { open($0, of: s) }
@@ -266,13 +296,13 @@ struct CaptureView: View {
                 afterShop
                 RemindersOffNote(plain: true)
                 if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) { PermissionNote(kind: .notifications, plain: true) }
-                if shown.isEmpty {
-                    Text(selected == CaptureBucket.inbox.rawValue ? (SayEngine.isOn ? Self.hint : "Inbox zero.") : "Nothing here.")
+                if parts.open.isEmpty {
+                    Text(CaptureListPartition.emptyMessage(isInbox: selected == CaptureBucket.inbox.rawValue, sayOn: SayEngine.isOn, hasDone: !parts.done.isEmpty))
                         .foregroundStyle(.secondary)
                         .listRowBackground(Color.clear)
                 }
-                ForEach(shown) { item in
-                    CaptureRow(item: item, tint: tint) { markDone(item) }
+                ForEach(parts.open) { item in
+                    CaptureRow(item: item, tint: tint, onDone: { markDone(item) }, onReopen: { reopen(item) })
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { context.delete(item) } label: { Label("Delete", systemImage: "trash") }
                         }
@@ -301,6 +331,39 @@ struct CaptureView: View {
                                 }
                             }
                         }
+                }
+                if !parts.done.isEmpty {
+                    Section {
+                        DisclosureGroup(isExpanded: $viewState.showDone) {
+                            if selected == Shopping.listKey {
+                                Button {
+                                    Keyboard.close()
+                                    puttingAway = true
+                                } label: {
+                                    Label("Put away with a receipt", systemImage: "camera.viewfinder")
+                                }
+                                .accessibilityIdentifier("capture.putAway")
+                            }
+                            ForEach(parts.done) { item in
+                                CaptureRow(item: item, tint: tint, onDone: { markDone(item) }, onReopen: { reopen(item) })
+                                    .swipeActions(edge: .trailing) {
+                                        Button(role: .destructive) { context.delete(item) } label: { Label("Delete", systemImage: "trash") }
+                                    }
+                                    .swipeActions(edge: .leading) {
+                                        Button { reopen(item) } label: { Label("Reopen", systemImage: "arrow.uturn.backward") }.tint(tint)
+                                    }
+                            }
+                            Button("Clear", role: .destructive) {
+                                clearDone(parts.done)
+                            }
+                            .accessibilityIdentifier("capture.clearDone")
+                        } label: {
+                            Text("Done (\(parts.done.count))")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityIdentifier("capture.doneSection")
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -362,6 +425,26 @@ struct CaptureView: View {
         }
     }
 
+    private func reopen(_ item: CaptureItem) {
+        withAnimation {
+            item.done = false
+            if justDone?.id == item.id { justDone = nil }
+        }
+    }
+
+    private func clearDone(_ doneItems: [CaptureItem]) {
+        withAnimation {
+            if let j = justDone, doneItems.contains(where: { $0.id == j.id }) {
+                justDone = nil
+            }
+            for item in doneItems {
+                context.delete(item)
+            }
+            showDone = false
+            try? context.save()
+        }
+    }
+
     private var composer: some View {
         VStack(spacing: 6) {
             if let warning {
@@ -382,7 +465,7 @@ struct CaptureView: View {
                 .transition(.opacity)
             }
             HStack(spacing: 10) {
-                TextField(CaptureRules.composerPlaceholder(selected: selected, listName: name(selected), sayOn: SayEngine.isOn), text: $draft, axis: .vertical)
+                TextField(CaptureRules.composerPlaceholder(selected: selected, listName: name(selected), sayOn: SayEngine.isOn), text: $viewState.draft, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($typing)
                     .padding(.horizontal, 14)
@@ -544,11 +627,12 @@ private struct CaptureRow: View {
     @Bindable var item: CaptureItem
     let tint: Color
     var onDone: () -> Void = {}
+    var onReopen: () -> Void = {}
 
     var body: some View {
         let _ = DayClock.shared.now
         HStack(alignment: .top, spacing: 12) {
-            Button { if item.done { item.done = false } else { onDone() } } label: {
+            Button { if item.done { onReopen() } else { onDone() } } label: {
                 Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(item.done ? tint : .secondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -556,8 +640,11 @@ private struct CaptureRow: View {
                     .padding(.horizontal, -10).padding(.vertical, -10)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(item.done ? "Reopen \(item.text)" : "Mark \(item.text) done")
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.text)
+                    .strikethrough(item.done)
+                    .foregroundStyle(item.done ? .secondary : .primary)
                 if let at = item.remindAt, !item.done {
                     // not a Label: a list gives its icon a wide column of its own
                     HStack(spacing: 4) {

@@ -208,7 +208,24 @@ struct RestActivityWidget: Widget {
                     restTimer(ctx.state.ends).font(.title2.bold().monospacedDigit())
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(ctx.state.next).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Text(ctx.state.next).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if !ctx.isStale {
+                            Button(intent: RestAddTimeIntent(seconds: 15)) {
+                                Text("+15s").font(.caption.weight(.semibold).monospacedDigit())
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .tint(.orange)
+                        }
+                        Button(intent: RestSkipIntent()) {
+                            Text(ctx.isStale ? "Done" : "Skip").font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .tint(.orange)
+                    }
                 }
             } compactLeading: {
                 Image(systemName: "timer").foregroundStyle(.orange)

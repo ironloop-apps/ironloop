@@ -32,7 +32,7 @@ struct PlanView: View {
             } else {
                 Section {
                     ForEach(days) { day in
-                        NavigationLink { DayEditView(day: day) } label: {
+                        NavigationLink(value: day) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(day.name.isEmpty ? "Untitled day" : day.name).font(.headline)
                                 Text(summary(day)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
@@ -65,6 +65,7 @@ struct PlanView: View {
             }
         }
         .navigationTitle("Plan")
+        .navigationDestination(for: WorkoutDay.self) { DayEditView(day: $0) }
         .toolbar { if !days.isEmpty { EditButton() } }
         .tint(Module.gym.tint)
         .sheet(isPresented: $choosingTemplate) {

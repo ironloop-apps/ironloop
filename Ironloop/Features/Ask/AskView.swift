@@ -1,25 +1,58 @@
 import SwiftData
 import SwiftUI
 
-/// One question over everything you've logged, answered by Claude through your server, with the
-/// entries it used. The Vault is never part of it.
-struct AskView: View {
-    @Environment(\.modelContext) private var context
+@MainActor
+@Observable
+final class AskViewState {
+    static let shared = AskViewState()
 
-    private struct Reply: Identifiable {
+    struct Reply: Identifiable {
         let id = UUID()
         var question: String
         var answer: String
         var used: [AskEntry]
     }
 
-    @State private var question = ""
-    @State private var replies: [Reply] = []
+    var question = ""
+    var replies: [Reply] = []
+    var error: String?
+    var entries: [AskEntry] = []
+    var found: [AskEntry] = []
+
+    private init() {}
+}
+
+private enum AskRoute: Hashable {
+    case module(Module)
+    case capture
+}
+
+/// One question over everything you've logged, answered by Claude through your server, with the
+/// entries it used. The Vault is never part of it.
+struct AskView: View {
+    @Environment(\.modelContext) private var context
+    @Bindable private var state = AskViewState.shared
+    private var question: String {
+        get { state.question }
+        nonmutating set { state.question = newValue }
+    }
+    private var replies: [AskViewState.Reply] {
+        get { state.replies }
+        nonmutating set { state.replies = newValue }
+    }
+    private var error: String? {
+        get { state.error }
+        nonmutating set { state.error = newValue }
+    }
+    private var entries: [AskEntry] {
+        get { state.entries }
+        nonmutating set { state.entries = newValue }
+    }
+    private var found: [AskEntry] {
+        get { state.found }
+        nonmutating set { state.found = newValue }
+    }
     @State private var asking = false
-    @State private var error: String?
-    /// Loaded when you start typing, so results follow every letter without rereading the database.
-    @State private var entries: [AskEntry] = []
-    @State private var found: [AskEntry] = []
     @State private var isVisible = false
     @State private var resumeTask: Task<Void, Never>?
     @FocusState private var focused: Bool
@@ -39,7 +72,7 @@ struct AskView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Card {
                     VStack(alignment: .leading, spacing: 10) {
-                        TextField("Search or ask about anything you've logged…", text: $question, axis: .vertical)
+                        TextField("Search or ask about anything you've logged…", text: $state.question, axis: .vertical)
                             .lineLimit(2...5)
                             .focused($focused)
                             .onReturnSubmit { Task { await ask() } }
@@ -116,9 +149,15 @@ struct AskView: View {
         }
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
+        .navigationDestination(for: AskRoute.self) { route in
+            switch route {
+            case .module(let m): ModuleScreen(module: m)
+            case .capture: CaptureView()
+            }
+        }
     }
 
-    private func reply(_ r: Reply) -> some View {
+    private func reply(_ r: AskViewState.Reply) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(r.question).font(.headline).padding(.horizontal, 4).padding(.top, 6)
             Card {
@@ -136,9 +175,7 @@ struct AskView: View {
 
     private func source(_ e: AskEntry) -> some View {
         let module = Module(rawValue: e.area)
-        return NavigationLink {
-            if let module { ModuleScreen(module: module) } else { CaptureView() }
-        } label: {
+        return NavigationLink(value: module.map(AskRoute.module) ?? .capture) {
             HStack(spacing: 12) {
                 IconBadge(symbol: module?.symbol ?? "tray.full.fill", tint: module?.tint ?? .pink, size: 30)
                 VStack(alignment: .leading, spacing: 1) {

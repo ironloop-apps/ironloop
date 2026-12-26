@@ -73,7 +73,7 @@ struct BodyView: View {
                     }
                 }
                 ForEach(kindsWithData) { kind in
-                    NavigationLink { BodyKindView(kind: kind) } label: {
+                    NavigationLink(value: kind) {
                         BodyCard(kind: kind, readings: readings.filter { $0.kind == kind })
                     }
                     .buttonStyle(.plain)
@@ -86,6 +86,7 @@ struct BodyView: View {
         }
         .moduleBackground()
         .navigationTitle("Body")
+        .navigationDestination(for: BodyKind.self) { BodyKindView(kind: $0) }
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
         .sheet(isPresented: $scanning) {

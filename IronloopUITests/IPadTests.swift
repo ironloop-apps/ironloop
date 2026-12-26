@@ -153,6 +153,30 @@ final class IPadTests: XCTestCase {
         snap("ipad-23-treadmill-set")
     }
 
+    /// Item 11: switching iPad sidebar modules keeps each module's navigation stack and state.
+    func testSidebarPreservesStackAndState() {
+        sidebar("sidebar.ask")
+        let field = element("ask.field")
+        field?.tap()
+        field?.typeText("What is due next?")
+        element("ask.go")?.tap()
+        XCTAssertNotNil(element("ask.answer", timeout: 5), "Ask reply missing")
+
+        sidebar("sidebar.gym")
+        element("gym.plan", timeout: 5)?.tap()
+        XCTAssertNotNil(element("plan.day.0", timeout: 3), "Plan did not push")
+
+        sidebar("sidebar.meds")
+        XCTAssertNotNil(element("meds.summary", timeout: 3), "Meds did not open")
+
+        sidebar("sidebar.gym")
+        XCTAssertNotNil(element("plan.day.0", timeout: 3), "Gym navigation stack was lost")
+
+        sidebar("sidebar.ask", scrollUp: true)
+        XCTAssertNotNil(element("ask.answer", timeout: 3), "Ask reply state was lost")
+        snap("ipad-35-preserved-ask")
+    }
+
     /// Taps a sidebar row, scrolling the sidebar to reach it.
     private func sidebar(_ id: String, scrollUp: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let list = app.collectionViews.firstMatch

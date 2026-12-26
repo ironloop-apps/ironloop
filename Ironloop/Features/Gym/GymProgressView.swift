@@ -2,6 +2,8 @@ import Charts
 import SwiftData
 import SwiftUI
 
+private enum GymProgressRoute: Hashable { case history }
+
 struct GymProgressView: View {
     @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
 
@@ -28,7 +30,7 @@ struct GymProgressView: View {
                                        description: Text("Finish a workout, or log a past one from the Gym screen, and your progress shows up here."))
             } else {
                 Section {
-                    NavigationLink { WorkoutHistoryView() } label: {
+                    NavigationLink(value: GymProgressRoute.history) {
                         LabeledContent("Workouts done", value: "\(history.sessions.count)")
                     }
                     .accessibilityIdentifier("progress.history")
@@ -69,6 +71,7 @@ struct GymProgressView: View {
             }
         }
         .navigationTitle("Progress")
+        .navigationDestination(for: GymProgressRoute.self) { _ in WorkoutHistoryView() }
         .tint(Module.gym.tint)
         .accessibilityIdentifier("progress.list")
     }

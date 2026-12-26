@@ -1,6 +1,118 @@
+import ActivityKit
 import SwiftData
 import SwiftUI
 import UserNotifications
+
+/// Shared rest timer state so the workout screen and Lock Screen / Dynamic Island intents
+/// read and mutate the same timer and keep the local notification in sync.
+@MainActor
+@Observable
+final class RestTimer {
+    static let shared = RestTimer()
+
+    private static let restKey = "gym.rest"
+    private static let metaKey = "gym.rest.meta"
+
+    private struct Meta: Codable {
+        var sessionID: String
+        var workout: String
+        var next: String
+    }
+
+    private(set) var sessionID: UUID?
+    private(set) var ends: Date?
+    private(set) var workoutTitle: String = "Workout"
+    private(set) var nextLabel: String = "Next set"
+
+    private init() {
+        loadFromDefaults()
+    }
+
+    func ends(for sessionID: UUID) -> Date? {
+        guard self.sessionID == sessionID else { return nil }
+        return ends
+    }
+
+    func resume(for sessionID: UUID) {
+        if self.sessionID == sessionID, let ends, ends > .now { return }
+        loadFromDefaults()
+        if self.sessionID == sessionID, let ends, ends <= .now {
+            clear()
+        }
+    }
+
+    func start(for sessionID: UUID, until end: Date, workout: String, next: String) {
+        self.sessionID = sessionID
+        self.ends = end
+        self.workoutTitle = workout
+        self.nextLabel = next
+        persist()
+        RestNotifier.schedule(at: end)
+        RestLive.start(ends: end, workout: workout, next: next)
+    }
+
+    func adjust(for sessionID: UUID, by seconds: Int) {
+        guard self.sessionID == sessionID,
+              let newEnd = RestTimerLogic.adjusted(end: ends, by: seconds, now: .now) else { return }
+        start(for: sessionID, until: newEnd, workout: workoutTitle, next: nextLabel)
+    }
+
+    func addTimeFromIntent(seconds: Int) {
+        if ends == nil { loadFromDefaults() }
+        let liveActivity = Activity<RestAttributes>.activities.first(where: { $0.activityState == .active })
+            ?? Activity<RestAttributes>.activities.first
+        let currentEnd = ends ?? liveActivity?.content.state.ends
+        guard let newEnd = RestTimerLogic.adjusted(end: currentEnd, by: seconds, now: .now) else { return }
+        let workout = liveActivity?.attributes.workout ?? workoutTitle
+        let next = liveActivity?.content.state.next ?? nextLabel
+        self.ends = newEnd
+        self.workoutTitle = workout
+        self.nextLabel = next
+        persist()
+        RestNotifier.schedule(at: newEnd)
+        RestLive.start(ends: newEnd, workout: workout, next: next)
+    }
+
+    func clear() {
+        ends = nil
+        sessionID = nil
+        UserDefaults.standard.removeObject(forKey: Self.restKey)
+        UserDefaults.standard.removeObject(forKey: Self.metaKey)
+        RestNotifier.cancel()
+    }
+
+    private func loadFromDefaults() {
+        guard let dict = UserDefaults.standard.dictionary(forKey: Self.restKey) as? [String: Date],
+              let (key, date) = dict.first,
+              let id = UUID(uuidString: key) else {
+            sessionID = nil
+            ends = nil
+            return
+        }
+        sessionID = id
+        ends = date
+        if let data = UserDefaults.standard.data(forKey: Self.metaKey),
+           let meta = try? JSONDecoder().decode(Meta.self, from: data),
+           meta.sessionID == key {
+            workoutTitle = meta.workout
+            nextLabel = meta.next
+        }
+    }
+
+    private func persist() {
+        guard let sessionID, let ends else {
+            UserDefaults.standard.removeObject(forKey: Self.restKey)
+            UserDefaults.standard.removeObject(forKey: Self.metaKey)
+            return
+        }
+        let key = sessionID.uuidString
+        UserDefaults.standard.set([key: ends], forKey: Self.restKey)
+        let meta = Meta(sessionID: key, workout: workoutTitle, next: nextLabel)
+        if let data = try? JSONEncoder().encode(meta) {
+            UserDefaults.standard.set(data, forKey: Self.metaKey)
+        }
+    }
+}
 
 /// Logs a session set by set, with a rest timer after each completed set. Exercises and sets
 /// can be added, swapped or removed while you train.
@@ -23,9 +135,11 @@ struct WorkoutView: View {
         let duration: TimeInterval
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
-    @State private var restEnds: Date?
-    private static let restKey = "gym.rest"
+    private var restTimer: RestTimer { .shared }
+    private var restEnds: Date? { restTimer.ends(for: session.id) }
+    @State private var putOffIDs: [String] = []
     @State private var guide: Exercise?
     @ObservedObject private var modals = ModalState.shared
     @State private var confirmFinishToolbar = false
@@ -71,7 +185,7 @@ struct WorkoutView: View {
                     .safeAreaInset(edge: .bottom) {
                         if let restEnds {
                             RestBanner(ends: restEnds, next: upNext, tint: tint,
-                                       onAdjust: { adjustRest(by: $0) }) { self.restEnds = nil }
+                                       onAdjust: { adjustRest(by: $0) }) { restTimer.clear() }
                                 .tint(tint)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -80,7 +194,7 @@ struct WorkoutView: View {
                     // Close the workout and open it again: the rest that is still counting is still shown.
                     .onAppear {
                         StaleWorkout.opened(session, isLive: !isAfterTheFact)
-                        resumeRest()
+                        restTimer.resume(for: session.id)
                     }
                     .onDisappear {
                         if StaleWorkout.onScreen == session.id {
@@ -93,9 +207,6 @@ struct WorkoutView: View {
                         if status == .fine, !isAfterTheFact, let restEnds, restEnds > .now {
                             RestNotifier.schedule(at: restEnds)
                         }
-                    }
-                    .onChange(of: restEnds) { _, ends in
-                        UserDefaults.standard.set(ends.map { [session.id.uuidString: $0] }, forKey: Self.restKey)
                     }
                     .onAppear { if isEditing, healthBefore == nil { healthBefore = healthItem } }
             ))
@@ -110,6 +221,11 @@ struct WorkoutView: View {
             VStack(spacing: 16) {
                 progressHeader
                 if !isAfterTheFact {
+                    ForEach(visiblePutOffIDs, id: \.self) { id in
+                        if let ex = ExerciseLibrary.exercise(id) {
+                            putOffRow(ex)
+                        }
+                    }
                     PermissionNote(
                         kind: .notifications,
                         onlyIfRemindersHere: false,
@@ -126,6 +242,7 @@ struct WorkoutView: View {
                             target: history.target(for: slot),
                             lastCardio: history.lastCardio(of: id, before: session),
                             showsTarget: !isAfterTheFact,
+                            allowsQuickActions: !isAfterTheFact && setsPending(id),
                             sets: session.sets(for: id),
                             onGuide: { guide = ex },
                             onToggle: { completed in
@@ -133,8 +250,7 @@ struct WorkoutView: View {
                                 guard completed, !isAfterTheFact else { return }
                                 if session.sets.allSatisfy(\.done) {
                                     // Last set of the workout: no rest needed, offer to finish.
-                                    restEnds = nil
-                                    RestNotifier.cancel()
+                                    restTimer.clear()
                                     alertFinish = true
                                 } else {
                                     startRest(slot.restSeconds)
@@ -234,8 +350,9 @@ struct WorkoutView: View {
             }
         } else {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Close") { close() }
+                Button("Pause") { close() }
                     .shortcut(.cancelAction, when: !hasModalOpen)
+                    .accessibilityHint("Leaves the workout running in the background")
                     .accessibilityIdentifier("workout.close")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -274,10 +391,9 @@ struct WorkoutView: View {
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("workout.finish")
                     .confirmationDialog("Finish workout?", isPresented: $confirmFinishToolbar, titleVisibility: .visible) {
-                        if doneCount > 0 {
+                        if WorkoutLeavePolicy.canFinish(doneCount: doneCount) {
                             Button("Finish and save") { finish() }
                         }
-                        Button("Discard workout", role: .destructive) { discard() }
                         Button("Keep going", role: .cancel) {}
                     } message: {
                         Text(finishMessage)
@@ -287,9 +403,9 @@ struct WorkoutView: View {
     }
 
     private var finishMessage: String {
-        doneCount > 0
+        WorkoutLeavePolicy.canFinish(doneCount: doneCount)
             ? "\(doneCount) of \(session.sets.count) sets done." + (session.distanceKm > 0 ? " \(CardioFormat.distance(session.distanceKm)) covered." : "")
-            : "No sets ticked off yet, so there's nothing to save."
+            : "No sets ticked off yet. Tap Pause to leave it running in the background, or Discard in More."
     }
 
     private func withSheets<V: View>(_ content: V) -> some View {
@@ -340,10 +456,9 @@ struct WorkoutView: View {
     private func withDialogs<V: View>(_ content: V) -> some View {
         content
         .alert("Finish workout?", isPresented: $alertFinish) {
-            if doneCount > 0 {
+            if WorkoutLeavePolicy.canFinish(doneCount: doneCount) {
                 Button("Finish and save") { finish() }
             }
-            Button("Discard workout", role: .destructive) { discard() }
             Button("Keep going", role: .cancel) {}
         } message: {
             Text(finishMessage)
@@ -454,6 +569,58 @@ struct WorkoutView: View {
         try? context.save()
     }
 
+    private func setsPending(_ id: String) -> Bool {
+        session.sets(for: id).contains { !$0.done }
+    }
+
+    private var visiblePutOffIDs: [String] {
+        ExerciseOrder.visiblePutOff(putOffIDs, currentID: currentID, isPending: setsPending)
+    }
+
+    private func putOffRow(_ exercise: Exercise) -> some View {
+        let big = dynamicTypeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.uturn.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(tint)
+                Text("Put off: \(exercise.name)")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(big ? 2 : 1)
+            }
+            if !big { Spacer(minLength: 4) }
+            HStack(spacing: 8) {
+                Button("Back") {
+                    withAnimation(.snappy) { bringBack(exercise.id) }
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .accessibilityLabel("Bring \(exercise.name) back")
+                .accessibilityIdentifier("putOff.back.\(exercise.id)")
+                Button {
+                    swapping = exercise.id
+                } label: {
+                    Label("Swap", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .accessibilityLabel("Swap \(exercise.name)")
+                .accessibilityIdentifier("putOff.swap.\(exercise.id)")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("putOff.row.\(exercise.id)")
+    }
+
     /// Something else is still to do after this one, so it can wait for a busy machine.
     private func canDoLater(_ id: String) -> Bool {
         guard !isAfterTheFact else { return false }
@@ -463,9 +630,14 @@ struct WorkoutView: View {
 
     /// Moves an exercise to the end of today's workout, for when its machine is taken.
     private func doLater(_ id: String) {
-        if session.order.isEmpty { session.order = exerciseIDs }
-        session.order.removeAll { $0 == id }
-        session.order.append(id)
+        session.order = ExerciseOrder.putOff(id, order: session.order, allIDs: exerciseIDs)
+        if !putOffIDs.contains(id) { putOffIDs.append(id) }
+        try? context.save()
+    }
+
+    private func bringBack(_ id: String) {
+        session.order = ExerciseOrder.bringBack(id, order: session.order, allIDs: exerciseIDs, isPending: setsPending)
+        putOffIDs.removeAll { $0 == id }
         try? context.save()
     }
 
@@ -473,6 +645,7 @@ struct WorkoutView: View {
         if session.order.isEmpty { session.order = exerciseIDs }
         for set in session.sets(for: id) { context.delete(set) }
         session.order.removeAll { $0 == id }
+        putOffIDs.removeAll { $0 == id }
         try? context.save()
     }
 
@@ -487,6 +660,7 @@ struct WorkoutView: View {
         if let i = session.order.firstIndex(of: old) {
             if anyDone { session.order.insert(new, at: i + 1) } else { session.order[i] = new }
         }
+        putOffIDs.removeAll { $0 == old }
         var p = slot(for: new).prescription
         p = Prescription(sets: count, low: p.low, high: p.high)
         Self.addSets(to: session, exerciseID: new, prescription: p, history: history)
@@ -499,29 +673,17 @@ struct WorkoutView: View {
 
     /// −15 / +15 s from the rest banner, like the Clock timer. Never below a few seconds left.
     private func adjustRest(by seconds: Int) {
-        guard let restEnds else { return }
-        let end = max(Date().addingTimeInterval(5), restEnds.addingTimeInterval(TimeInterval(seconds)))
-        scheduleRest(until: end)
-    }
-
-    private func resumeRest() {
-        guard restEnds == nil, !session.isFinished,
-              let ends = (UserDefaults.standard.dictionary(forKey: Self.restKey) as? [String: Date])?[session.id.uuidString],
-              ends > .now else { return }
-        restEnds = ends
+        restTimer.adjust(for: session.id, by: seconds)
     }
 
     private func scheduleRest(until end: Date) {
-        restEnds = end
-        RestNotifier.schedule(at: end)
-        // Lock Screen / Dynamic Island: what's next once the rest is over.
         var next = "Next set"
         if let id = currentID, let ex = ExerciseLibrary.exercise(id) {
             let sets = session.sets(for: id)
             let n = (sets.firstIndex { !$0.done } ?? 0) + 1
             next = "\(ex.name) · set \(n) of \(sets.count)"
         }
-        RestLive.start(ends: end, workout: Self.title(of: session, days: days.map(\.program)), next: next)
+        restTimer.start(for: session.id, until: end, workout: Self.title(of: session, days: days.map(\.program)), next: next)
     }
 
     /// The set waiting after this rest, for the banner: "Goblet Squat · 40 lb × 8".
@@ -563,14 +725,15 @@ struct WorkoutView: View {
         try? context.save()
         StaleWorkout.settled(id: session.id)
         if let item = healthItem { HealthWorkouts.save(item) }
-        RestNotifier.cancel()
+        restTimer.clear()
         dismiss()
     }
 
     private func close() {
-        if StaleWorkout.isUntouched(session) {
+        switch WorkoutLeavePolicy.onLeave(isUntouched: StaleWorkout.isUntouched(session)) {
+        case .discardUntouched:
             discard()
-        } else {
+        case .keepInBackground:
             try? context.save()
             dismiss()
         }
@@ -605,8 +768,8 @@ struct WorkoutView: View {
             }
         }
         session.startedAt = .now
-        restEnds = nil
-        RestNotifier.cancel()
+        putOffIDs = []
+        restTimer.clear()
         StaleWorkout.recordInitial(session)
         try? context.save()
     }
@@ -634,7 +797,7 @@ struct WorkoutView: View {
         StaleWorkout.settled(id: session.id)
         context.delete(session)
         try? context.save()
-        RestNotifier.cancel()
+        restTimer.clear()
         dismiss()
     }
 }
@@ -647,6 +810,7 @@ private struct ExerciseCard: View {
     var lastCardio: SetResult?
     /// The "next time" hint; hidden when editing or logging a workout after the fact.
     var showsTarget = true
+    var allowsQuickActions = true
     let sets: [LoggedSet]
     let onGuide: () -> Void
     let onToggle: (Bool) -> Void
@@ -656,6 +820,8 @@ private struct ExerciseCard: View {
     /// Put off until the end of the workout; nil when nothing comes after it.
     var onLater: (() -> Void)?
     let onRemove: () -> Void
+
+    @State private var rowWidth: CGFloat = 0
 
     /// Weights and reps have a target; a cardio machine has last time to go by.
     private var note: String {
@@ -713,7 +879,7 @@ private struct ExerciseCard: View {
             }
             VStack(spacing: 8) {
                 ForEach(sets) { set in
-                    SetRow(set: set, exercise: exercise, lastCardio: lastCardio, onToggle: onToggle) { old, weight in
+                    SetRow(set: set, exercise: exercise, lastCardio: lastCardio, rowWidth: rowWidth, onToggle: onToggle) { old, weight in
                         // Carry the change to the later sets that still had the old value.
                         let rows = sets.map { SetCarry.Row(index: $0.index, done: $0.done, value: weight ? $0.weight : Double($0.reps)) }
                         let follow = Set(SetCarry.followers(after: set.index, old: old, in: rows))
@@ -723,20 +889,35 @@ private struct ExerciseCard: View {
                     }
                 }
             }
-            HStack {
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { rowWidth = g.size.width }
+                    .onChange(of: g.size.width) { _, w in rowWidth = w }
+            })
+            HStack(spacing: 12) {
                 Button(action: onAddSet) {
                     Label("Add set", systemImage: "plus").font(.footnote.weight(.semibold))
                 }
                 .buttonStyle(.borderless)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("addSet.\(exercise.id)")
-                Spacer()
-                // At the gym the machine is often taken: one tap to come back to it.
-                if isCurrent, let onLater {
-                    Button(action: onLater) {
-                        Label("Machine busy? Do it later", systemImage: "arrow.uturn.down").font(.footnote.weight(.semibold))
+                Spacer(minLength: 8)
+                if allowsQuickActions {
+                    Button(action: onSwap) {
+                        Label("Swap", systemImage: "arrow.triangle.2.circlepath").font(.footnote.weight(.semibold))
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityIdentifier("later.\(exercise.id)")
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("swap.\(exercise.id)")
+                    if isCurrent, let onLater {
+                        Button(action: onLater) {
+                            Label("Later", systemImage: "arrow.uturn.down").font(.footnote.weight(.semibold))
+                        }
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                        .accessibilityLabel("Do \(exercise.name) later")
+                        .accessibilityIdentifier("later.\(exercise.id)")
+                    }
                 }
             }
         }
@@ -749,6 +930,7 @@ private struct SetRow: View {
     @Bindable var set: LoggedSet
     let exercise: Exercise
     var lastCardio: SetResult?
+    var rowWidth: CGFloat = 0
     let onToggle: (Bool) -> Void
     /// Called after a stepper changes this set: the old value, and whether it was the weight.
     var onEdit: (Double, Bool) -> Void = { _, _ in }
@@ -831,44 +1013,44 @@ private struct SetRow: View {
     }
 
     private var mainRow: some View {
-        // At the biggest text sizes the set's controls stack, so none run off the screen.
         let big = dynamicTypeSize.isAccessibilitySize
-        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            Text("\(set.index + 1)")
-                .font(.footnote.bold())
-                .frame(width: 26, height: 26)
-                .background(Color(.tertiarySystemFill), in: Circle())
-            if exercise.measure == .weightReps {
-                let unit = WeightUnit.current
-                // Shown and stepped in your unit, stored in kg; steps land on whole plates.
-                Stepper(value: Binding(get: { unit.shown(set.weight) }, set: { setWeight(unit.kg($0)) }),
-                        step: unit.value(ExerciseLibrary.increment(for: exercise.id)), unit: unit.label,
-                        id: "w.\(exercise.id).\(set.index)", snaps: true) { entering = .weight }
+        let twoLines = SetRowLayout.usesTwoLines(
+            availableWidth: Double(rowWidth),
+            hasWeight: exercise.measure == .weightReps,
+            isAccessibilitySize: big
+        )
+        return Group {
+            if big {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        setBadge
+                        Spacer(minLength: 0)
+                        doneButton
+                    }
+                    if let weight = weightStepper { weight }
+                    repsStepper
+                }
+            } else if twoLines {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            setBadge
+                            if let weight = weightStepper { weight }
+                        }
+                        repsStepper.padding(.leading, 34)
+                    }
+                    Spacer(minLength: 0)
+                    doneButton
+                }
+            } else {
+                HStack(spacing: 6) {
+                    setBadge
+                    if let weight = weightStepper { weight }
+                    repsStepper
+                    Spacer(minLength: 0)
+                    doneButton
+                }
             }
-            Stepper(
-                value: Binding(get: { Double(set.reps) }, set: setReps),
-                step: exercise.measure.step,
-                unit: exercise.measure.unit,
-                id: "r.\(exercise.id).\(set.index)"
-            ) { entering = .reps }
-            if !big { Spacer(minLength: 0) }
-            Button {
-                set.done.toggle()
-                set.loggedAt = set.done ? .now : nil
-                onToggle(set.done)
-            } label: {
-                Image(systemName: "checkmark")
-                    .font(.headline)
-                    .frame(width: 40, height: 40)
-                    .background(set.done ? tint : Color(.tertiarySystemFill), in: Circle())
-                    .foregroundStyle(set.done ? .white : .secondary)
-                    .contentShape(Rectangle().inset(by: -4))
-            }
-            .buttonStyle(.plain)
-            .sensoryFeedback(.success, trigger: set.done)
-            .accessibilityLabel(set.done ? "Set done" : "Mark set done")
-            .accessibilityIdentifier("done.\(exercise.id).\(set.index)")
         }
         .opacity(set.done ? 0.75 : 1)
         .sheet(item: $entering) { field in
@@ -901,6 +1083,54 @@ private struct SetRow: View {
         }
     }
 
+    private var setBadge: some View {
+        Text("\(set.index + 1)")
+            .font(.footnote.bold())
+            .frame(width: 26, height: 26)
+            .background(Color(.tertiarySystemFill), in: Circle())
+    }
+
+    private var weightStepper: Stepper? {
+        guard exercise.measure == .weightReps else { return nil }
+        let unit = WeightUnit.current
+        // Shown and stepped in your unit, stored in kg; steps land on whole plates.
+        return Stepper(
+            value: Binding(get: { unit.shown(set.weight) }, set: { setWeight(unit.kg($0)) }),
+            step: unit.value(ExerciseLibrary.increment(for: exercise.id)),
+            unit: unit.label,
+            id: "w.\(exercise.id).\(set.index)",
+            snaps: true
+        ) { entering = .weight }
+    }
+
+    private var repsStepper: Stepper {
+        Stepper(
+            value: Binding(get: { Double(set.reps) }, set: setReps),
+            step: exercise.measure.step,
+            unit: exercise.measure.unit,
+            id: "r.\(exercise.id).\(set.index)"
+        ) { entering = .reps }
+    }
+
+    private var doneButton: some View {
+        Button {
+            set.done.toggle()
+            set.loggedAt = set.done ? .now : nil
+            onToggle(set.done)
+        } label: {
+            Image(systemName: "checkmark")
+                .font(.title3.weight(.semibold))
+                .frame(width: 50, height: 50)
+                .background(set.done ? tint : Color(.tertiarySystemFill), in: Circle())
+                .foregroundStyle(set.done ? .white : .secondary)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.success, trigger: set.done)
+        .accessibilityLabel(set.done ? "Set done" : "Mark set done")
+        .accessibilityIdentifier("done.\(exercise.id).\(set.index)")
+    }
+
     /// Pill-shaped − value + control. Tap the value to type any number; hold − or + to keep going.
     private struct Stepper: View {
         @Binding var value: Double
@@ -921,9 +1151,10 @@ private struct SetRow: View {
                         Text(WeightFormat.short(value)).font(.callout.weight(.semibold).monospacedDigit()).accessibilityIdentifier(id)
                         Text(unit).font(.caption2).foregroundStyle(.secondary)
                     }
-                    .frame(minWidth: 40, minHeight: 44)
+                    .frame(minWidth: 38, minHeight: 44)
                     .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("\(WeightFormat.short(value)) \(unit)")
                 .accessibilityHint("Type a value")
                 .accessibilityIdentifier("edit.\(id)")
@@ -932,38 +1163,75 @@ private struct SetRow: View {
                 }
             }
             .font(.footnote.weight(.bold))
-            .buttonStyle(.plain)
             .background(Color(.tertiarySystemFill), in: Capsule())
             .sensoryFeedback(.selection, trigger: value)
         }
     }
 
-    /// A − or + that steps once on a tap and keeps stepping while held.
+    /// Real 44 pt button that steps once on tap and repeats while held, cancelling cleanly on scroll.
     private struct RepeatButton: View {
         let symbol: String
         let label: String
-        let action: () -> Void
-        @State private var timer: Timer?
+        let action: @MainActor () -> Void
+        @State private var didRepeat = false
+        @State private var repeatTask: Task<Void, Never>?
 
         var body: some View {
-            Image(systemName: symbol)
-                .frame(width: 34, height: 44)
-                .contentShape(Rectangle())
-                .onTapGesture { action() }
-                .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 14) {
+            Button {
+                if SetRowLayout.shouldStepOnRelease(didRepeat: didRepeat) {
                     action()
-                    timer?.invalidate()
-                    timer = Timer.scheduledTimer(withTimeInterval: 0.11, repeats: true) { _ in
-                        MainActor.assumeIsolated { action() }
-                    }
-                } onPressingChanged: { pressing in
-                    if !pressing { timer?.invalidate(); timer = nil }
                 }
-                .onDisappear { timer?.invalidate(); timer = nil }
-                .accessibilityElement()
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel(label)
-                .accessibilityAction { action() }
+                didRepeat = false
+            } label: {
+                Image(systemName: symbol)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressTrackingStyle { pressing in
+                if pressing {
+                    didRepeat = false
+                    repeatTask?.cancel()
+                    repeatTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(SetRowLayout.repeatDelayMilliseconds))
+                        while !Task.isCancelled {
+                            didRepeat = true
+                            action()
+                            try? await Task.sleep(for: .milliseconds(SetRowLayout.repeatIntervalMilliseconds))
+                        }
+                    }
+                } else {
+                    repeatTask?.cancel()
+                    repeatTask = nil
+                }
+            })
+            .onDisappear {
+                repeatTask?.cancel()
+                repeatTask = nil
+                didRepeat = false
+            }
+            .accessibilityLabel(label)
+        }
+    }
+
+    private struct PressTrackingStyle: ButtonStyle {
+        let onPressingChanged: @MainActor (Bool) -> Void
+
+        func makeBody(configuration: Configuration) -> some View {
+            Body(configuration: configuration, onPressingChanged: onPressingChanged)
+        }
+
+        private struct Body: View {
+            let configuration: Configuration
+            let onPressingChanged: @MainActor (Bool) -> Void
+
+            var body: some View {
+                configuration.label
+                    .background(configuration.isPressed ? Color(.quaternarySystemFill) : .clear, in: Capsule())
+                    .opacity(configuration.isPressed ? 0.65 : 1)
+                    .onChange(of: configuration.isPressed) { _, pressing in
+                        onPressingChanged(pressing)
+                    }
+            }
         }
     }
 }

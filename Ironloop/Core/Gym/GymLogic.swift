@@ -177,6 +177,81 @@ struct WorkoutLinkSwitch<Target: Equatable> {
         guard elapsed >= 0, elapsed <= Self.deferredLifetime else {
             return (nil, true)
         }
-        return (d.target, false)
+        let result = (d.target, false)
+        return result
+    }
+}
+
+/// Layout and repeat-gesture helpers for set rows so wide phones stay one row while
+/// narrow phones and accessibility text sizes wrap cleanly without accidental steps.
+enum SetRowLayout {
+    static let twoStepperSingleRowMinWidth: Double = 352
+    static let repeatDelayMilliseconds: Int = 450
+    static let repeatIntervalMilliseconds: Int = 110
+
+    static func usesTwoLines(availableWidth: Double, hasWeight: Bool, isAccessibilitySize: Bool) -> Bool {
+        if isAccessibilitySize { return true }
+        guard hasWeight, availableWidth > 0 else { return false }
+        return availableWidth < twoStepperSingleRowMinWidth
+    }
+
+    static func shouldStepOnRelease(didRepeat: Bool) -> Bool { !didRepeat }
+}
+
+/// Shared pure calculation for rest timer adjustments across the workout screen and intents.
+enum RestTimerLogic {
+    static let minimumAdjustedSeconds: TimeInterval = 5
+
+    static func adjusted(end: Date?, by seconds: Int, now: Date) -> Date? {
+        guard let end else { return nil }
+        if seconds >= 0 {
+            return max(now, end).addingTimeInterval(TimeInterval(seconds))
+        }
+        return max(now.addingTimeInterval(minimumAdjustedSeconds), end.addingTimeInterval(TimeInterval(seconds)))
+    }
+
+    static func remainingSeconds(until end: Date, now: Date) -> Int {
+        max(0, Int(end.timeIntervalSince(now).rounded(.up)))
+    }
+}
+
+/// Leaving a live workout keeps logged work running in the background; only untouched drafts drop.
+enum WorkoutLeaveAction: Equatable {
+    case discardUntouched
+    case keepInBackground
+}
+
+enum WorkoutLeavePolicy {
+    static func onLeave(isUntouched: Bool) -> WorkoutLeaveAction {
+        isUntouched ? .discardUntouched : .keepInBackground
+    }
+
+    static func canFinish(doneCount: Int) -> Bool { doneCount > 0 }
+}
+
+/// Ordering helpers when putting an exercise off for later and bringing it back to the front.
+enum ExerciseOrder {
+    static func putOff(_ id: String, order: [String], allIDs: [String]) -> [String] {
+        var list = order.isEmpty ? allIDs : order
+        guard list.contains(id) else { return list }
+        list.removeAll { $0 == id }
+        list.append(id)
+        return list
+    }
+
+    static func bringBack(_ id: String, order: [String], allIDs: [String], isPending: (String) -> Bool) -> [String] {
+        var list = order.isEmpty ? allIDs : order
+        guard list.contains(id) else { return list }
+        list.removeAll { $0 == id }
+        if let firstPending = list.firstIndex(where: isPending) {
+            list.insert(id, at: firstPending)
+        } else {
+            list.append(id)
+        }
+        return list
+    }
+
+    static func visiblePutOff(_ deferred: [String], currentID: String?, isPending: (String) -> Bool) -> [String] {
+        deferred.filter { $0 != currentID && isPending($0) }
     }
 }

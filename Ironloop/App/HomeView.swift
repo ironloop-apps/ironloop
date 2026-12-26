@@ -4,14 +4,18 @@ import SwiftUI
 /// iPhone: the tile launcher, each module pushed as its own space.
 struct HomeView: View {
     @Environment(\.scenePhase) private var phase
-    @State private var path: [Module] = []
+    @State private var path = NavigationPath()
+    @State private var rootModule: Module?
     /// Quick capture opened from a widget or control.
     @State private var capturing = false
     @State private var asking = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            HomeDashboard { path.append($0) }
+            HomeDashboard {
+                rootModule = $0
+                path.append($0)
+            }
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button { asking = true } label: { Image(systemName: "sparkles") }
@@ -35,11 +39,14 @@ struct HomeView: View {
                 .navigationDestination(isPresented: $asking) { AskView() }
                 .navigationDestination(isPresented: $capturing) { CaptureView() }
         }
+        .onChange(of: path.count) { _, count in
+            if count == 0 { rootModule = nil }
+        }
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
             guard let target else { return }
             DeepLink.shared.target = nil
             let wouldLeave: Bool = switch target {
-            case .module(let m): capturing || asking || path.first != m || (m == .dues && DeepLink.shared.dueImport != nil)
+            case .module(let m): capturing || asking || rootModule != m || (m == .dues && DeepLink.shared.dueImport != nil)
             case .ask: !asking || capturing || !path.isEmpty
             case .capture: !capturing || asking || !path.isEmpty
             }
@@ -48,13 +55,18 @@ struct HomeView: View {
                 case .module(let m):
                     capturing = false
                     asking = false
-                    if path.first != m { path = [m] }
+                    if rootModule != m {
+                        rootModule = m
+                        path = NavigationPath([m])
+                    }
                 case .ask:
                     capturing = false
-                    path = []
+                    path = NavigationPath()
+                    rootModule = nil
                     asking = true
                 case .capture:
-                    path = []
+                    path = NavigationPath()
+                    rootModule = nil
                     asking = false
                     capturing = true
                 }
@@ -76,10 +88,19 @@ struct SplitHomeView: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage(Module.hiddenKey) private var hiddenRaw = ""
     @State private var pane: Pane? = .home
+    @State private var paths: [Pane: NavigationPath] = [:]
     @State private var columns = NavigationSplitViewVisibility.all
     /// Which of the two a narrow window shows: what is open, until you go back to the list.
     @State private var compact = NavigationSplitViewColumn.detail
     @Environment(\.horizontalSizeClass) private var size
+
+    private var activePane: Pane { pane ?? .home }
+    private var pathBinding: Binding<NavigationPath> {
+        Binding(
+            get: { paths[activePane] ?? NavigationPath() },
+            set: { paths[activePane] = $0 }
+        )
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compact) {
@@ -116,26 +137,16 @@ struct SplitHomeView: View {
             }
             .navigationTitle("Ironloop")
         } detail: {
-            NavigationStack {
-                switch pane ?? .home {
+            NavigationStack(path: pathBinding) {
+                switch activePane {
                 case .home:
                     HomeDashboard { pane = .module($0) }
-                        .overlay(alignment: .bottomTrailing) {
-                            Button { pane = .capture } label: { CaptureButton() }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Quick capture")
-                                .accessibilityIdentifier("home.capture")
-                                .padding(.trailing, 28)
-                                .padding(.bottom, 24)
-                        }
                 case .module(let m): ModuleScreen(module: m)
                 case .ask: AskView()
                 case .capture: CaptureView()
                 case .settings: SettingsView()
                 }
             }
-            // Each pick starts its own fresh stack, as in Settings.
-            .id(pane)
         }
         .navigationSplitViewStyle(.balanced)
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in

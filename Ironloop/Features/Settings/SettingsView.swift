@@ -2,6 +2,8 @@ import SwiftData
 import LocalAuthentication
 import SwiftUI
 
+private enum SettingsRoute: Hashable { case tiles }
+
 struct SettingsView: View {
     @ObservedObject private var backup = BackupManager.shared
     @State private var url = ServerConfig.url?.absoluteString ?? ""
@@ -54,9 +56,7 @@ struct SettingsView: View {
         let _ = DayClock.shared.now
         Form {
             Section {
-                NavigationLink {
-                    HomeTilesView(hiddenRaw: $hiddenRaw)
-                } label: {
+                NavigationLink(value: SettingsRoute.tiles) {
                     LabeledContent("Home screen", value: shownSummary)
                 }
                 .accessibilityIdentifier("settings.tiles")
@@ -306,6 +306,9 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .navigationDestination(for: SettingsRoute.self) { _ in
+            HomeTilesView(hiddenRaw: $hiddenRaw)
+        }
     }
 
     /// Sends every finished workout that isn't in Health yet.

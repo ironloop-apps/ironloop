@@ -135,6 +135,44 @@ struct OpenIronloopIntent: AppIntent {
     }
 }
 
+/// Adds time to the running gym rest timer from the Lock Screen or Dynamic Island,
+/// updating the same source of truth as the workout screen and moving the local notification.
+struct RestAddTimeIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Add rest time"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Seconds") var seconds: Int
+
+    init() { seconds = 15 }
+    init(seconds: Int) { self.seconds = seconds }
+
+    func perform() async throws -> some IntentResult {
+        #if !WIDGET_EXTENSION
+        await MainActor.run {
+            RestTimer.shared.addTimeFromIntent(seconds: seconds)
+        }
+        #endif
+        return .result()
+    }
+}
+
+/// Skips or dismisses the running gym rest timer from the Lock Screen or Dynamic Island.
+struct RestSkipIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Skip rest"
+    static let isDiscoverable = false
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        #if !WIDGET_EXTENSION
+        await MainActor.run {
+            RestTimer.shared.clear()
+        }
+        #endif
+        return .result()
+    }
+}
+
 // MARK: - Picking a list for the Lists widget
 
 struct WidgetListEntity: AppEntity {

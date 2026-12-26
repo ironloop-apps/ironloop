@@ -207,3 +207,94 @@ enum Alteration {
         return added + amount + left.map { .init(kind: .removed, name: $0.name, detail: "") }
     }
 }
+
+/// Named per-step cooking timer state and scheduling helpers.
+struct CookStepTimer: Codable, Equatable, Identifiable, Hashable {
+    var id: String { "\(recipeID.uuidString)#\(stepIndex)" }
+    var recipeID: UUID
+    var recipeTitle: String
+    var stepIndex: Int
+    var minutes: Int
+    var ends: Date
+
+    var label: String { "Step \(stepIndex + 1)" }
+    var notificationTitle: String { "\(label) timer done" }
+    var notificationBody: String { recipeTitle }
+}
+
+enum CookTimerLogic {
+    static let notificationPrefix = "cook-timer-"
+
+    static func notificationID(for timer: CookStepTimer) -> String {
+        "\(notificationPrefix)\(timer.id)"
+    }
+
+    static func upsert(_ timer: CookStepTimer, in list: [CookStepTimer]) -> [CookStepTimer] {
+        var out = list.filter { $0.id != timer.id }
+        out.append(timer)
+        return out.sorted { ($0.ends, $0.stepIndex) < ($1.ends, $1.stepIndex) }
+    }
+
+    static func remove(id: String, from list: [CookStepTimer]) -> [CookStepTimer] {
+        list.filter { $0.id != id }
+    }
+
+    static func remainingSeconds(until ends: Date, now: Date) -> Int {
+        max(0, Int(ends.timeIntervalSince(now).rounded(.up)))
+    }
+
+    static func pendingNotifications(in list: [CookStepTimer], now: Date) -> [CookStepTimer] {
+        list.filter { $0.ends > now }
+    }
+}
+
+extension RecipeLogic {
+    private static let stepModifiers: Set<String> = [
+        "powder", "seed", "seeds", "leaf", "leaves", "paste", "sauce", "ground", "fresh", "dried", "dry",
+        "hot", "warm", "cold", "chopped", "minced", "sliced", "grated", "whole", "crushed", "pinch",
+        "fine", "finely", "large", "small", "medium", "black", "white", "red", "green", "yellow", "brown",
+    ]
+
+    /// Picks the ingredients mentioned in a single method step so cook mode can show them scaled right on the step.
+    static func ingredients(for stepText: String, in ingredients: [RecipeIngredient]) -> [RecipeIngredient] {
+        let stepTokens = stepText.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count >= 2 }
+        guard !stepTokens.isEmpty else { return [] }
+        var stepForms = Set<String>()
+        for token in stepTokens {
+            stepForms.formUnion(NameMatch.forms(token))
+            if token.hasSuffix("ed"), token.count > 4 {
+                stepForms.insert(String(token.dropLast(2)))
+                stepForms.insert(String(token.dropLast(1)))
+            }
+        }
+
+        struct Candidate {
+            let index: Int
+            let ingredient: RecipeIngredient
+            let matchedWords: Set<String>
+            let isFullMatch: Bool
+        }
+
+        var candidates: [Candidate] = []
+        for (idx, ingredient) in ingredients.enumerated() {
+            let words = ingredient.name.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count >= 2 }
+            guard !words.isEmpty else { continue }
+            let filtered = words.filter { !stepModifiers.contains($0) }
+            let distinctive = filtered.isEmpty ? words : filtered
+            let matchedAll = words.filter { !NameMatch.forms($0).isDisjoint(with: stepForms) }
+            let matchedDistinctive = distinctive.filter { !NameMatch.forms($0).isDisjoint(with: stepForms) }
+            let isFull = matchedAll.count == words.count
+            guard isFull || !matchedDistinctive.isEmpty else { continue }
+            candidates.append(Candidate(index: idx, ingredient: ingredient, matchedWords: Set(matchedAll), isFullMatch: isFull))
+        }
+
+        return candidates.filter { c in
+            if c.isFullMatch { return true }
+            let eclipsed = candidates.contains { other in
+                other.index != c.index && other.isFullMatch && c.matchedWords.isSubset(of: other.matchedWords) && other.matchedWords.count > c.matchedWords.count
+            }
+            return !eclipsed
+        }
+        .map(\.ingredient)
+    }
+}

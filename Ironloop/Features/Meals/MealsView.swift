@@ -1,6 +1,17 @@
 import SwiftData
 import SwiftUI
 
+@MainActor
+@Observable
+final class MealsViewState {
+    static let shared = MealsViewState()
+    var day = Calendar.current.startOfDay(for: .now)
+
+    private init() {}
+}
+
+private enum MealsRoute: Hashable { case history }
+
 /// A day of meals: what you had, what's planned, and the way to everything else.
 struct MealsView: View {
     @Environment(\.modelContext) private var context
@@ -12,7 +23,11 @@ struct MealsView: View {
         var id: String { rawValue }
     }
 
-    @State private var day = Calendar.current.startOfDay(for: .now)
+    @Bindable private var viewState = MealsViewState.shared
+    private var day: Date {
+        get { viewState.day }
+        nonmutating set { viewState.day = newValue }
+    }
     @State private var adding: MealLogic.Place?
     @State private var tool: Tool?
     @State private var opened: Meal?
@@ -64,6 +79,8 @@ struct MealsView: View {
             day = cal.startOfDay(for: now)
         }
         .navigationDestination(item: $opened) { MealView(meal: $0) }
+        .navigationDestination(for: Meal.self) { MealView(meal: $0) }
+        .navigationDestination(for: MealsRoute.self) { _ in MealHistoryView() }
         .sheet(item: $adding) { MealAddSheet(place: $0) }
         .sheet(item: $tool) { t in
             switch t {
@@ -216,7 +233,7 @@ struct MealsView: View {
                 .accessibilityIdentifier("meals.slot.\(slot.rawValue)")
                 ForEach(rows) { m in
                     Divider().padding(.leading, 46)
-                    MealRow(meal: m) { opened = m }
+                    MealRow(meal: m)
                 }
             }
         }
@@ -253,7 +270,7 @@ struct MealsView: View {
                     Divider().padding(.leading, 62)
                     toolRow("Shopping for the plan", "What planned meals still need", "cart.fill", "meals.shopping") { tool = .shopping }
                     Divider().padding(.leading, 62)
-                    NavigationLink { MealHistoryView() } label: { toolLabel("History", "Search, trends, most eaten", "clock.arrow.circlepath") }
+                    NavigationLink(value: MealsRoute.history) { toolLabel("History", "Search, trends, most eaten", "clock.arrow.circlepath") }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("meals.history")
                 }
@@ -287,7 +304,7 @@ struct MealRow: View {
     @Environment(\.modelContext) private var context
     let meal: Meal
     var showsDay = false
-    let open: () -> Void
+    var open: (() -> Void)? = nil
 
     var body: some View {
         let _ = DayClock.shared.now
@@ -308,29 +325,37 @@ struct MealRow: View {
                 .accessibilityLabel("Had \(meal.title)")
                 .accessibilityIdentifier("meal.tick.\(meal.title)")
             }
-            Button(action: open) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(meal.title).font(.body).foregroundStyle(.primary).multilineTextAlignment(.leading)
-                        if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
-                        if MealEstimator.shared.failed[meal.id] != nil {
-                            Label("Couldn't estimate", systemImage: "exclamationmark.triangle.fill")
-                                .font(.footnote).foregroundStyle(.orange)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    if MealEstimator.shared.working.contains(meal.id) {
-                        ProgressView().accessibilityLabel("Estimating")
-                    } else {
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                }
-                .contentShape(Rectangle())
+            if let open {
+                Button(action: open) { rowContent }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("meal.item.\(meal.title)")
+            } else {
+                NavigationLink(value: meal) { rowContent }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("meal.item.\(meal.title)")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("meal.item.\(meal.title)")
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
+    }
+
+    private var rowContent: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(meal.title).font(.body).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                if MealEstimator.shared.failed[meal.id] != nil {
+                    Label("Couldn't estimate", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+            }
+            Spacer(minLength: 8)
+            if MealEstimator.shared.working.contains(meal.id) {
+                ProgressView().accessibilityLabel("Estimating")
+            } else {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     private var detail: String {

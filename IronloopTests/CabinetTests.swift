@@ -61,3 +61,18 @@ final class ShoppingLogicTests: XCTestCase {
         XCTAssertFalse(ShoppingLogic.justRestocked(before: 0, after: 5, lowAt: nil))
     }
 }
+
+final class CaptureListPartitionTests: XCTestCase {
+    func testSplitsOpenAndDonePreservingOrder() {
+        let items = [("Buy milk", false), ("Buy eggs", true), ("Buy rice", false), ("Buy dal", true)]
+        let parts = CaptureListPartition.split(items, isDone: \.1)
+        XCTAssertEqual(parts.open.map(\.0), ["Buy milk", "Buy rice"])
+        XCTAssertEqual(parts.done.map(\.0), ["Buy eggs", "Buy dal"])
+    }
+
+    func testEmptyMessageAdaptsWhenDoneItemsRemain() {
+        XCTAssertEqual(CaptureListPartition.emptyMessage(isInbox: false, sayOn: false, hasDone: true), "All done.")
+        XCTAssertEqual(CaptureListPartition.emptyMessage(isInbox: false, sayOn: false, hasDone: false), "Nothing here.")
+        XCTAssertEqual(CaptureListPartition.emptyMessage(isInbox: true, sayOn: false, hasDone: false), "Inbox zero.")
+    }
+}

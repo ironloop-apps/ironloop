@@ -108,6 +108,69 @@ final class RecipeLogicTests: XCTestCase {
         XCTAssertTrue(RecipeLogic.isLink(" https://example.com/dal "))
         XCTAssertFalse(RecipeLogic.isLink("dal tadka"))
     }
+
+    func testStepIngredientsMatchStepText() {
+        let dal = [
+            RecipeIngredient(name: "toor dal", quantity: 1, unit: "cup", note: "washed"),
+            RecipeIngredient(name: "water", quantity: 3, unit: "cup", note: ""),
+            RecipeIngredient(name: "turmeric powder", quantity: 0.5, unit: "tsp", note: ""),
+            RecipeIngredient(name: "salt", quantity: nil, unit: "", note: "to taste"),
+            RecipeIngredient(name: "ghee", quantity: 1, unit: "tbsp", note: ""),
+            RecipeIngredient(name: "cumin seeds", quantity: 1, unit: "tsp", note: ""),
+        ]
+        XCTAssertEqual(
+            RecipeLogic.ingredients(for: "Pressure cook the dal with water, turmeric and salt for 12 minutes.", in: dal).map(\.name),
+            ["toor dal", "water", "turmeric powder", "salt"]
+        )
+        XCTAssertEqual(
+            RecipeLogic.ingredients(for: "Heat ghee in a small pan and add the cumin seeds until they splutter.", in: dal).map(\.name),
+            ["ghee", "cumin seeds"]
+        )
+        XCTAssertEqual(RecipeLogic.ingredients(for: "Stir and serve hot.", in: dal), [])
+
+        let rice = [
+            RecipeIngredient(name: "basmati rice", quantity: 1, unit: "cup", note: ""),
+            RecipeIngredient(name: "water", quantity: 2, unit: "cup", note: ""),
+            RecipeIngredient(name: "salt", quantity: nil, unit: "", note: ""),
+        ]
+        XCTAssertEqual(
+            RecipeLogic.ingredients(for: "Boil the rice in salted water until done.", in: rice).map(\.name),
+            ["basmati rice", "water", "salt"]
+        )
+
+        let twoDals = [
+            RecipeIngredient(name: "toor dal", quantity: 1, unit: "cup", note: ""),
+            RecipeIngredient(name: "chana dal", quantity: 0.5, unit: "cup", note: ""),
+        ]
+        XCTAssertEqual(
+            RecipeLogic.ingredients(for: "Soak the toor dal for 20 minutes.", in: twoDals).map(\.name),
+            ["toor dal"]
+        )
+    }
+}
+
+final class CookTimerLogicTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testMultipleStepTimersUpsertCancelAndNotify() {
+        let recipeID = UUID()
+        let t1 = CookStepTimer(recipeID: recipeID, recipeTitle: "Dal tadka", stepIndex: 0, minutes: 12, ends: now.addingTimeInterval(720))
+        let t2 = CookStepTimer(recipeID: recipeID, recipeTitle: "Dal tadka", stepIndex: 2, minutes: 5, ends: now.addingTimeInterval(300))
+        let expired = CookStepTimer(recipeID: recipeID, recipeTitle: "Dal tadka", stepIndex: 3, minutes: 1, ends: now.addingTimeInterval(-10))
+
+        var list = CookTimerLogic.upsert(t1, in: [])
+        list = CookTimerLogic.upsert(t2, in: list)
+        list = CookTimerLogic.upsert(expired, in: list)
+        XCTAssertEqual(list.map(\.stepIndex), [3, 2, 0])
+        XCTAssertEqual(t1.label, "Step 1")
+        XCTAssertEqual(CookTimerLogic.notificationID(for: t1), "cook-timer-\(recipeID.uuidString)#0")
+        XCTAssertEqual(CookTimerLogic.pendingNotifications(in: list, now: now).map(\.stepIndex), [2, 0])
+
+        let afterCancel = CookTimerLogic.remove(id: t2.id, from: list)
+        XCTAssertEqual(afterCancel.map(\.stepIndex), [3, 0])
+        XCTAssertEqual(CookTimerLogic.remainingSeconds(until: t1.ends, now: now), 720)
+        XCTAssertEqual(CookTimerLogic.remainingSeconds(until: expired.ends, now: now), 0)
+    }
 }
 
 final class WeightSyncTests: XCTestCase {

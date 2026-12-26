@@ -30,6 +30,8 @@ struct MealPlanSheet: View {
     @State private var anotherError: String?
     @State private var saving = false
     @State private var isVisible = false
+    /// The last day of the plan just added, whose shopping comes next.
+    @State private var added: (meals: Int, through: Date)?
 
     private let tint = Module.meals.tint
     private let cal = Calendar.current
@@ -41,11 +43,18 @@ struct MealPlanSheet: View {
     }
 
     private var places: [MealLogic.Place] {
-        let list = (0..<days).compactMap { cal.date(byAdding: .day, value: $0, to: cal.startOfDay(for: start)) }
-        return MealLogic.empty(days: list, slots: MealSlot.allCases.filter(slots.contains), meals: upcoming.map(\.facts))
+        MealLogic.empty(days: MealLogic.days(days, from: start), slots: MealSlot.allCases.filter(slots.contains), meals: upcoming.map(\.facts))
     }
 
     var body: some View {
+        if let added {
+            MealShoppingSheet(planned: added.meals, through: added.through)
+        } else {
+            planner
+        }
+    }
+
+    private var planner: some View {
         NavigationStack {
             Form {
                 if drafts.isEmpty { setup } else { review }
@@ -95,9 +104,13 @@ struct MealPlanSheet: View {
             Picker("Days", selection: $days) {
                 Text("3 days").tag(3)
                 Text("5 days").tag(5)
-                Text("7 days").tag(7)
+                Text("Week").tag(7)
             }
             .pickerStyle(.segmented)
+        } footer: {
+            if let last = MealLogic.days(days, from: start).last {
+                Text("Until \(last.formatted(.dateTime.weekday(.wide).day().month(.wide))).").accessibilityIdentifier("plan.until")
+            }
         }
         Section {
             ForEach(MealSlot.allCases) { s in
@@ -283,11 +296,15 @@ struct MealPlanSheet: View {
         guard !saving else { return }
         saving = true
         let people = profiles.first?.people ?? 1
+        var n = 0
         for d in drafts where d.keep {
-            if let m = MealActions.meal(from: d.planned, places: [d.place], people: people, recipes: recipes) { context.insert(m) }
+            guard let m = MealActions.meal(from: d.planned, places: [d.place], people: people, recipes: recipes) else { continue }
+            context.insert(m)
+            n += 1
         }
         try? context.save()
-        dismiss()
+        guard n > 0, let last = drafts.filter(\.keep).map(\.place.day).max() else { return dismiss() }
+        withAnimation { added = (n, last) }
     }
 }
 
@@ -300,32 +317,46 @@ struct MealShoppingSheet: View {
     @State private var skipped: Set<String> = []
     @State private var lines: [MealLogic.ShopLine] = []
     @State private var added: Int?
+    /// Opened from a plan just added: how many meals that were, and its last day.
+    private let plan: (meals: Int, through: Date)?
 
     private let tint = Module.meals.tint
 
-    init() {
+    init() { self.init(plan: nil) }
+    init(planned meals: Int, through: Date) { self.init(plan: (meals, through)) }
+
+    private init(plan: (meals: Int, through: Date)?) {
+        self.plan = plan
         let today = Calendar.current.startOfDay(for: .now)
         _upcoming = Query(filter: #Predicate<Meal> { !$0.eaten && $0.date >= today }, sort: \Meal.date)
     }
 
     private var planned: [Meal] {
-        let end = Calendar.current.date(byAdding: .day, value: days, to: Calendar.current.startOfDay(for: .now)) ?? .now
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: last) ?? .now
         return upcoming.filter { $0.date < end }
     }
+
+    private var last: Date { plan?.through ?? MealLogic.days(days, from: .now).last ?? .now }
 
     var body: some View {
         let meals = planned
         NavigationStack {
             List {
                 Section {
-                    Picker("Days", selection: $days) {
-                        Text("3 days").tag(3)
-                        Text("7 days").tag(7)
-                        Text("14 days").tag(14)
+                    if let plan {
+                        Label("\(plan.meals) meal\(plan.meals == 1 ? "" : "s") planned", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                            .accessibilityIdentifier("shopping.planned")
+                    } else {
+                        Picker("Days", selection: $days) {
+                            Text("3 days").tag(3)
+                            Text("Week").tag(7)
+                            Text("2 weeks").tag(14)
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                 } footer: {
-                    Text("\(meals.count) planned meal\(meals.count == 1 ? "" : "s"), counting today.")
+                    Text("What \(meals.count) planned meal\(meals.count == 1 ? " needs" : "s need"), from today until \(last.formatted(.dateTime.weekday(.wide).day().month(.wide))).")
                 }
                 if let added {
                     Section { Label("\(added) added to your Shopping list", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
@@ -362,7 +393,7 @@ struct MealShoppingSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(added == nil ? "Cancel" : "Done") { dismiss() }
+                    Button(added == nil && plan == nil ? "Cancel" : "Done") { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
                 if added == nil, !lines.isEmpty {
@@ -380,6 +411,7 @@ struct MealShoppingSheet: View {
             }
             .onAppear(perform: refresh)
             .onChange(of: days) { _, _ in added = nil; refresh() }
+            .onChange(of: upcoming.count) { _, _ in if added == nil { refresh() } }
         }
     }
 

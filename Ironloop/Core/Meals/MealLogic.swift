@@ -240,6 +240,14 @@ enum MealLogic {
         var id: String { "\(day.timeIntervalSince1970)|\(slot.rawValue)" }
     }
 
+    /// The days a plan or its shopping is about. Weeks begun on a Sunday go on to the next one: that
+    /// is the rest of today, and all of the week you are planning.
+    static func days(_ count: Int, from start: Date, calendar: Calendar = .current) -> [Date] {
+        let first = calendar.startOfDay(for: start)
+        let more = count % 7 == 0 && calendar.component(.weekday, from: first) == 1 ? 1 : 0
+        return (0..<(count + more)).compactMap { calendar.date(byAdding: .day, value: $0, to: first) }
+    }
+
     /// Slots with nothing planned or eaten, from now on.
     static func empty(days: [Date], slots: [MealSlot], meals: [MealFacts], now: Date = .now, calendar: Calendar = .current) -> [Place] {
         days.flatMap { d -> [Place] in

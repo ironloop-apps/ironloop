@@ -117,6 +117,15 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(MealLogic.average(d, \.kcal), 1000)
     }
 
+    func testAWeekPlannedOnASundayReachesTheNext() {
+        // 27 December 2026 is a Sunday.
+        XCTAssertEqual(MealLogic.days(7, from: at(20, 19), calendar: cal).last, at(27, 0))
+        XCTAssertEqual(MealLogic.days(7, from: at(20, 19), calendar: cal).count, 8)
+        XCTAssertEqual(MealLogic.days(14, from: at(13, 0), calendar: cal).last, at(27, 0))
+        XCTAssertEqual(MealLogic.days(7, from: at(21, 9), calendar: cal).last, at(27, 0), "from Monday it did already")
+        XCTAssertEqual(MealLogic.days(3, from: at(20, 9), calendar: cal).count, 3)
+    }
+
     func testEmptyPlacesSkipThePastAndWhatIsPlanned() {
         let places = MealLogic.empty(days: [at(22, 0), at(23, 0)], slots: [.lunch, .dinner],
                                      meals: [meal("Pasta", 23, .dinner, eaten: false)], now: at(22, 15), calendar: cal)

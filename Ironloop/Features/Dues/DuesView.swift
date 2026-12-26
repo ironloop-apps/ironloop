@@ -13,6 +13,9 @@ struct DuesView: View {
     @State private var paid: DuePayment?
     @State private var askAmount = false
     @State private var amountText = ""
+    @State private var taps = PaidTaps()
+    /// The bill whose Undo came too late.
+    @State private var changedSince: String?
 
     private let tint = Module.dues.tint
 
@@ -56,11 +59,19 @@ struct DuesView: View {
                 TextField("Amount in ₹", text: $amountText).keyboardType(.decimalPad)
                 Button("Save") {
                     guard let p = paid, let amount = NumberText.parse(amountText) else { return }
-                    paid = DueActions.note(amount, for: p, context: context)
+                    if let noted = DueActions.note(amount, for: p, context: context) { paid = noted } else { tooLate(p) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Shown as its usual amount from now on.")
+            }
+            .background {
+                // Of its own: a view shows one alert at a time.
+                Color.clear.alert("\(changedSince ?? "It") was changed since", isPresented: Binding(get: { changedSince != nil }, set: { if !$0 { changedSince = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Perhaps on your other device. Undo and Amount no longer apply, so it stays as it is now.")
+                }
             }
     }
 
@@ -202,6 +213,7 @@ struct DuesView: View {
             ForEach(list) { row in
                 DueRow(item: row.item, due: row.due, status: row.status, tint: tint,
                        onOpen: { editing = row.item },
+                       tapCounts: { taps.counts() },
                        onPaid: { markPaid(row) },
                        onNotPaid: { takeBack(row.item) })
             }
@@ -263,6 +275,15 @@ struct DuesView: View {
         Task { await DueCalendar.sync(context: context) }
     }
 
+    private func tooLate(_ p: DuePayment) {
+        paid = nil
+        // After the question about the amount has closed.
+        Task {
+            try? await Task.sleep(for: .seconds(0.6))
+            changedSince = p.name
+        }
+    }
+
     /// An overdue bill moves on to its next date at once, so this says what happened.
     private func paidBar(_ p: DuePayment) -> some View {
         let label = Label("Marked paid: \(p.name)", systemImage: "checkmark.circle.fill")
@@ -277,8 +298,7 @@ struct DuesView: View {
             }
             Button("Undo") {
                 withAnimation {
-                    DueActions.undo(p, context: context)
-                    paid = nil
+                    if DueActions.undo(p, context: context) { paid = nil } else { tooLate(p) }
                 }
                 Task { await DueCalendar.sync(context: context) }
             }
@@ -322,6 +342,7 @@ private struct DueRow: View {
     let status: DueStatus
     let tint: Color
     let onOpen: () -> Void
+    let tapCounts: () -> Bool
     let onPaid: () -> Void
     /// Takes the last payment back once the row is about the next one.
     let onNotPaid: () -> Void
@@ -382,6 +403,7 @@ private struct DueRow: View {
                     .accessibilityIdentifier("due.auto.\(item.name)")
             } else if item.kind != .warranty {
                 Button {
+                    guard tapCounts() else { return }
                     if status == .paid { confirmUnpay = true } else { onPaid() }
                 } label: {
                     Text(status == .paid ? "Paid" : "Mark paid")

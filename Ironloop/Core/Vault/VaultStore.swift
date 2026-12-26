@@ -287,7 +287,7 @@ final class VaultStore: ObservableObject {
     }
 
     func readFile(_ id: UUID, tier: VaultTier) -> Data? {
-        if testing { return SampleVault.page }
+        if testing { return isOpen(tier) ? SampleVault.page : nil }
         guard let key = key(tier), let sealed = try? Data(contentsOf: fileURL(id, tier)) else { return nil }
         return try? VaultCrypto.open(sealed, key: key)
     }

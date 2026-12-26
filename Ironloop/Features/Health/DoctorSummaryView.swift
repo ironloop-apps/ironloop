@@ -1,7 +1,5 @@
-import CoreTransferable
 import SwiftData
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// One page to show or send a doctor: conditions, medicines, recent readings and labs. Made on the
 /// phone; nothing leaves it until you share the PDF.
@@ -50,9 +48,10 @@ struct DoctorSummaryView: View {
         .toolbar {
             if let summary {
                 ToolbarItem(placement: .primaryAction) {
-                    ShareLink(item: SummaryPDF(summary: summary, questions: questions.trimmingCharacters(in: .whitespacesAndNewlines)),
-                              preview: SharePreview("Health summary"))
-                        .accessibilityIdentifier("doctor.share")
+                    ShareFileButton(name: "Health summary.pdf") {
+                        SummaryPDF(summary: summary, questions: questions.trimmingCharacters(in: .whitespacesAndNewlines)).render()
+                    }
+                    .accessibilityIdentifier("doctor.share")
                 }
             }
         }
@@ -111,14 +110,9 @@ struct DoctorSummaryView: View {
 }
 
 /// The PDF, drawn only when you actually share it.
-struct SummaryPDF: Transferable {
+struct SummaryPDF {
     let summary: DoctorSummary
     let questions: String
-
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .pdf) { doc in await doc.render() }
-            .suggestedFileName("Health summary.pdf")
-    }
 
     @MainActor
     func render() -> Data {

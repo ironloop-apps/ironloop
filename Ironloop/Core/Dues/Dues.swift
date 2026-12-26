@@ -94,9 +94,11 @@ enum DueActions {
         return (try? context.fetch(FetchDescriptor<DueItem>(predicate: #Predicate { $0.id == id })))?.first { $0.paidCycle == p.cycle && $0.paidAt == p.at }
     }
 
-    /// What it came to this time, shown as its usual amount from then on.
-    static func note(_ amount: Double, for p: DuePayment, context: ModelContext) -> DuePayment {
-        guard p.varies, amount > 0, let item = item(p, context) else { return p }
+    /// What it came to this time, shown as its usual amount from then on. Nil when the payment was
+    /// changed since.
+    static func note(_ amount: Double, for p: DuePayment, context: ModelContext) -> DuePayment? {
+        guard p.varies, amount > 0 else { return p }
+        guard let item = item(p, context) else { return nil }
         item.amount = amount
         try? context.save()
         var p = p
@@ -104,12 +106,14 @@ enum DueActions {
         return p
     }
 
-    static func undo(_ p: DuePayment, context: ModelContext) {
-        guard let item = item(p, context) else { return }
+    /// False when it was changed since: then there is nothing of this left to undo.
+    static func undo(_ p: DuePayment, context: ModelContext) -> Bool {
+        guard let item = item(p, context) else { return false }
         item.paidCycle = p.oldCycle
         item.paidAt = p.oldAt
         if let amount = p.amount, item.amount == amount { item.amount = p.oldAmount }
         try? context.save()
+        return true
     }
 
     /// Only this one is unpaid again, not the ones before it.

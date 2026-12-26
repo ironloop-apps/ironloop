@@ -64,11 +64,7 @@ struct VaultView: View {
         }
         .onChange(of: store.isUnlocked) { _, unlocked in
             // Entries saved before reminders existed get their calendar entry now.
-            if unlocked {
-                VaultReminders.syncMissing(store.normal)
-                // Not while locking: the app you just shared to may still be reading it.
-                SharedPage.clearCopies()
-            }
+            if unlocked { VaultReminders.syncMissing(store.normal) }
             search = ""
             searching = false
         }
@@ -305,6 +301,24 @@ private extension View {
     }
 }
 
+private extension View {
+    /// The keyboard neither corrects nor suggests anything in these fields.
+    func keepsTypingPrivate() -> some View {
+        autocorrectionDisabled()
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                guard let field = note.object as? UITextField, field.inlinePredictionType != .no else { return }
+                field.inlinePredictionType = .no
+                field.reloadInputViews()
+            }
+            // Fields of several lines are text views.
+            .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
+                guard let field = note.object as? UITextView, field.inlinePredictionType != .no else { return }
+                field.inlinePredictionType = .no
+                field.reloadInputViews()
+            }
+    }
+}
+
 /// The camera sits above every other cover, with a page of a document on it.
 private struct CoveredWhileAway: ViewModifier {
     @Environment(\.scenePhase) private var phase
@@ -472,7 +486,7 @@ struct VaultDetailView: View {
                 }
             }
             .sheet(isPresented: $editing) { VaultEditView(store: store, tier: tier, entry: entry).vaultGate(store, tier) }
-            .fullScreenCover(item: $viewing, onDismiss: { SharedPage.clearCopies() }) { scan in
+            .fullScreenCover(item: $viewing) { scan in
                 let files = entry.files
                 PageViewer(title: "Scan", count: files.count, start: scan.id) { i in files.indices.contains(i) ? store.readFile(files[i], tier: tier) : nil }
                     // Locking drops the pages it holds; they are read again after the unlock.
@@ -653,6 +667,7 @@ struct VaultEditView: View {
                     Text(tier == .hidden ? "Saved to the hidden section, encrypted with its own key." : "Encrypted on this \(Hardware.deviceWord).")
                 }
             }
+            .keepsTypingPrivate()
             .navigationTitle(entry == nil ? "Add to \(tier == .hidden ? "hidden" : "vault")" : "Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -1,22 +1,23 @@
-import CoreTransferable
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Scanned pages, full screen: pinch or double-tap to zoom, swipe for the next one. Reads a page only
-/// when it comes on screen, and leaves the device only through the share button.
+/// when it comes on screen. Without `shareName` there is no way to get a page out of here: no share
+/// button, menu, drag or text to select. The Vault relies on that, and on no system sheet coming up
+/// above it, which its lock and cover couldn't hide.
 struct PageViewer: View {
     let title: String
     let count: Int
+    let shareName: String?
     let load: (Int) -> Data?
 
     @Environment(\.dismiss) private var dismiss
     @State private var page: Int
-    @State private var image: UIImage?
 
-    init(title: String, count: Int, start: Int, load: @escaping (Int) -> Data?) {
+    init(title: String, count: Int, start: Int, shareName: String? = nil, load: @escaping (Int) -> Data?) {
         self.title = title
         self.count = count
+        self.shareName = shareName
         self.load = load
         _page = State(initialValue: start)
     }
@@ -39,15 +40,16 @@ struct PageViewer: View {
                         .keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("page.done")
                 }
-                if let image {
+                if let shareName {
                     ToolbarItem(placement: .primaryAction) {
-                        // Neither its name nor a small picture of it: the share sheet can be seen in the app switcher.
-                        ShareLink(item: SharedPage(image: image), preview: SharePreview("Scanned page"))
-                            .accessibilityIdentifier("page.share")
+                        // Made anew, so without the place and camera a photo carries.
+                        ShareFileButton(name: count > 1 ? "\(shareName) \(page + 1).jpg" : "\(shareName).jpg") {
+                            load(page).flatMap(UIImage.init(data:))?.jpegData(compressionQuality: 0.92)
+                        }
+                        .accessibilityIdentifier("page.share")
                     }
                 }
             }
-            .onChange(of: page, initial: true) { _, i in image = load(i).flatMap(UIImage.init(data:)) }
         }
     }
 }
@@ -75,26 +77,6 @@ private struct ViewerPage: View {
             image = near ? image ?? load() : nil
             failed = near && image == nil
         }
-    }
-}
-
-/// The page as a JPEG made when it is shared, so without the place and camera a photo carries.
-struct SharedPage: Transferable {
-    let image: UIImage
-    private static let name = "Ironloop scan"
-
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .jpeg) { page in
-            guard let data = page.image.jpegData(compressionQuality: 0.92) else { throw CocoaError(.fileWriteUnknown) }
-            return data
-        }
-        .suggestedFileName(name + ".jpg")
-    }
-
-    /// It is handed over from memory, but iOS may write a copy for the app it goes to. None stays.
-    static func clearCopies(in folder: URL = FileManager.default.temporaryDirectory) {
-        guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return }
-        for case let file as URL in all where file.lastPathComponent.hasPrefix(name) { try? FileManager.default.removeItem(at: file) }
     }
 }
 

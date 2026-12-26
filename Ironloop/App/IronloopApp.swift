@@ -16,6 +16,7 @@ struct IronloopApp: App {
             freopen(log, "a", stderr)
             freopen(log, "a", stdout)
         }
+        SharedFile.clear()
         // UI test runs share the simulator's defaults: always start with every section shown.
         if testing { UserDefaults.standard.removeObject(forKey: Module.hiddenKey) }
         if !testing {

@@ -30,6 +30,16 @@ final class WeightGoalTests: XCTestCase {
     }
 }
 
+final class SharedFileTests: XCTestCase {
+    func testNothingSharedStays() throws {
+        let file = try SharedFile.write(Data("page".utf8), name: "Lab report 1.jpg")
+        XCTAssertEqual(try Data(contentsOf: file), Data("page".utf8))
+        XCTAssertTrue(file.path.hasPrefix(SharedFile.folder.path))
+        SharedFile.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: SharedFile.folder.path))
+    }
+}
+
 /// The widgets read as little as Home does, and still know what happened long ago.
 @MainActor
 final class WidgetSnapshotTests: XCTestCase {

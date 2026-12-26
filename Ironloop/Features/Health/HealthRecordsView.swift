@@ -532,9 +532,9 @@ struct LabReportView: View {
                 ((try? PropertyListDecoder().decode([Data].self, from: data)) ?? []).map { UIImage(data: $0)?.compact(maxSide: 480) }
             }.value
         }
-        .fullScreenCover(item: $page, onDismiss: { SharedPage.clearCopies() }) { ref in
+        .fullScreenCover(item: $page) { ref in
             let pages = report.pages
-            PageViewer(title: "Page", count: pages.count, start: ref.id) { pages.indices.contains($0) ? pages[$0] : nil }
+            PageViewer(title: "Page", count: pages.count, start: ref.id, shareName: "Lab report") { pages.indices.contains($0) ? pages[$0] : nil }
         }
     }
 }

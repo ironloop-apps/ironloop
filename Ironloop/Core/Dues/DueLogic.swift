@@ -195,6 +195,18 @@ struct DueRule: Hashable {
     }
 }
 
+/// The second tap of a double tap on "Mark paid" lands on whatever the list moved under the finger.
+struct PaidTaps {
+    private var last: Date?
+
+    /// False for a tap within a second of the last one that counted.
+    mutating func counts(_ now: Date = .now) -> Bool {
+        if let last, abs(now.timeIntervalSince(last)) < 1 { return false }
+        last = now
+        return true
+    }
+}
+
 enum DueStatus: Equatable {
     case paid, overdue(days: Int), dueToday, dueSoon(days: Int), later(days: Int), expired
 

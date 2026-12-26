@@ -31,9 +31,9 @@ final class DueActionsTests: XCTestCase {
         var p = DueActions.markPaid(item, due: due, context: c)
         XCTAssertGreaterThan(item.current().due, due, "on to the next one at once")
         XCTAssertNotNil(item.lastPaid)
-        p = DueActions.note(1530.5, for: p, context: c)
+        p = try XCTUnwrap(DueActions.note(1530.5, for: p, context: c))
         XCTAssertEqual(item.amount, 1530.5)
-        DueActions.undo(p, context: c)
+        XCTAssertTrue(DueActions.undo(p, context: c))
         XCTAssertEqual(item.current().status, .overdue(days: 2))
         XCTAssertNil(item.paidCycle)
         XCTAssertNil(item.lastPaid)
@@ -45,7 +45,7 @@ final class DueActionsTests: XCTestCase {
         let before = item.rule.occurrence(before: due), at = before.addingTimeInterval(3600)
         item.paidCycle = before
         item.paidAt = at
-        DueActions.undo(DueActions.markPaid(item, due: due, context: c), context: c)
+        XCTAssertTrue(DueActions.undo(DueActions.markPaid(item, due: due, context: c), context: c))
         XCTAssertEqual(item.paidCycle, before)
         XCTAssertEqual(item.lastPaid, at)
     }
@@ -55,8 +55,10 @@ final class DueActionsTests: XCTestCase {
         let p = DueActions.markPaid(item, due: due, context: c)
         DueActions.markPaid(item, due: item.current().due, at: .now.addingTimeInterval(5), context: c)
         let now = item.paidCycle
-        DueActions.undo(p, context: c)
+        XCTAssertFalse(DueActions.undo(p, context: c), "says that it no longer applies")
+        XCTAssertNil(DueActions.note(5, for: p, context: c))
         XCTAssertEqual(item.paidCycle, now)
+        XCTAssertEqual(item.amount, 1200)
     }
 
     func testOnlyBillsVary() throws {

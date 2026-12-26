@@ -524,7 +524,18 @@ final class ScreenshotTests: XCTestCase {
         snap("96b-vault-scan")
         page.doubleTap()
         snap("96c-vault-scan-zoomed")
-        XCTAssertTrue(app.buttons["page.share"].exists, "no way to share the scan")
+        // Nothing leaves the vault from here: no button, and no menu on a long press.
+        page.press(forDuration: 1.2)
+        for name in ["page.share", "Share", "Copy", "Save Image"] { XCTAssertFalse(app.buttons[name].exists, "\(name) in the vault") }
+        XCTAssertEqual(app.menuItems.count, 0, "a menu on the scan")
+        // Left with the scan open and come back to: only the lock.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Locked while you were away"].firstMatch.waitForExistence(timeout: 5), "the scan is still open after leaving the app")
+        XCTAssertFalse(page.exists, "the scan is still there under the lock")
+        snap("96e-vault-scan-locked")
+        press("Unlock")
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the scan doesn't come back after the unlock")
         tap("page.done")
         press("Done")
         // Left and come back to: locked, and nothing of the search is left.
@@ -697,6 +708,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 5), "the page did not open")
         page.pinch(withScale: 2.5, velocity: 2)
         snap("62c-health-page-zoomed")
+        XCTAssertTrue(app.buttons["page.share"].exists, "no way to share a lab page")
         tap("page.done")
         back()
         app.swipeDown()

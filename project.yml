@@ -36,7 +36,7 @@ targets:
         NSCalendarsWriteOnlyAccessUsageDescription: Add bill and renewal reminders to your calendar.
         NSCameraUsageDescription: Scan documents into your vault, and photograph medicine packs and shopping receipts.
         NSPhotoLibraryUsageDescription: Import documents, medicine pack photos, shopping receipts and exercise photos.
-        NSPhotoLibraryAddUsageDescription: Save a scanned page to your photos when you choose that from the share menu.
+        NSPhotoLibraryAddUsageDescription: Save a page of a lab report to your photos when you choose that from the share menu.
         NSMicrophoneUsageDescription: Dictate quick-capture notes.
         NSSpeechRecognitionUsageDescription: Turn quick-capture dictation into text.
         NSLocationWhenInUseUsageDescription: Show air quality and weather for your area. Your location is rounded to about 10 km before it is used.

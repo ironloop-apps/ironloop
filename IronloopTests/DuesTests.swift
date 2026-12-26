@@ -2,6 +2,15 @@ import XCTest
 @testable import Ironloop
 
 final class DuesTests: XCTestCase {
+    func testASecondTapRightAfterDoesNotCount() {
+        var taps = PaidTaps()
+        let t = Date(timeIntervalSince1970: 1_798_200_000)
+        XCTAssertTrue(taps.counts(t))
+        XCTAssertFalse(taps.counts(t.addingTimeInterval(0.2)), "on the bill that moved there")
+        XCTAssertFalse(taps.counts(t.addingTimeInterval(0.9)))
+        XCTAssertTrue(taps.counts(t.addingTimeInterval(1.2)))
+    }
+
     private let cal = Calendar(identifier: .gregorian)
     private func d(_ y: Int, _ m: Int, _ day: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: day))! }
 

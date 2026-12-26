@@ -1217,10 +1217,10 @@ private struct SetRow: View {
         let onPressingChanged: @MainActor (Bool) -> Void
 
         func makeBody(configuration: Configuration) -> some View {
-            Body(configuration: configuration, onPressingChanged: onPressingChanged)
+            Pressed(configuration: configuration, onPressingChanged: onPressingChanged)
         }
 
-        private struct Body: View {
+        private struct Pressed: View {
             let configuration: Configuration
             let onPressingChanged: @MainActor (Bool) -> Void
 

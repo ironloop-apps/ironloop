@@ -22,10 +22,15 @@ final class DoseRecordsTests: XCTestCase {
             XCTAssertEqual(stock.left, after)
             stock = stock.retimed { $0 == Self.slot ? later : nil }
             XCTAssertEqual(stock.settled([later: taken], units: 2, since: Self.since).left, after, "not taken off again")
+            XCTAssertEqual(stock.settled([Self.slot: taken], units: 2, since: Self.since).left, after, "nor where the dose hasn't moved yet")
             let undone = taken.after(.undo, when: later, now: later)!
             XCTAssertEqual(stock.moved(at: later, from: taken, to: undone, others: [:], units: 2, since: Self.since).left, left)
         }
         XCTAssertNil(DoseStock(left: 4).retimed { _ in later }.saved)
+        // The first time is given to one more dose, the same day.
+        let taken = none.after(.take, when: Self.slot, now: Self.slot)!
+        let moved = DoseStock(left: 9, counted: [DoseStock.slot(Self.slot): 1]).retimed { $0 == Self.slot ? later : nil }
+        XCTAssertEqual(moved.moved(at: Self.slot, from: none, to: taken, others: [later: taken], units: 1, since: Self.since).left, 8)
     }
 
     /// The last one was taken in the evening, then that was undone here, and the morning's was taken on the other device.

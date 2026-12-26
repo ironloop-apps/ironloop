@@ -157,9 +157,12 @@ struct DoseStock: Equatable {
     }
 
     /// After doses were moved to another time: what each took off goes with it. `moved` gives the new time of one that was.
+    /// The old time stays noted, with nothing: the other device can get this before the dose itself has moved there.
     func retimed(_ moved: (Date) -> Date?) -> DoseStock {
         DoseStock(left: left, counted: counted.map { all in
-            Dictionary(all.map { slot, used in (moved(Date(timeIntervalSince1970: TimeInterval(slot))).map(Self.slot) ?? slot, used) }, uniquingKeysWith: +)
+            Dictionary(all.flatMap { slot, used in
+                moved(Date(timeIntervalSince1970: TimeInterval(slot))).map { [(Self.slot($0), used), (slot, 0)] } ?? [(slot, used)]
+            }, uniquingKeysWith: +)
         })
     }
 
@@ -184,9 +187,11 @@ struct DoseStock: Equatable {
         var doses = others
         let from = min(since, time)
         doses[time] = before
-        let s = settled(doses, units: units, since: from)
+        var s = settled(doses, units: units, since: from)
         // Noted as counted, but open here: another device took it, and that is still on its way. (Or an older version
         // undid it and gave it back, which can't be told from that; then the number is one dose too high.)
+        // Noted with nothing, it is a time whose dose was moved away, and this is another one.
+        if before == DoseRecords(), s.counted?[Self.slot(time)] == 0 { s.counted?[Self.slot(time)] = nil }
         doses[time] = after
         return s.settled(doses, units: units, since: from)
     }

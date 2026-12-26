@@ -109,6 +109,8 @@ class MedsArea: Area {
         var movedBy: Bool?
         /// And the other device changed the medicine too: which times its doses and its stock are about isn't known.
         var crossed = false
+        /// The devices that marked a dose of it since both agreed.
+        var tapped: Set<Bool> = []
     }
     var truth: [UUID: Truth] = [:]
     /// In the order they were made; the numbers in a step mean these.
@@ -229,6 +231,7 @@ class MedsArea: Area {
         if stage.inStep {
             for id in order {
                 truth[id]!.touched = []
+                truth[id]!.tapped = []
                 truth[id]!.numberTouched = false
                 truth[id]!.movedBy = nil
                 if truth[id]!.plan == nil, let m = c.rows(Medication.self).first(where: { $0.id == id }) { truth[id]!.plan = plan(m) }
@@ -425,6 +428,10 @@ class MedsArea: Area {
             }
             let last = truth[slot.med]?.taps[slot.time]?.last
             truth[slot.med]?.taps[slot.time, default: []].append(Tap(said: at, state: new[slot], device: d.isPad))
+            if truth[slot.med] != nil {
+                truth[slot.med]!.tapped.insert(d.isPad)
+                cross(slot.med)
+            }
             if let by = truth[slot.med]?.movedBy, by != d.isPad { truth[slot.med]!.dosesUnsure = true; truth[slot.med]!.stockUnsure = true }
             // Tapped twice within the difference of the two clocks: which came last can't be told.
             if let last, abs(last.said.timeIntervalSince(at)) < 5 { truth[slot.med]!.dosesUnsure = true }
@@ -475,7 +482,11 @@ class MedsArea: Area {
     private func touch(_ id: UUID, _ d: Device) {
         guard truth[id] != nil else { return }
         truth[id]!.touched.insert(d.isPad)
-        if truth[id]!.touched.count == 2, truth[id]!.movedBy != nil { truth[id]!.crossed = true }
+        cross(id)
+    }
+
+    private func cross(_ id: UUID) {
+        if truth[id]!.movedBy != nil, truth[id]!.touched.union(truth[id]!.tapped).count == 2 { truth[id]!.crossed = true }
     }
 
     private func number(_ m: Medication, _ d: Device) {
@@ -601,7 +612,8 @@ class MedsArea: Area {
         let active = c.rows(Medication.self).filter(\.isActive)
         let pending = d.center.pending.filter { $0.identifier.hasPrefix("med-dose-") }
         let week = now.addingTimeInterval(9 * 86_400)
-        let limit = d.center.pending.filter { $0.identifier.hasPrefix("med-") }.count >= MedNotifier.budget - 1
+        // As far as they reach when there are more than fit. A few may have rung since.
+        let limit = d.center.pending.filter { $0.identifier.hasPrefix("med-") }.count >= MedNotifier.budget - 5
             ? min(week, pending.map(\.fireAt).max() ?? now) : week
         var wanted: Set<DoseSlot> = []
         let today = World.calendar.startOfDay(for: now), week10 = (0...10).compactMap { World.calendar.date(byAdding: .day, value: $0, to: today) }

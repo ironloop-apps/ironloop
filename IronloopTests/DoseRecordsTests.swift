@@ -547,6 +547,16 @@ final class DoseRecordsTests: XCTestCase {
         XCTAssertEqual(refilled, DoseStock(left: 40, counted: [:]))
     }
 
+    /// The morning's was undone and the evening's taken on the other device: the number is the same, but not what it is
+    /// about. Two per dose from then on, and it was one short.
+    func testOneBackAndOneOffIsNoted() {
+        let morning = Self.slot, evening = Self.slot.addingTimeInterval(12 * 3600)
+        let doses = [morning: DoseRecords(undos: [Self.at(5)]), evening: DoseRecords(marks: [DoseMark(takenAt: evening, loggedAt: evening)])]
+        let stock = DoseStock(left: 9, counted: [DoseStock.slot(morning): 1]).corrected(doses, units: 1, since: Self.since)
+        XCTAssertEqual(stock, DoseStock(left: 9, counted: [DoseStock.slot(evening): 1]))
+        XCTAssertNil(stock?.corrected(doses, units: 2, since: Self.since))
+    }
+
     /// Saving a medicine sends all of it. By itself the app does that only for a new number, not to
     /// note doses for the first time or to forget old ones.
     func testNothingIsSavedForTheNotesAlone() {

@@ -175,10 +175,13 @@ struct DoseStock: Equatable {
     }
 
     /// `settled`, for what happens by itself after a sync: nil unless the number changes. Saving a
-    /// medicine sends all of it, over what another device changed on it, so never for the notes alone.
+    /// medicine sends all of it, over what another device changed on it, so never for the notes alone. Unless one
+    /// dose came back as another went off: with the old notes that would be done once more, by then maybe with
+    /// another number of units.
     func corrected(_ doses: [Date: DoseRecords], units: Int, since: Date) -> DoseStock? {
         let new = settled(doses, units: units, since: since)
-        return new.left == left ? nil : new
+        let gaveBack = (counted ?? [:]).contains { $0.key >= Self.slot(since) && new.counted?[$0.key] == nil }
+        return new.left == left && !gaveBack ? nil : new
     }
 
     /// The stock after a refill. The doses it is missing are noted with it. `added` below zero takes a

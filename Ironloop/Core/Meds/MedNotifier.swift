@@ -27,8 +27,7 @@ enum MedNotifier {
         // Reminders come from one device; the others stay quiet.
         guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
-        let since = Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: .now)) ?? .now
-        let logs = DoseLog.standing(from: since, context: context)
+        let logs = DoseLog.standing(from: ReminderPlan.loggedFrom(.now), context: context)
         let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map { ReminderPlan.doseKey($0.medicationID, $0.scheduledFor) })
         let byID = Dictionary(meds.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let plan = ReminderPlan.meds(meds.map { .init(id: $0.id, schedule: $0.schedule, createdAt: $0.createdAt) },

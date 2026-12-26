@@ -622,6 +622,7 @@ class MedsArea: Area {
         for r in d.center.pending where r.identifier.hasPrefix("med-nag-") || r.identifier.hasPrefix("medsnooze-") {
             guard let ts = r.content.userInfo["slot"] as? Double else { continue }
             let slots = Reminders.Tap.medIDs(r.content.userInfo).map { DoseSlot(med: $0, time: Date(timeIntervalSince1970: ts)) }
+            guard Date(timeIntervalSince1970: ts) >= ReminderPlan.loggedFrom(now) else { continue }
             stage.check("med.nag", slots.contains { logged[$0] == nil }, "\"Did you take it?\" isn't asked about a dose that is logged", expected: "no question about \(slots.map(dose).joined(separator: ", "))", got: "it is still planned")
         }
     }

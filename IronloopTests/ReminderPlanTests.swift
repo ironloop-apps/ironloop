@@ -153,6 +153,13 @@ final class ReminderPlanTests: XCTestCase {
         XCTAssertFalse(ReminderPlan.snoozeSettled(meds: [], slot: t, logged: [], active: []))
     }
 
+    /// A reminder of days ago, put off from the lock screen and then marked.
+    func testAnOldDosePutOffIsNotAskedAboutOnceLogged() {
+        let a = UUID(), now = at(11, 22), old = at(8, 9)
+        let taken = [old].filter { $0 >= ReminderPlan.loggedFrom(now, calendar: cal) }.map { ReminderPlan.doseKey(a, $0) }
+        XCTAssertTrue(ReminderPlan.snoozeSettled(meds: [a], slot: old, logged: Set(taken), active: [a]))
+    }
+
     func testSwapLeavesKeptRemindersInPlace() {
         XCTAssertEqual(ReminderPlan.stale(["med-a", "med-b", "med-c"], keeping: ["med-b", "med-d"]), ["med-a", "med-c"])
         XCTAssertEqual(ReminderPlan.stale(["med-a"], keeping: []), ["med-a"])

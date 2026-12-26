@@ -55,6 +55,11 @@ enum ReminderPlan {
     static let nagAfter: TimeInterval = 30 * 60
     static let nagHorizon: TimeInterval = 12 * 3600
     static let medHorizonDays = 14
+    /// A reminder can wait on the lock screen for days and be put off from there, so it is known this far back
+    /// what was logged.
+    static func loggedFrom(_ now: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .day, value: -14, to: calendar.startOfDay(for: now)) ?? now
+    }
 
     /// How many notification slots Capture can safely take out of iOS's 64-request cap,
     /// leaving 1 slot for the rest/cooking timer when none is currently scheduled.

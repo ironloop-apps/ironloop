@@ -53,6 +53,8 @@ enum RestoreSwap {
         func home(_ inStore: Bool) -> URL { inStore ? store ?? support : support }
         let pending = support.appendingPathComponent(pendingName, isDirectory: true)
         let aside = support.appendingPathComponent(asideName, isDirectory: true)
+        // A folder for each place that had nothing in it, so that is still known when the app was closed in between.
+        func wasEmpty(_ from: String) -> URL { aside.appendingPathComponent("empty/\(from)", isDirectory: true) }
         func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
         func move(_ from: URL, _ to: URL) throws {
             try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -72,12 +74,17 @@ enum RestoreSwap {
                     let live = home(place.inStore).appendingPathComponent(path), kept = aside.appendingPathComponent(path)
                     if exists(live), !exists(kept) { try move(live, kept) }
                 }
+                if !exists(aside.appendingPathComponent(place.to)) {
+                    try fm.createDirectory(at: wasEmpty(place.from), withIntermediateDirectories: true)
+                }
                 try move(new, home(place.inStore).appendingPathComponent(place.to))
             }
         } catch {
             for place in places {
                 let live = home(place.inStore).appendingPathComponent(place.to), new = pending.appendingPathComponent(place.from)
-                if exists(aside.appendingPathComponent(place.to)), exists(live), !exists(new) { try? move(live, new) }
+                if exists(aside.appendingPathComponent(place.to)) || exists(wasEmpty(place.from)), exists(live), !exists(new) { try? move(live, new) }
+                // What you put there from now on is yours.
+                if !exists(live) { try? fm.removeItem(at: wasEmpty(place.from)) }
                 // the logs may be aside even when the database itself couldn't be
                 for path in [place.to] + place.alongside {
                     let kept = aside.appendingPathComponent(path)

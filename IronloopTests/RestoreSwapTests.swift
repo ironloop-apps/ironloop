@@ -105,6 +105,72 @@ final class RestoreSwapTests: XCTestCase {
         XCTAssertEqual(read("PendingRestore/db/default.store"), "new", "kept for another try")
     }
 
+    /// Whatever the phone had, whenever the app was closed, and whichever move fails at the next start: all of it is the
+    /// phone's own again, the backup waits whole, and it all goes in once nothing is in the way.
+    func testAFailureAtEveryPointIsAllTheOldPhone() throws {
+        struct Stop: Error {}
+        let photo = RestoreSwap.externalDataPath + "/photo", vault = "Vault/item", log = "default.store-wal"
+        let base = support!
+        defer { support = base }
+        for has in 0..<8 {
+            for closed in 0..<8 {
+                for failing in 0..<8 {
+                    support = base.appendingPathComponent("\(has)-\(closed)-\(failing)", isDirectory: true)
+                    var old = ["default.store": "old"]
+                    if has & 1 != 0 { old[log] = "old log" }
+                    if has & 2 != 0 { old[photo] = "old photo" }
+                    if has & 4 != 0 { old[vault] = "old vault" }
+                    for (path, text) in old { try put(path, text) }
+                    let new = ["db/default.store": "new", "external/photo": "new photo", "vault/item": "new vault"]
+                    for (path, text) in new { try put("PendingRestore/\(path)", text) }
+
+                    var moves = 0
+                    RestoreSwap.apply(in: support) { from, to in
+                        guard moves < closed else { throw Stop() }
+                        try FileManager.default.moveItem(at: from, to: to)
+                        moves += 1
+                    }
+                    if moves < closed { continue }
+                    var tried = 0, failed = false
+                    RestoreSwap.apply(in: support) { from, to in
+                        tried += 1
+                        if tried == failing + 1 { failed = true; throw Stop() }
+                        try FileManager.default.moveItem(at: from, to: to)
+                    }
+                    let note = "had \(old.keys.sorted()), closed after \(closed), then move \(failing) fails"
+                    if failed {
+                        for path in ["default.store", log, photo, vault] { XCTAssertEqual(read(path), old[path], "\(path), \(note)") }
+                        for (path, text) in new { XCTAssertEqual(read("PendingRestore/\(path)"), text, "\(path), \(note)") }
+                        XCTAssertFalse(RestoreSwap.begun(in: support), note)
+                        XCTAssertTrue(RestoreSwap.apply(in: support), note)
+                    }
+                    XCTAssertEqual(["default.store", log, photo, vault].map(read), ["new", nil, "new photo", "new vault"], note)
+                    XCTAssertFalse(FileManager.default.fileExists(atPath: support.appendingPathComponent(RestoreSwap.asideName).path), note)
+                }
+            }
+        }
+    }
+
+    /// It failed, you went on and took photos, and restored a backup without any: yours stay.
+    func testAFailedRestoreForgetsWhatWasEmpty() throws {
+        struct Stop: Error {}
+        try put("default.store", "old")
+        try putDownload()
+        XCTAssertFalse(RestoreSwap.apply(in: support, moveItem: { from, to in
+            if from.path.contains("/PendingRestore/vault") { throw Stop() }
+            try FileManager.default.moveItem(at: from, to: to)
+        }))
+        try FileManager.default.removeItem(at: support.appendingPathComponent(RestoreSwap.pendingName))
+        try put(RestoreSwap.externalDataPath + "/A", "my photo")
+        try put("PendingRestore/db/default.store", "newer")
+        XCTAssertFalse(RestoreSwap.apply(in: support, moveItem: { from, to in
+            if from.path.contains("/PendingRestore/db") { throw Stop() }
+            try FileManager.default.moveItem(at: from, to: to)
+        }))
+        XCTAssertEqual(read(RestoreSwap.externalDataPath + "/A"), "my photo")
+        XCTAssertEqual(read("default.store"), "old")
+    }
+
     func testRecordsInTheirOwnFolder() throws {
         // an App Group: the records live there, the vault and an old copy of the records don't
         let group = support.appendingPathComponent("group", isDirectory: true)

@@ -33,6 +33,11 @@ struct VaultEntry: Codable, Identifiable, Hashable {
     var fields: [String: String] = [:]
     /// Encrypted image files belonging to this entry.
     var files: [UUID] = []
+
+    /// What the search in the open vault looks at. Never the security code: that isn't a way to find a card.
+    var searchTexts: [String] {
+        [title, kind.title] + fields.filter { $0.key != "cvv" }.map { $0.key == "expiry" ? VaultDates.pretty($0.value) : $0.value }
+    }
 }
 
 enum VaultTier: String { case normal, hidden }
@@ -282,7 +287,7 @@ final class VaultStore: ObservableObject {
     }
 
     func readFile(_ id: UUID, tier: VaultTier) -> Data? {
-        if testing { return nil }
+        if testing { return SampleVault.page }
         guard let key = key(tier), let sealed = try? Data(contentsOf: fileURL(id, tier)) else { return nil }
         return try? VaultCrypto.open(sealed, key: key)
     }
@@ -312,8 +317,9 @@ final class VaultStore: ObservableObject {
 
 /// Made-up entries for UI-test screenshots only.
 enum SampleVault {
+    static let page = SamplePage.jpeg("Sample passport")
     static let normal: [VaultEntry] = [
-        VaultEntry(kind: .document, title: "Passport", fields: ["number": "X0000000", "expiry": "2031-05-01"]),
+        VaultEntry(kind: .document, title: "Passport", fields: ["number": "X0000000", "expiry": "2031-05-01"], files: [UUID(), UUID()]),
         VaultEntry(kind: .document, title: "Driving licence", fields: ["number": "XX00 00000000000", "expiry": "2040-01-01"]),
         VaultEntry(kind: .document, title: "Vehicle RC", fields: ["number": "XX 00 XX 0000"]),
         VaultEntry(kind: .note, title: "Wi-Fi at home", fields: ["text": "network: sample / pass: sample"]),

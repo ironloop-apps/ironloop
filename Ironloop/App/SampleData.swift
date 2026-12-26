@@ -171,6 +171,7 @@ enum SampleData {
             let d = cal.date(byAdding: .month, value: -monthsAgo, to: today)!
             let r = LabReport(date: d, lab: lab)
             r.remarks = "Vitamin D is on the low side. Suggest repeating the test in three months."
+            if monthsAgo == 1 { r.pages = [SamplePage.jpeg(lab), SamplePage.jpeg("Page 2")] }
             context.insert(r)
             for (key, v, unit, lo, hi, section) in tests {
                 let res = LabResult(reportID: r.id, date: d, key: key, name: key)

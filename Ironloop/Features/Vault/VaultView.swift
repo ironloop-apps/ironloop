@@ -12,18 +12,30 @@ struct VaultView: View {
     @State private var opened: (VaultEntry, VaultTier)?
     @State private var captured = UIScreen.main.isCaptured
     @State private var isFront = false
+    @State private var search = ""
+    @State private var searching = false
 
     private let tint = Module.vault.tint
+    private var isCovered: Bool { phase != .active || captured }
+    /// The field sits in the bar, above the cover: what you typed is taken out of it instead.
+    private var shownSearch: Binding<String> {
+        Binding(get: { isCovered ? "" : search }, set: { if !isCovered { search = $0 } })
+    }
 
     var body: some View {
         let _ = DayClock.shared.now
         ZStack {
             if store.isUnlocked {
                 content
+                    .searchable(text: shownSearch, isPresented: $searching, prompt: "Name, number or note")
+                    .searchKeyboardStaysDown()
+                    // The keyboard learns nothing from it.
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
             } else {
                 locked
             }
-            if phase != .active || captured {
+            if isCovered {
                 PrivacyCover()
             }
         }
@@ -52,7 +64,13 @@ struct VaultView: View {
         }
         .onChange(of: store.isUnlocked) { _, unlocked in
             // Entries saved before reminders existed get their calendar entry now.
-            if unlocked { VaultReminders.syncMissing(store.normal) }
+            if unlocked {
+                VaultReminders.syncMissing(store.normal)
+                // Not while locking: the app you just shared to may still be reading it.
+                SharedPage.clearCopies()
+            }
+            search = ""
+            searching = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             captured = UIScreen.main.isCaptured
@@ -114,15 +132,20 @@ struct VaultView: View {
     }
 
     private var content: some View {
-        ScrollView {
+        let isSearching = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        let normal = store.normal.filter { TextFind.matches(search, in: $0.searchTexts) }
+        let hidden = store.hidden.filter { TextFind.matches(search, in: $0.searchTexts) }
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                header
-                if store.normal.isEmpty {
+                if !isSearching { header }
+                if isSearching, normal.isEmpty, hidden.isEmpty {
+                    ContentUnavailableView.search(text: search).padding(.top, 40)
+                } else if store.normal.isEmpty {
                     Card { Text("Nothing here yet. Tap + to add a document or secure note.").foregroundStyle(.secondary) }
                 } else {
-                    grid(store.normal, tier: .normal)
+                    grid(normal, tier: .normal)
                 }
-                if store.hiddenUnlocked {
+                if store.hiddenUnlocked, !isSearching || !hidden.isEmpty {
                     HStack {
                         Label("Hidden", systemImage: "eye.slash.fill").font(.title3.bold())
                         Spacer()
@@ -132,7 +155,7 @@ struct VaultView: View {
                     if store.hidden.isEmpty {
                         Card { Text("Hidden section is empty. Use + → Add to hidden section.").foregroundStyle(.secondary) }
                     } else {
-                        grid(store.hidden, tier: .hidden)
+                        grid(hidden, tier: .hidden)
                     }
                 }
             }
@@ -166,7 +189,7 @@ struct VaultView: View {
     private func grid(_ entries: [VaultEntry], tier: VaultTier) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
             ForEach(entries) { e in
-                Button { opened = (e, tier) } label: {
+                Button { Keyboard.close(); opened = (e, tier) } label: {
                     VStack(alignment: .leading, spacing: 10) {
                         IconBadge(symbol: e.kind.symbol, tint: tier == .hidden ? .purple : tint, size: 40)
                         Text(e.title).font(.headline).foregroundStyle(.primary).lineLimit(2)
@@ -277,7 +300,9 @@ private struct PasscodeSheet: View {
 }
 
 private extension View {
-    func vaultGate(_ store: VaultStore, _ tier: VaultTier) -> some View { modifier(VaultGate(store: store, tier: tier)) }
+    func vaultGate(_ store: VaultStore, _ tier: VaultTier, hasForm: Bool = true) -> some View {
+        modifier(VaultGate(store: store, tier: tier, hasForm: hasForm))
+    }
 }
 
 /// The camera sits above every other cover, with a page of a document on it.
@@ -294,6 +319,7 @@ private struct CoveredWhileAway: ViewModifier {
 private struct VaultGate: ViewModifier {
     @ObservedObject var store: VaultStore
     let tier: VaultTier
+    let hasForm: Bool
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
     @State private var captured = UIScreen.main.isCaptured
@@ -340,7 +366,7 @@ private struct VaultGate: ViewModifier {
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .disabled(tier == .hidden && passcode.isEmpty)
-                Button("Close without saving") { dismiss() }
+                Button(hasForm ? "Close without saving" : "Close") { dismiss() }
             }
             .padding(30)
         }
@@ -359,6 +385,9 @@ struct VaultDetailView: View {
     @State private var copied: String?
     @State private var reveal = false
     @State private var confirmDelete = false
+    @State private var viewing: Scan?
+
+    private struct Scan: Identifiable { let id: Int }
 
     init(store: VaultStore, entry: VaultEntry, tier: VaultTier) {
         self.store = store
@@ -396,9 +425,14 @@ struct VaultDetailView: View {
                 }
                 if !entry.files.isEmpty {
                     Section("Scans") {
-                        ForEach(entry.files, id: \.self) { id in
+                        ForEach(Array(entry.files.enumerated()), id: \.element) { i, id in
                             if let data = store.readFile(id, tier: tier), let img = UIImage(data: data) {
-                                Image(uiImage: img).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12))
+                                Button { viewing = Scan(id: i) } label: {
+                                    Image(uiImage: img).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Scan \(i + 1), open full screen")
+                                .accessibilityIdentifier("vault.scan.\(i)")
                             }
                         }
                     }
@@ -429,7 +463,7 @@ struct VaultDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
-                        .shortcut(.cancelAction, when: !editing && !confirmDelete && !notDeleted)
+                        .shortcut(.cancelAction, when: !editing && !confirmDelete && !notDeleted && viewing == nil)
                 }
                 if entry.kind == .card {
                     ToolbarItem(placement: .primaryAction) {
@@ -438,6 +472,13 @@ struct VaultDetailView: View {
                 }
             }
             .sheet(isPresented: $editing) { VaultEditView(store: store, tier: tier, entry: entry).vaultGate(store, tier) }
+            .fullScreenCover(item: $viewing, onDismiss: { SharedPage.clearCopies() }) { scan in
+                let files = entry.files
+                PageViewer(title: "Scan", count: files.count, start: scan.id) { i in files.indices.contains(i) ? store.readFile(files[i], tier: tier) : nil }
+                    // Locking drops the pages it holds; they are read again after the unlock.
+                    .id(store.isOpen(tier))
+                    .vaultGate(store, tier, hasForm: false)
+            }
         }
     }
 

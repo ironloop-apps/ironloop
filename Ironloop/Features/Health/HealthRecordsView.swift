@@ -18,6 +18,8 @@ struct HealthRecordsView: View {
     @State private var progress: String?
     /// Parts already read, so trying again after a hiccup only reads the rest.
     @State private var partsRead: [[Data]: ServerAPI.LabScan] = [:]
+    @State private var search = ""
+    @State private var searching = false
 
     private let tint = Module.health.tint
 
@@ -35,45 +37,15 @@ struct HealthRecordsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                addCard
-                NavigationLink { DoctorSummaryView() } label: {
-                    Card {
-                        HStack(spacing: 14) {
-                            IconBadge(symbol: "stethoscope", tint: tint)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Summary for the doctor").font(.headline).foregroundStyle(.primary)
-                                Text("Medicines, readings and labs as a PDF").font(.footnote).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("health.doctor")
-                if let problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.orange)
-                }
-                if reports.isEmpty {
-                    Card {
-                        Text("Scan a lab report and every test becomes a trend here, matched across labs. Out-of-range results are pulled to the top.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                } else {
-                    let flagged = latest.filter { $0.flag == .high || $0.flag == .low }
-                    if !flagged.isEmpty {
-                        section("Outside the range", rows: flagged)
-                    }
-                    let normal = latest.filter { $0.flag != .high && $0.flag != .low }
-                    if !normal.isEmpty { section("All tests", rows: normal) }
-                    reportList
-                }
+                if search.trimmingCharacters(in: .whitespaces).isEmpty { everything } else { found }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
             .readableColumn()
         }
         .moduleBackground()
+        .searchable(text: $search, isPresented: $searching, prompt: "Test, lab or finding")
+        .searchKeyboardStaysDown()
         .navigationTitle("Health records")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
@@ -106,6 +78,54 @@ struct HealthRecordsView: View {
         }
         .navigationDestination(item: $opened) { report in
             LabReportView(report: report)
+        }
+    }
+
+    /// Tests by the name they go by or the one a lab printed, and reports by lab, date or what is written in them.
+    @ViewBuilder
+    private var found: some View {
+        let keys = Set(results.filter { TextFind.matches(search, in: [$0.key, $0.name, $0.section]) }.map { $0.key.lowercased() })
+        let tests = latest.filter { keys.contains($0.key.lowercased()) }
+        let papers = reports.filter { TextFind.matches(search, in: [$0.lab, $0.remarks, $0.date.formatted(.dateTime.day().month(.wide).year())]) }
+        if !tests.isEmpty { section("Tests", rows: tests) }
+        if !papers.isEmpty { reportList(papers) }
+        if tests.isEmpty, papers.isEmpty { ContentUnavailableView.search(text: search).padding(.top, 40) }
+    }
+
+    @ViewBuilder
+    private var everything: some View {
+        addCard
+        NavigationLink { DoctorSummaryView() } label: {
+            Card {
+                HStack(spacing: 14) {
+                    IconBadge(symbol: "stethoscope", tint: tint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Summary for the doctor").font(.headline).foregroundStyle(.primary)
+                        Text("Medicines, readings and labs as a PDF").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("health.doctor")
+        if let problem {
+            Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.orange)
+        }
+        if reports.isEmpty {
+            Card {
+                Text("Scan a lab report and every test becomes a trend here, matched across labs. Out-of-range results are pulled to the top.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        } else {
+            let flagged = latest.filter { $0.flag == .high || $0.flag == .low }
+            if !flagged.isEmpty {
+                section("Outside the range", rows: flagged)
+            }
+            let normal = latest.filter { $0.flag != .high && $0.flag != .low }
+            if !normal.isEmpty { section("All tests", rows: normal) }
+            reportList(reports)
         }
     }
 
@@ -150,7 +170,7 @@ struct HealthRecordsView: View {
         }
     }
 
-    private var reportList: some View {
+    private func reportList(_ reports: [LabReport]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Reports").font(.title3.bold()).padding(.leading, 4)
             Card(padding: 6) {
@@ -473,6 +493,8 @@ struct LabReportView: View {
                                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityLabel("Page \(i + 1), open full screen")
+                                    .accessibilityIdentifier("health.page.\(i)")
                                 }
                             }
                         }
@@ -510,23 +532,9 @@ struct LabReportView: View {
                 ((try? PropertyListDecoder().decode([Data].self, from: data)) ?? []).map { UIImage(data: $0)?.compact(maxSide: 480) }
             }.value
         }
-        .fullScreenCover(item: $page) { ref in
-            NavigationStack {
-                // The window's width, which on an iPad isn't always the screen's.
-                GeometryReader { g in
-                    ScrollView([.vertical, .horizontal]) {
-                        if let img = UIImage(data: report.pages[ref.id]) {
-                            Image(uiImage: img).resizable().scaledToFit().frame(width: g.size.width * 1.6)
-                        }
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { page = nil }
-                            .keyboardShortcut(.cancelAction)
-                    }
-                }
-            }
+        .fullScreenCover(item: $page, onDismiss: { SharedPage.clearCopies() }) { ref in
+            let pages = report.pages
+            PageViewer(title: "Page", count: pages.count, start: ref.id) { pages.indices.contains($0) ? pages[$0] : nil }
         }
     }
 }

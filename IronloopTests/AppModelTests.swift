@@ -129,7 +129,7 @@ final class PutAwayWorkoutTests: XCTestCase {
 }
 
 /// Records as the version before time zones were kept wrote them, down to the file.
-private enum Before {
+enum RecordsBefore {
     @Model final class Medication {
         var id: UUID = UUID()
         var name: String = ""
@@ -184,10 +184,10 @@ final class RecordZoneTests: XCTestCase {
     private func india(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = india
-        return c.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: minute))!
+        return c.date(from: DateComponents(year: 2026, month: 1, day: day, hour: hour, minute: minute))!
     }
     private func here(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
-        Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: minute))!
+        Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: day, hour: hour, minute: minute))!
     }
     private func forget() { for key in [DayZone.zoneKey, DayZone.sinceKey] { UserDefaults.standard.removeObject(forKey: key) } }
     override func setUp() async throws { await MainActor.run { forget() } }
@@ -214,7 +214,7 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertEqual(DoseLog.standing(from: here(11), context: context).map(\.slot), [here(11, 9)])
         DoseSync.settle(context: context, imported: true, now: here(11, 12))
         XCTAssertEqual(med.stock, 9)
-        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: here(11, 9), when: here(11, 12), context: context))
+        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: here(11, 9), when: here(11, 20), context: context))
         XCTAssertEqual(med.stock, 10)
         XCTAssertTrue(DoseLog.standing(context: context).isEmpty)
     }
@@ -265,7 +265,7 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertEqual(log.slot, here(11, 9))
         DoseSync.settle(context: context, imported: true, now: here(11, 12))
         XCTAssertEqual(med.stock, 9, "not taken off again")
-        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: here(11, 9), when: here(11, 12), context: context))
+        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: here(11, 9), when: here(11, 20), context: context))
         XCTAssertEqual(med.stock, 10)
     }
 
@@ -276,23 +276,24 @@ final class RecordZoneTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("old.store"), id = UUID()
-        try {
-            let old = Schema([Before.Medication.self, Before.DoseLog.self, Before.DueItem.self])
+        func write() throws {
+            let old = Schema([RecordsBefore.Medication.self, RecordsBefore.DoseLog.self, RecordsBefore.DueItem.self])
             let context = ModelContext(try ModelContainer(for: old, configurations: ModelConfiguration(schema: old, url: url, cloudKitDatabase: .none)))
-            let med = Before.Medication()
+            let med = RecordsBefore.Medication()
             (med.id, med.name, med.startDate, med.createdAt) = (id, "Aspirin", here(1), here(1))
             context.insert(med)
             for day in 5...11 {
-                let log = Before.DoseLog()
+                let log = RecordsBefore.DoseLog()
                 (log.medicationID, log.scheduledFor, log.takenAt, log.loggedAt) = (id, here(day, 9), here(day, 9, 5), here(day, 9, 5))
                 context.insert(log)
             }
-            let bill = Before.DueItem()
+            let bill = RecordsBefore.DueItem()
             (bill.name, bill.kindRaw, bill.repeatRaw, bill.date, bill.createdAt) = ("Domain", "renewal", "monthly", here(10, 18), here(1))
             (bill.paidCycle, bill.paidAt) = (here(10), here(10, 19))
             context.insert(bill)
             try context.save()
-        }()
+        }
+        try write()
         let new = Schema(AppStore.models)
         let box = try ModelContainer(for: new, configurations: ModelConfiguration(schema: new, url: url, cloudKitDatabase: .none))
         let context = box.mainContext, days = (5...11).reversed().map { here($0, 9) }

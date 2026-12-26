@@ -95,6 +95,15 @@ final class GymWeekTests: XCTestCase {
         XCTAssertEqual(r?.changes.first?.reason, "You missed the last set twice.")
     }
 
+    /// 10 kg logged before is 22 lb, which no dumbbell has: the proposal names the 20 lb the Gym page plans.
+    func testStaysAtTheWeightTheGymPagePlans() {
+        let log = [done(3, [(bench, 10, [10, 9, 6])]), done(6, [(bench, 10, [10, 9, 7])])]
+        let c = GymWeek.review(log, plan: [plan(slot(bench))], week: week, unit: .lb, calendar: cal)?.changes.first
+        XCTAssertTrue(c?.title.hasSuffix(": stay at 20 lb") ?? false, c?.title ?? "nothing proposed")
+        let planned = WeekEffect().target(for: slot(bench), history: log.map { ($0.date, $0.done(bench)) }, increment: WeightUnit.lb.kg(5), now: week, unit: .lb, calendar: cal)
+        XCTAssertEqual(planned.weight, c?.weight ?? 0, accuracy: 0.001)
+    }
+
     func testMissedOnceIsJustADay() {
         XCTAssertEqual(review([done(3, [(bench, 40, [10, 9, 6])]), done(6, [(bench, 40, [10, 9, 8])])], plan(slot(bench)))?.changes, [])
     }

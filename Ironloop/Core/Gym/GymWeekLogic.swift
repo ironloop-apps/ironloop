@@ -188,7 +188,9 @@ enum GymWeek {
                     let short1 = Lifts.shortSets(all[1].sets, p)
                     if short0 == 1, short1 == 1, h0.sets.count > 1 {
                         strained.append(ex.name)
-                        changes.append(WeekChange(kind: .hold, exerciseID: id, weight: top, title: "\(ex.name): stay at \(unit.format(top))",
+                        // The weight the Gym page plans: 10 kg logged before is the 20 lb dumbbell.
+                        let same = unit.load(top)
+                        changes.append(WeekChange(kind: .hold, exerciseID: id, weight: same, title: "\(ex.name): stay at \(unit.format(same))",
                                                   reason: "You missed the last set twice."))
                         continue
                     }

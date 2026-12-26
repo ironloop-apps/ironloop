@@ -9,7 +9,14 @@ final class WeekTests: XCTestCase {
     private var now: Date { day(2026, 12, 27, 19) }
     private func d(_ n: Int, _ h: Int = 9) -> Date { cal.date(byAdding: .day, value: n, to: monday)!.addingTimeInterval(Double(h) * 3600) }
 
-    private func page(_ l: WeekLook, now: Date? = nil) -> WeekPage { WeekLogic.page(l, now: now ?? self.now, unit: .kg, calendar: cal) }
+    private let india = Locale(identifier: "en_IN"), us = Locale(identifier: "en_US")
+    private func page(_ l: WeekLook, now: Date? = nil, locale: Locale? = nil) -> WeekPage {
+        WeekLogic.page(l, now: now ?? self.now, unit: .kg, calendar: cal, locale: locale ?? india)
+    }
+    /// The spaces around the dash differ from one iOS to the next, their width too.
+    private func span(_ monday: Date, _ locale: Locale) -> String {
+        WeekLogic.span(monday, calendar: cal, locale: locale).filter { !$0.isWhitespace }
+    }
     private func line(_ l: WeekLook, _ area: String, now: Date? = nil) -> WeekLine? { page(l, now: now).lines.first { $0.area == area } }
     private func meal(_ date: Date, _ kcal: Double?, _ protein: Double? = nil, eaten: Bool = true) -> MealFacts {
         MealFacts(date: date, slot: .lunch, title: "x", eaten: eaten, nutrition: MealNutrition(kcal: kcal, protein: protein))
@@ -24,8 +31,12 @@ final class WeekTests: XCTestCase {
     }
 
     func testSpan() {
-        XCTAssertEqual(WeekLogic.span(monday, calendar: cal), "21 – 27 December")
-        XCTAssertTrue(WeekLogic.span(day(2026, 12, 28), calendar: cal).contains("January"))
+        XCTAssertEqual(span(monday, india), "21–27December")
+        XCTAssertEqual(span(monday, us), "December21–27")
+        XCTAssertEqual(span(day(2026, 11, 30), india), "30November–6December")
+        XCTAssertEqual(span(day(2026, 11, 30), us), "November30–December6")
+        XCTAssertEqual(span(day(2026, 12, 28), india), "28Dec2026–3Jan2027")
+        XCTAssertEqual(span(day(2026, 12, 28), us), "Dec28,2026–Jan3,2027")
     }
 
     // MARK: The reminder
@@ -84,6 +95,7 @@ final class WeekTests: XCTestCase {
         l.weights = [.init(date: d(-3), kg: 73.84), .init(date: d(1), kg: 73.4), .init(date: d(5), kg: 73.1)]
         XCTAssertEqual(line(l, "body")?.value, "73.1 kg")
         XCTAssertEqual(line(l, "body")?.detail, "0.7 kg less than on 18 Dec")
+        XCTAssertEqual(page(l, locale: us).lines.first { $0.area == "body" }?.detail, "0.7 kg less than on Dec 18")
         l.weights = [.init(date: d(-3), kg: 73.12), .init(date: d(1), kg: 73.08)]
         XCTAssertEqual(line(l, "body")?.detail, "The same as on 18 Dec")
         l.weights = [.init(date: d(-90), kg: 80), .init(date: d(1), kg: 73)]

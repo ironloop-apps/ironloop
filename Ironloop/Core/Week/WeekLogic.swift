@@ -108,13 +108,14 @@ enum WeekLogic {
         return calendar.component(.weekday, from: now) == 1 ? this : WeekClock.after(this, weeks: -1, calendar: calendar)
     }
 
-    /// "21 – 27 December", "28 December – 3 January".
-    static func span(_ monday: Date, calendar: Calendar = .current) -> String {
+    /// The way the region writes it: "21–27 December", "December 21 – 27".
+    /// Over New Year it names both years, and the months shorter for it.
+    static func span(_ monday: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         let sunday = calendar.date(byAdding: .day, value: 6, to: monday) ?? monday
-        var style = Date.FormatStyle.dateTime.day().month(.wide)
-        style.timeZone = calendar.timeZone
-        guard calendar.isDate(monday, equalTo: sunday, toGranularity: .month) else { return "\(monday.formatted(style)) – \(sunday.formatted(style))" }
-        return "\(calendar.component(.day, from: monday)) – \(sunday.formatted(style))"
+        var style = Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let oneYear = calendar.isDate(monday, equalTo: sunday, toGranularity: .year)
+        style = style.day().month(oneYear ? .wide : .abbreviated)
+        return (monday..<sunday).formatted(style)
     }
 
     /// When the quiet reminder comes next: this Sunday at that time, unless that is over or the week
@@ -131,8 +132,8 @@ enum WeekLogic {
 
     // MARK: The page
 
-    static func page(_ l: WeekLook, now: Date = .now, unit: WeightUnit = .current, calendar: Calendar = .current) -> WeekPage {
-        let span = Span(l.monday, now: now, calendar: calendar)
+    static func page(_ l: WeekLook, now: Date = .now, unit: WeightUnit = .current, calendar: Calendar = .current, locale: Locale = .current) -> WeekPage {
+        let span = Span(l.monday, now: now, calendar: calendar, locale: locale)
         var page = WeekPage(monday: l.monday)
         page.lines = [training(l, span, unit), weight(l, span), food(l, span), sleep(l, span), medicines(l, span), habits(l, span), bills(l, span)].compactMap { $0 }
         if l.monday == reported(now, calendar: calendar) { page.steps = steps(l, page, span) }
@@ -144,13 +145,15 @@ enum WeekLogic {
         let start: Date, end: Date, before: Date
         let now: Date
         let calendar: Calendar
+        let locale: Locale
 
-        init(_ monday: Date, now: Date, calendar: Calendar) {
+        init(_ monday: Date, now: Date, calendar: Calendar, locale: Locale) {
             start = monday
             end = WeekClock.after(monday, calendar: calendar)
             before = WeekClock.after(monday, weeks: -1, calendar: calendar)
             self.now = now
             self.calendar = calendar
+            self.locale = locale
         }
 
         func has(_ d: Date) -> Bool { d >= start && d < end && d <= now }
@@ -193,7 +196,7 @@ enum WeekLogic {
         var detail = ""
         if let before = sorted.last(where: { $0.date < s.start }), s.start.timeIntervalSince(before.date) < 60 * 86400 {
             let diff = ((last.kg * 10).rounded() - (before.kg * 10).rounded()) / 10
-            var style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+            var style = Date.FormatStyle(locale: s.locale).day().month(.abbreviated)
             style.timeZone = s.calendar.timeZone
             let day = before.date.formatted(style)
             detail = abs(diff) < 0.05 ? "The same as on \(day)" : "\(kg(abs(diff))) kg \(diff < 0 ? "less" : "more") than on \(day)"
@@ -269,7 +272,7 @@ enum WeekLogic {
         guard !l.bills.isEmpty else { return nil }
         let sorted = l.bills.sorted { ($0.due, $0.name) < ($1.due, $1.name) }
         let names = sorted.prefix(3).map { b in
-            [b.name, b.overdue ? "overdue" : weekday(b.due, s.calendar), b.amount.map(rupees) ?? "", b.autoPays ? "pays itself" : ""].filter { !$0.isEmpty }.joined(separator: " ")
+            [b.name, b.overdue ? "overdue" : weekday(b.due, s), b.amount.map(rupees) ?? "", b.autoPays ? "pays itself" : ""].filter { !$0.isEmpty }.joined(separator: " ")
         } + (sorted.count > 3 ? ["\(sorted.count - 3) more"] : [])
         return WeekLine(area: "dues", title: "Coming week", value: count(sorted.count, "bill"), detail: names.joined(separator: " · "),
                         fact: "Coming week: \(count(sorted.count, "bill")) due")
@@ -283,7 +286,7 @@ enum WeekLogic {
         let toPay = l.bills.filter { !$0.autoPays }.sorted { ($0.due, $0.name) < ($1.due, $1.name) }
         func pay(_ b: WeekLook.Bill) -> WeekStep {
             let more = toPay.count - 1
-            return WeekStep(area: "dues", title: "Pay \(b.name)", reason: (b.overdue ? "Overdue" : "Due \(weekday(b.due, s.calendar, wide: true))")
+            return WeekStep(area: "dues", title: "Pay \(b.name)", reason: (b.overdue ? "Overdue" : "Due \(weekday(b.due, s, wide: true))")
                 + (b.amount.map { " · \(rupees($0))" } ?? "") + (more > 0 ? " · \(more) more this week" : ""))
         }
         let pressing = toPay.first { $0.overdue || $0.due.timeIntervalSince(s.now) < 3 * 86400 }
@@ -315,9 +318,9 @@ enum WeekLogic {
     static func rupees(_ v: Double) -> String { "₹" + grouped(Int(safe: v.rounded())) }
     private static func grouped(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "en_IN"))) }
 
-    private static func weekday(_ d: Date, _ calendar: Calendar, wide: Bool = false) -> String {
-        var style = Date.FormatStyle.dateTime.weekday(wide ? .wide : .abbreviated)
-        style.timeZone = calendar.timeZone
+    private static func weekday(_ d: Date, _ s: Span, wide: Bool = false) -> String {
+        var style = Date.FormatStyle(locale: s.locale).weekday(wide ? .wide : .abbreviated)
+        style.timeZone = s.calendar.timeZone
         return d.formatted(style)
     }
 }

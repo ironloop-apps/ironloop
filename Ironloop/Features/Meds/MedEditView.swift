@@ -281,14 +281,14 @@ struct MedEditView: View {
                   let new = times.first(where: { at($0.key) == time }).flatMap({ at($0.value) }) else { return nil }
             return day == today || !DoseWindow.isMissed(new, at: now) ? new : nil
         }
-        target.doseStock = target.doseStock.retimed(moved)
+        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
+        target.save(target.doseStock(old: DoseLog.old(logs, undos)).retimed(moved))
         for log in logs {
             guard let new = moved(log.slot) else { continue }
             log.slot = new
             // It came off the stock under its old time; under the new one it must not again.
             if log.takenAt != nil { log.loggedAt = nil }
         }
-        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         for undo in undos {
             if let new = moved(undo.slot) { undo.slot = new }
         }

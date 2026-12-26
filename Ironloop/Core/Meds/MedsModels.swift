@@ -57,22 +57,15 @@ final class Medication {
     }
 
     /// The number left with the doses taken off it, by their times here.
-    var doseStock: DoseStock {
-        get {
-            let kept = DoseStock(left: stock, saved: stockDoses)
-            guard let zone, zone == DayZone.current else { return kept.renamed { DayZone.slot($0, zone: zone, made: createdAt) } }
-            return kept
-        }
-        set {
-            // One that reads as the same dose stays as it was written.
-            var written: [Date: Date] = [:]
-            if let zone, zone != DayZone.current {
-                _ = DoseStock(left: stock, saved: stockDoses).renamed { written[DayZone.here($0, from: zone)] = $0; return $0 }
-            }
-            zone = datesIn ?? DayZone.current
-            stock = newValue.left
-            stockDoses = newValue.renamed { written[$0] ?? DayZone.there($0, in: zone) }.saved
-        }
+    /// - Parameter old: see `DoseLog.old`.
+    func doseStock(old: [Int: Date]) -> DoseStock {
+        DoseStock(left: stock, saved: stockDoses).renamed { old[DoseStock.slot($0)] ?? DayZone.slot($0, zone: zone, made: createdAt) }
+    }
+
+    func save(_ new: DoseStock) {
+        zone = datesIn ?? DayZone.current
+        stock = new.left
+        stockDoses = new.renamed { DayZone.there($0, in: zone) }.saved
     }
 }
 
@@ -110,6 +103,13 @@ final class DoseLog {
     static let zones: TimeInterval = 2 * 86_400
 
     var mark: DoseMark { DoseMark(takenAt: takenAt, skipped: skipped, loggedAt: loggedAt) }
+
+    /// Doses from before their zone was kept, by the moment that was written. The stock notes that same moment, and the
+    /// medicine may have a zone by now, so there they are looked up.
+    static func old(_ logs: [DoseLog], _ undos: [DoseUndo]) -> [Int: Date] {
+        Dictionary(logs.filter { $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }
+            + undos.filter { $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }, uniquingKeysWith: { a, _ in a })
+    }
 
     /// The logs that no later undo covers. A copy of an undone dose can still come in from another
     /// device, and is there until `DoseSync.settle` clears it.
@@ -209,12 +209,14 @@ enum DoseSync {
         }
         var low: [String] = []
         if imported {
-            let before = seen
+            let before = seen, old = Dictionary(grouping: logs.filter { $0.zone == nil }, by: \.medicationID)
+            let oldUndos = Dictionary(grouping: undos.filter { $0.zone == nil }, by: \.medicationID)
             for med in (try? context.fetch(FetchDescriptor<Medication>())) ?? [] {
                 // Not only what is corrected here: the other device may have done that first.
                 let had = before[med.id.uuidString] ?? med.stock
-                if let new = med.doseStock.corrected(doses[med.id] ?? [:], units: med.unitsPerDose, since: since) {
-                    note(new, on: med)
+                let stock = med.doseStock(old: DoseLog.old(old[med.id] ?? [], oldUndos[med.id] ?? []))
+                if let new = stock.corrected(doses[med.id] ?? [:], units: med.unitsPerDose, since: since) {
+                    note(new, was: stock, on: med)
                     changed = true
                 }
                 if med.wentLow(from: had) { low.append(med.name) }
@@ -253,38 +255,40 @@ enum DoseSync {
         return !(marks.drop.isEmpty && marks.add.isEmpty && times.drop.isEmpty && times.add.isEmpty)
     }
 
-    /// Every dose of a medicine the stock may still follow.
-    private static func doses(of med: Medication, from: Date, context: ModelContext) -> [Date: DoseRecords] {
+    /// The stock, and every dose of a medicine it may still follow.
+    private static func stock(of med: Medication, from: Date, context: ModelContext) -> (now: DoseStock, doses: [Date: DoseRecords]) {
         let id = med.id, from = from.addingTimeInterval(-DoseLog.zones)
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         var out: [Date: DoseRecords] = [:]
         for l in logs { out[l.slot, default: DoseRecords()].marks.append(l.mark) }
         for u in undos { out[u.slot, default: DoseRecords()].undos.append(u.at) }
-        return out
+        return (med.doseStock(old: DoseLog.old(logs, undos)), out)
     }
 
     /// The stock after one tap. Before the records themselves are changed.
     static func moveStock(of med: Medication, at time: Date, from before: DoseRecords, to after: DoseRecords, now: Date, context: ModelContext) {
         guard med.stock != nil else { return }
-        let since = window(now)
-        note(med.doseStock.moved(at: time, from: before, to: after, others: doses(of: med, from: since, context: context),
-                                 units: med.unitsPerDose, since: since), on: med)
+        // The dose itself too, when it is an old one.
+        let since = window(now), (stock, doses) = stock(of: med, from: min(since, time), context: context)
+        note(stock.moved(at: time, from: before, to: after, others: doses, units: med.unitsPerDose, since: since), was: stock, on: med)
     }
 
     /// You counted them yourself: everything taken until now is already off that number.
     static func stockCounted(_ stock: Int?, of med: Medication, now: Date = .now, context: ModelContext) {
-        note(DoseStock(left: stock).settled(doses(of: med, from: window(now), context: context), units: med.unitsPerDose, since: window(now)), on: med)
+        let (was, doses) = self.stock(of: med, from: window(now), context: context)
+        note(DoseStock(left: stock).settled(doses, units: med.unitsPerDose, since: window(now)), was: was, on: med)
     }
 
     static func refill(_ med: Medication, by added: Int, now: Date = .now, context: ModelContext) {
-        note(med.doseStock.refilled(by: added, doses(of: med, from: window(now), context: context), units: med.unitsPerDose, since: window(now)), on: med)
+        let (stock, doses) = stock(of: med, from: window(now), context: context)
+        note(stock.refilled(by: added, doses, units: med.unitsPerDose, since: window(now)), was: stock, on: med)
     }
 
-    private static func note(_ new: DoseStock, on med: Medication) {
+    private static func note(_ new: DoseStock, was: DoseStock, on med: Medication) {
         defer { saw(med) }
-        guard new != med.doseStock else { return }
-        med.doseStock = new
+        guard new != was else { return }
+        med.save(new)
     }
 
     private static let seenKey = "meds.stockSeen"

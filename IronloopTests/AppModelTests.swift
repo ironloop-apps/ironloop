@@ -201,6 +201,24 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertTrue(DoseLog.standing(context: context).isEmpty)
     }
 
+    /// Updated while away, so where the old doses were taken wasn't known when the medicine was saved again. Then it is.
+    func testTheStockFindsAnOldDoseWhereverItWasNoted() throws {
+        let box = try container(), context = box.mainContext, time = india(11, 9)
+        let med = Medication(name: "Aspirin")
+        (med.stock, med.stockDoses, med.createdAt) = (9, "\(DoseStock.slot(time)):1", india(1))
+        let log = DoseLog(medicationID: med.id, scheduledFor: time, takenAt: time, loggedAt: time)
+        log.zone = nil
+        context.insert(med)
+        context.insert(log)
+        try context.save()
+        DayZone.remember(india.identifier, now: india(12))
+        XCTAssertEqual(log.slot, here(11, 9))
+        DoseSync.settle(context: context, imported: true, now: here(11, 12))
+        XCTAssertEqual(med.stock, 9, "not taken off again")
+        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: here(11, 9), when: here(11, 12), context: context))
+        XCTAssertEqual(med.stock, 10)
+    }
+
     /// A file from the version before, opened by this one: at home nothing changes, and later, away, it is all still on
     /// its day. A restored backup is opened the same way.
     func testAnOldFileKeepsItsDays() throws {

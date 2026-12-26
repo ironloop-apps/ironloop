@@ -37,7 +37,7 @@ final class RestTimer {
         if self.sessionID == sessionID, let ends, ends > .now { return }
         loadFromDefaults()
         if self.sessionID == sessionID, let ends, ends <= .now {
-            clear()
+            clear(for: sessionID)
         }
     }
 
@@ -57,10 +57,10 @@ final class RestTimer {
         start(for: sessionID, until: newEnd, workout: workoutTitle, next: nextLabel)
     }
 
-    func addTimeFromIntent(seconds: Int) {
+    /// From the Lock Screen, where iOS may have started the app only for this: it is all done when this returns.
+    func addTimeFromIntent(seconds: Int) async {
         if ends == nil { loadFromDefaults() }
-        let liveActivity = Activity<RestAttributes>.activities.first(where: { $0.activityState == .active })
-            ?? Activity<RestAttributes>.activities.first
+        let liveActivity = RestLive.running
         let currentEnd = ends ?? liveActivity?.content.state.ends
         guard let newEnd = RestTimerLogic.adjusted(end: currentEnd, by: seconds, now: .now) else { return }
         let workout = liveActivity?.attributes.workout ?? workoutTitle
@@ -71,9 +71,26 @@ final class RestTimer {
         persist()
         RestNotifier.schedule(at: newEnd)
         RestLive.start(ends: newEnd, workout: workout, next: next)
+        await settle()
     }
 
-    func clear() {
+    func skipFromIntent() async {
+        clear()
+        await settle()
+    }
+
+    private func settle() async {
+        await PendingReminders.settle()
+        await RestLive.settle()
+    }
+
+    /// The rest of this workout is over. Saving an earlier one leaves the rest of the one going on alone.
+    func clear(for sessionID: UUID) {
+        guard self.sessionID == nil || self.sessionID == sessionID else { return }
+        clear()
+    }
+
+    private func clear() {
         ends = nil
         sessionID = nil
         UserDefaults.standard.removeObject(forKey: Self.restKey)
@@ -114,6 +131,28 @@ final class RestTimer {
     }
 }
 
+/// The exercises put off in each workout still going on, on this device.
+@MainActor
+@Observable
+final class PutOffExercises {
+    static let shared = PutOffExercises()
+    private static let key = "gym.putOff"
+
+    private var all: [String: [String]]
+
+    private init() {
+        all = UserDefaults.standard.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
+    }
+
+    func ids(of session: UUID) -> [String] { all[session.uuidString] ?? [] }
+
+    func set(_ ids: [String], of session: UUID) {
+        guard ids != self.ids(of: session) else { return }
+        all[session.uuidString] = ids.isEmpty ? nil : ids
+        if all.isEmpty { UserDefaults.standard.removeObject(forKey: Self.key) } else { UserDefaults.standard.set(all, forKey: Self.key) }
+    }
+}
+
 /// Logs a session set by set, with a rest timer after each completed set. Exercises and sets
 /// can be added, swapped or removed while you train.
 struct WorkoutView: View {
@@ -136,10 +175,11 @@ struct WorkoutView: View {
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var phase
     @Query(sort: \WorkoutDay.order) private var days: [WorkoutDay]
     private var restTimer: RestTimer { .shared }
+    private var putOff: PutOffExercises { .shared }
     private var restEnds: Date? { restTimer.ends(for: session.id) }
-    @State private var putOffIDs: [String] = []
     @State private var guide: Exercise?
     @ObservedObject private var modals = ModalState.shared
     @State private var confirmFinishToolbar = false
@@ -185,7 +225,7 @@ struct WorkoutView: View {
                     .safeAreaInset(edge: .bottom) {
                         if let restEnds {
                             RestBanner(ends: restEnds, next: upNext, tint: tint,
-                                       onAdjust: { adjustRest(by: $0) }) { restTimer.clear() }
+                                       onAdjust: { adjustRest(by: $0) }) { restTimer.clear(for: session.id) }
                                 .tint(tint)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -210,6 +250,10 @@ struct WorkoutView: View {
                     }
                     .onAppear { if isEditing, healthBefore == nil { healthBefore = healthItem } }
             ))
+        }
+        // Weights and reps changed since the last tick are safe too when iOS closes the app.
+        .onChange(of: phase) { _, now in
+            if now != .active { try? context.save() }
         }
     }
 
@@ -250,7 +294,7 @@ struct WorkoutView: View {
                                 guard completed, !isAfterTheFact else { return }
                                 if session.sets.allSatisfy(\.done) {
                                     // Last set of the workout: no rest needed, offer to finish.
-                                    restTimer.clear()
+                                    restTimer.clear(for: session.id)
                                     alertFinish = true
                                 } else {
                                     startRest(slot.restSeconds)
@@ -573,6 +617,12 @@ struct WorkoutView: View {
         session.sets(for: id).contains { !$0.done }
     }
 
+    /// Kept with the workout: closed and opened again, what you put off is still there to take back.
+    private var putOffIDs: [String] {
+        get { putOff.ids(of: session.id) }
+        nonmutating set { putOff.set(newValue, of: session.id) }
+    }
+
     private var visiblePutOffIDs: [String] {
         ExerciseOrder.visiblePutOff(putOffIDs, currentID: currentID, isPending: setsPending)
     }
@@ -725,7 +775,7 @@ struct WorkoutView: View {
         try? context.save()
         StaleWorkout.settled(id: session.id)
         if let item = healthItem { HealthWorkouts.save(item) }
-        restTimer.clear()
+        restTimer.clear(for: session.id)
         dismiss()
     }
 
@@ -769,7 +819,7 @@ struct WorkoutView: View {
         }
         session.startedAt = .now
         putOffIDs = []
-        restTimer.clear()
+        restTimer.clear(for: session.id)
         StaleWorkout.recordInitial(session)
         try? context.save()
     }
@@ -795,9 +845,9 @@ struct WorkoutView: View {
         // A finished workout may have been saved to Apple Health; take it out there too.
         if session.isFinished { HealthWorkouts.remove(id: session.id) }
         StaleWorkout.settled(id: session.id)
+        restTimer.clear(for: session.id)
         context.delete(session)
         try? context.save()
-        restTimer.clear()
         dismiss()
     }
 }
@@ -1202,6 +1252,12 @@ private struct SetRow: View {
                 } else {
                     repeatTask?.cancel()
                     repeatTask = nil
+                    // Let go beside the button: there is no tap to end the hold, and the next one counts.
+                    guard didRepeat else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(100))
+                        if repeatTask == nil { didRepeat = false }
+                    }
                 }
             })
             .onDisappear {
@@ -1569,7 +1625,6 @@ private struct RestBanner: View {
                         .accessibilityIdentifier("rest.more")
                 }
                 Button(left > 0 ? "Skip" : "Done") {
-                    RestNotifier.cancel()
                     onDone()
                 }
                 .buttonStyle(.borderedProminent)

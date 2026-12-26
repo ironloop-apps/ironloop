@@ -100,6 +100,9 @@ enum PendingReminders {
         }
     }
 
+    /// Until every swap asked for so far is with iOS.
+    static func settle() async { await queue?.value }
+
     private static func enqueue(hold: BackgroundHold, _ work: @escaping @MainActor () async -> Void) {
         let previous = queue
         queue = Task { @MainActor in

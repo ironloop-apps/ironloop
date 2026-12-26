@@ -358,6 +358,7 @@ extension StaleWorkout {
     static func settled(id: UUID) {
         openedHere.remove(id.uuidString)
         clearInitial(id: id)
+        PutOffExercises.shared.set([], of: id)
     }
 
     /// Workouts done here that another device has finished meanwhile.
@@ -369,7 +370,7 @@ extension StaleWorkout {
             let session = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == id })))?.first
             if let session, !session.isFinished || session.id == onScreen { continue }
             openedHere.remove(key)
-            clearInitial(id: id)
+            settled(id: id)
             if let session { out.append(session) }
         }
         return out

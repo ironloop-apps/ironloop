@@ -28,6 +28,7 @@ struct SwapExerciseSheet: View {
     private var searchResults: [Exercise] {
         let q = search.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
+        let familiar = self.familiar
         return ExerciseLibrary.all
             .filter { $0.id != exerciseID && !used.contains($0.id) && $0.matches(q) }
             .sorted { (familiar[$0.id] ?? 0) > (familiar[$1.id] ?? 0) }

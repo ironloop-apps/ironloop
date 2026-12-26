@@ -148,9 +148,7 @@ struct RestAddTimeIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         #if !WIDGET_EXTENSION
-        await MainActor.run {
-            RestTimer.shared.addTimeFromIntent(seconds: seconds)
-        }
+        await RestTimer.shared.addTimeFromIntent(seconds: seconds)
         #endif
         return .result()
     }
@@ -165,9 +163,7 @@ struct RestSkipIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         #if !WIDGET_EXTENSION
-        await MainActor.run {
-            RestTimer.shared.clear()
-        }
+        await RestTimer.shared.skipFromIntent()
         #endif
         return .result()
     }

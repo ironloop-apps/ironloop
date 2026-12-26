@@ -11,8 +11,23 @@ final class GymViewState {
     var minutesCap: Int?
     /// Exercises swapped for today's workout before starting, keyed by the plan slot's exercise id.
     var swapped: [String: String] = [:]
+    private var day = Calendar.current.startOfDay(for: .now)
 
     private init() {}
+
+    func reset() {
+        chosenDayID = nil
+        minutesCap = nil
+        swapped = [:]
+    }
+
+    /// What you chose was for that day only.
+    func turned(to now: Date) {
+        let today = Calendar.current.startOfDay(for: now)
+        guard today != day else { return }
+        day = today
+        reset()
+    }
 }
 
 private enum GymRoute: Hashable {
@@ -161,11 +176,8 @@ struct GymView: View {
             minutesCap = nil
             swapped = [:]
         }
-        .fullScreenCover(item: $open, onDismiss: {
-            chosenDayID = nil
-            minutesCap = nil
-            swapped = [:]
-        }) { item in
+        .onChange(of: DayClock.shared.now, initial: true) { _, now in viewState.turned(to: now) }
+        .fullScreenCover(item: $open, onDismiss: { viewState.reset() }) { item in
             WorkoutView(session: item.session, history: history, past: item.past)
         }
         .sheet(item: Binding(get: { swappingID.map(SwapTarget.init) }, set: { swappingID = $0?.id })) { target in
@@ -240,7 +252,12 @@ struct GymView: View {
                         .accessibilityIdentifier("gym.pickReason")
                 }
             }
-            if unfinished == nil { dayChips }
+            if unfinished == nil {
+                VStack(alignment: .leading, spacing: 10) {
+                    if plan.count > 1 { dayChips }
+                    dayTools
+                }
+            }
             HStack(spacing: 10) {
                 Button {
                     active = unfinished ?? start(todayDay)
@@ -285,18 +302,6 @@ struct GymView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    Button { openFocus() } label: {
-                        Label("Pick muscles", systemImage: "slider.horizontal.3")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(.white.opacity(0.22), in: Capsule())
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("gym.focus")
-                    timeChip
                     ForEach(Array(plan.enumerated()), id: \.element.id) { i, day in
                         let selected = day.id == nextDay?.id
                         Button {
@@ -325,9 +330,32 @@ struct GymView: View {
         }
     }
 
+    /// What changes today's day, below the days themselves: side by side, or one under the other when that is too wide.
+    private var dayTools: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) { focusTool; timeTool }
+            VStack(alignment: .leading, spacing: 4) { focusTool; timeTool }
+        }
+    }
+
+    private var focusTool: some View {
+        Button { openFocus() } label: { toolLabel("Pick muscles", "slider.horizontal.3") }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gym.focus")
+    }
+
+    private func toolLabel(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+            .foregroundStyle(.white)
+    }
+
     /// "Short on time?": cuts today's day to fit, keeping what's waited longest.
     @ViewBuilder
-    private var timeChip: some View {
+    private var timeTool: some View {
         if let day = effectiveNextDay, !day.slots.isEmpty, !GymCoach.shorterLengths(for: day).isEmpty {
             Menu {
                 Picker("Time you have", selection: $viewState.minutesCap) {
@@ -337,13 +365,7 @@ struct GymView: View {
                     }
                 }
             } label: {
-                Label(minutesCap.map { "\($0) min" } ?? "Short on time?", systemImage: "clock")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(minutesCap != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.22)), in: Capsule())
-                    .foregroundStyle(minutesCap != nil ? AnyShapeStyle(tint) : AnyShapeStyle(.white))
+                toolLabel(minutesCap.map { "\($0) min today" } ?? "Short on time?", minutesCap == nil ? "clock" : "clock.fill")
             }
             .accessibilityLabel(minutesCap.map { "Time you have: \($0) minutes" } ?? "Short on time?")
             .accessibilityIdentifier("gym.time")

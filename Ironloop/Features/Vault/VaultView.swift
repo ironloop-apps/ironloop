@@ -30,7 +30,7 @@ struct VaultView: View {
                     .searchable(text: shownSearch, isPresented: $searching, prompt: "Name, number or note")
                     .searchKeyboardStaysDown()
                     // The keyboard learns nothing from it.
-                    .autocorrectionDisabled()
+                    .keepsTypingPrivate()
                     .textInputAutocapitalization(.never)
             } else {
                 locked

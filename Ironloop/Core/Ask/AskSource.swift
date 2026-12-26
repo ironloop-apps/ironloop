@@ -77,22 +77,22 @@ enum AskSource {
         for (i, m) in meds.enumerated() {
             let times = m.times.sorted().map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }.joined(separator: ", ")
             let days = m.weekdays.isEmpty ? "every day" : "on " + m.weekdays.map { cal.shortWeekdaySymbols[max(0, min(6, $0 - 1))] }.joined(separator: ", ")
-            var t = "Medicine \(m.name) \(m.dose), \(days) at \(times), \(m.isActive ? "current" : "stopped"), since \(AskStamp.day(m.startDate))"
-            if let e = m.endDate { t += ", until \(AskStamp.day(e))" }
+            var t = "Medicine \(m.name) \(m.dose), \(days) at \(times), \(m.isActive ? "current" : "stopped"), since \(AskStamp.day(m.schedule.start))"
+            if let e = m.lastDay { t += ", until \(AskStamp.day(e))" }
             if let s = m.stock { t += ", \(s) left" }
             if !m.instructions.isEmpty { t += ". \(m.instructions)" }
             add("med\(i)", "meds", nil, t)
         }
         let doses = SyncLogic.single(DoseLog.standing(all(FetchDescriptor<DoseLog>(sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])),
                                                       all(FetchDescriptor<DoseUndo>())),
-                                     key: { ReminderPlan.doseKey($0.medicationID, $0.scheduledFor) },
+                                     key: { ReminderPlan.doseKey($0.medicationID, $0.slot) },
                                      score: { SyncLogic.doseScore(taken: $0.takenAt != nil, skipped: $0.skipped) })
         for (i, d) in doses.prefix(1500).enumerated() {
             guard let n = names[d.medicationID] else { continue }
             if let at = d.takenAt {
-                add("dose\(i)", "meds", at, "Took \(n) (due \(AskStamp.time(d.scheduledFor)))")
+                add("dose\(i)", "meds", at, "Took \(n) (due \(AskStamp.time(d.slot)))")
             } else if d.skipped {
-                add("dose\(i)", "meds", d.scheduledFor, "Skipped \(n)")
+                add("dose\(i)", "meds", d.slot, "Skipped \(n)")
             }
         }
 

@@ -50,6 +50,7 @@ enum WidgetSync {
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)
         var s = WidgetSnapshot(made: now)
+        s.zone = DayZone.current
 
         // Meds: the next week of doses, as on the Meds screen, so the widget stays right if the app isn't opened for days.
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
@@ -61,7 +62,7 @@ enum WidgetSync {
         for day in (-1..<WidgetSnapshot.horizonDays).compactMap({ cal.date(byAdding: .day, value: $0, to: today) }) {
             for m in meds {
                 for t in m.schedule.doses(on: day) where t >= m.createdAt.addingTimeInterval(-60) && (t >= today || t > lastNight) {
-                    let log = DoseLog.counting(logs.filter { $0.medicationID == m.id && $0.scheduledFor == t })
+                    let log = DoseLog.counting(logs.filter { $0.medicationID == m.id && $0.slot == t })
                     s.doses.append(.init(medID: m.id, name: m.name, amount: m.dose, time: t,
                                          taken: log?.takenAt != nil, skipped: log?.skipped ?? false))
                 }
@@ -176,7 +177,7 @@ enum WidgetSync {
         let logs = DoseLog.standing(from: HomeReads.dosesFrom(now), context: ctx)
         var marked: [MedLogic.Marked] = [], missed: [MedLogic.Marked] = []
         func logged(_ med: Medication, _ t: Date) -> Bool {
-            logs.contains { $0.medicationID == med.id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
+            logs.contains { $0.medicationID == med.id && $0.slot == t && ($0.takenAt != nil || $0.skipped) }
         }
         for med in meds {
             missed += med.schedule.doses(on: now)

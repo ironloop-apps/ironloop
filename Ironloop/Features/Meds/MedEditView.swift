@@ -203,7 +203,7 @@ struct MedEditView: View {
             everyDay = med.weekdays.isEmpty
             weekdays = Set(med.weekdays)
             hasEnd = med.endDate != nil
-            endDate = med.endDate ?? endDate
+            endDate = med.lastDay ?? endDate
             trackStock = med.stock != nil
             stock = med.stock ?? 30
             loadedStock = med.stock
@@ -250,7 +250,7 @@ struct MedEditView: View {
             target.times = newTimes
         }
         if edits.changed(\.everyDay) || edits.changed(\.weekdays) { target.weekdays = everyDay ? [] : weekdays.sorted() }
-        if edits.changed(\.hasEnd) || edits.changed(\.endDay) { target.endDate = hasEnd ? endDate : nil }
+        if edits.changed(\.hasEnd) || edits.changed(\.endDay) { target.lastDay = hasEnd ? endDate : nil }
         // Untouched, it stays what it is now: a dose may have been taken from the lock screen meanwhile.
         if edits.changed(\.trackStock) || edits.changed(\.stock) {
             if !trackStock {
@@ -272,8 +272,8 @@ struct MedEditView: View {
         let times = MedLogic.movedTimes(from: target.times, to: newTimes)
         guard !times.isEmpty else { return }
         let id = target.id, cal = Calendar.current, now = Date(), today = cal.startOfDay(for: now)
-        let yesterday = cal.date(byAdding: .day, value: -1, to: today) ?? today
-        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= yesterday }))) ?? []
+        let yesterday = cal.date(byAdding: .day, value: -1, to: today) ?? today, from = yesterday.addingTimeInterval(-DoseLog.zones)
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         func moved(_ time: Date) -> Date? {
             let day = cal.startOfDay(for: time)
             func at(_ minutes: Int) -> Date? { cal.clock(minutes, on: day) }
@@ -281,16 +281,16 @@ struct MedEditView: View {
                   let new = times.first(where: { at($0.key) == time }).flatMap({ at($0.value) }) else { return nil }
             return day == today || !DoseWindow.isMissed(new, at: now) ? new : nil
         }
-        target.stockDoses = target.doseStock.retimed(moved).saved
+        target.doseStock = target.doseStock.retimed(moved)
         for log in logs {
-            guard let new = moved(log.scheduledFor) else { continue }
-            log.scheduledFor = new
+            guard let new = moved(log.slot) else { continue }
+            log.slot = new
             // It came off the stock under its old time; under the new one it must not again.
             if log.takenAt != nil { log.loggedAt = nil }
         }
-        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= yesterday }))) ?? []
+        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         for undo in undos {
-            if let new = moved(undo.scheduledFor) { undo.scheduledFor = new }
+            if let new = moved(undo.slot) { undo.slot = new }
         }
     }
 

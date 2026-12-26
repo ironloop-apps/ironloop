@@ -25,12 +25,15 @@ final class Medication {
     var refillWarnDays: Int = 5
     var isActive: Bool = true
     var createdAt: Date = Date()
+    /// Where `startDate`, `endDate` and `stockDoses` were written, see `DayZone`. Nil from older versions.
+    var zone: String?
 
     init(name: String, dose: String = "", form: MedForm = .tablet, times: [Int] = [9 * 60]) {
         self.name = name
         self.dose = dose
         self.formRaw = form.rawValue
         self.times = times.sorted()
+        self.zone = DayZone.current
     }
 
     var form: MedForm {
@@ -39,7 +42,37 @@ final class Medication {
     }
 
     var schedule: MedSchedule {
-        MedSchedule(times: times, weekdays: weekdays, start: startDate, end: endDate)
+        MedSchedule(times: times, weekdays: weekdays, start: DayZone.here(startDate, from: datesIn), end: lastDay)
+    }
+
+    private var datesIn: String? { zone ?? DayZone.remembered(before: createdAt) }
+
+    /// The last day of the course, as that day here.
+    var lastDay: Date? {
+        get { endDate.map { DayZone.here($0, from: datesIn) } }
+        set {
+            zone = datesIn ?? DayZone.current
+            endDate = newValue.map { DayZone.there($0, in: zone) }
+        }
+    }
+
+    /// The number left with the doses taken off it, by their times here.
+    var doseStock: DoseStock {
+        get {
+            let kept = DoseStock(left: stock, saved: stockDoses)
+            guard let zone, zone == DayZone.current else { return kept.renamed { DayZone.slot($0, zone: zone, made: createdAt) } }
+            return kept
+        }
+        set {
+            // One that reads as the same dose stays as it was written.
+            var written: [Date: Date] = [:]
+            if let zone, zone != DayZone.current {
+                _ = DoseStock(left: stock, saved: stockDoses).renamed { written[DayZone.here($0, from: zone)] = $0; return $0 }
+            }
+            zone = datesIn ?? DayZone.current
+            stock = newValue.left
+            stockDoses = newValue.renamed { written[$0] ?? DayZone.there($0, in: zone) }.saved
+        }
     }
 }
 
@@ -54,6 +87,8 @@ final class DoseLog {
     var skipped: Bool = false
     /// When it was logged, see `DoseMark`. Optional: records from older versions have none.
     var loggedAt: Date?
+    /// Where `scheduledFor` was written, see `DayZone`. Nil from older versions.
+    var zone: String?
 
     init(medicationID: UUID, scheduledFor: Date, takenAt: Date? = nil, skipped: Bool = false, loggedAt: Date? = nil) {
         self.medicationID = medicationID
@@ -61,7 +96,18 @@ final class DoseLog {
         self.takenAt = takenAt
         self.skipped = skipped
         self.loggedAt = loggedAt
+        self.zone = DayZone.current
     }
+
+    /// The day and time the dose was planned for, as they are here. Never `scheduledFor` itself, which is only the
+    /// moment that was in the time zone it was logged in.
+    var slot: Date {
+        get { DayZone.slot(scheduledFor, zone: zone, made: loggedAt ?? takenAt) }
+        set { (scheduledFor, zone) = (newValue, DayZone.current) }
+    }
+
+    /// How far a dose can be from its moment in another time zone, for reading enough of them.
+    static let zones: TimeInterval = 2 * 86_400
 
     var mark: DoseMark { DoseMark(takenAt: takenAt, skipped: skipped, loggedAt: loggedAt) }
 
@@ -69,10 +115,10 @@ final class DoseLog {
     /// device, and is there until `DoseSync.settle` clears it.
     static func standing(_ logs: [DoseLog], _ undos: [DoseUndo]) -> [DoseLog] {
         guard !undos.isEmpty else { return logs }
-        let undone = Dictionary(undos.map { (DoseSlot(med: $0.medicationID, time: $0.scheduledFor), $0.at) }, uniquingKeysWith: max)
+        let undone = Dictionary(undos.map { (DoseSlot(med: $0.medicationID, time: $0.slot), $0.at) }, uniquingKeysWith: max)
         return logs.filter { log in
             // Hardly any dose was undone.
-            guard let at = undone[DoseSlot(med: log.medicationID, time: log.scheduledFor)] else { return true }
+            guard let at = undone[DoseSlot(med: log.medicationID, time: log.slot)] else { return true }
             return log.mark.stands(undone: at)
         }
     }
@@ -80,9 +126,19 @@ final class DoseLog {
     /// The standing logs of doses scheduled from `from` on, latest first.
     @MainActor
     static func standing(from: Date = .distantPast, context: ModelContext) -> [DoseLog] {
-        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from },
-                                                                sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)]))) ?? []
-        return standing(logs, (try? context.fetch(FetchDescriptor<DoseUndo>())) ?? [])
+        let least = from.addingTimeInterval(-zones)
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= least }))) ?? []
+        let sorted = logs.map { ($0, $0.slot) }.filter { $0.1 >= from }.sorted { $0.1 > $1.1 }.map(\.0)
+        return standing(sorted, (try? context.fetch(FetchDescriptor<DoseUndo>())) ?? [])
+    }
+
+    /// Every record of one dose, and every undo of it.
+    @MainActor
+    static func records(of med: UUID, at slot: Date, context: ModelContext) -> (logs: [DoseLog], undos: [DoseUndo]) {
+        let from = slot.addingTimeInterval(-zones), to = slot.addingTimeInterval(zones)
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == med && $0.scheduledFor >= from && $0.scheduledFor <= to }))) ?? []
+        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == med && $0.scheduledFor >= from && $0.scheduledFor <= to }))) ?? []
+        return (logs.filter { $0.slot == slot }, undos.filter { $0.slot == slot })
     }
 
     /// The record that counts out of all those of one dose, see `SyncLogic.dose`.
@@ -99,11 +155,20 @@ final class DoseUndo {
     var medicationID: UUID = UUID()
     var scheduledFor: Date = Date()
     var at: Date = Date()
+    /// Where `scheduledFor` was written, see `DayZone`. Nil from older versions.
+    var zone: String?
 
     init(medicationID: UUID, scheduledFor: Date, at: Date) {
         self.medicationID = medicationID
         self.scheduledFor = scheduledFor
         self.at = at
+        self.zone = DayZone.current
+    }
+
+    /// As `DoseLog.slot`.
+    var slot: Date {
+        get { DayZone.slot(scheduledFor, zone: zone, made: at) }
+        set { (scheduledFor, zone) = (newValue, DayZone.current) }
     }
 }
 
@@ -131,10 +196,10 @@ enum DoseSync {
             return
         }
 
-        let since = window(now), from = min(since, undos.map(\.scheduledFor).min() ?? since)
+        let since = window(now), from = min(since, undos.map(\.slot).min() ?? since).addingTimeInterval(-DoseLog.zones)
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from }))) ?? []
-        let logsBySlot = Dictionary(grouping: logs) { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }
-        let undosBySlot = Dictionary(grouping: undos) { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }
+        let logsBySlot = Dictionary(grouping: logs) { DoseSlot(med: $0.medicationID, time: $0.slot) }
+        let undosBySlot = Dictionary(grouping: undos) { DoseSlot(med: $0.medicationID, time: $0.slot) }
         var doses: [UUID: [Date: DoseRecords]] = [:]
         for slot in Set(logsBySlot.keys).union(undosBySlot.keys) {
             let l = logsBySlot[slot] ?? [], u = undosBySlot[slot] ?? []
@@ -164,9 +229,10 @@ enum DoseSync {
 
     /// Leaves one record where both devices logged the same dose. Returns how many it removed.
     static func oneCopy(since: Date, context: ModelContext) -> Int {
-        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= since }))) ?? []
+        let from = since.addingTimeInterval(-DoseLog.zones)
+        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from }))) ?? []
         var removed = 0
-        for (slot, copies) in Dictionary(grouping: logs, by: { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }) where copies.count > 1 {
+        for (slot, copies) in Dictionary(grouping: logs, by: { DoseSlot(med: $0.medicationID, time: $0.slot) }) where copies.count > 1 {
             let kept = DoseRecords(marks: copies.map(\.mark)).oneCopy()
             replace(copies, [], with: kept, slot: slot, context: context)
             removed += copies.count - kept.marks.count
@@ -189,12 +255,12 @@ enum DoseSync {
 
     /// Every dose of a medicine the stock may still follow.
     private static func doses(of med: Medication, from: Date, context: ModelContext) -> [Date: DoseRecords] {
-        let id = med.id
+        let id = med.id, from = from.addingTimeInterval(-DoseLog.zones)
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= from }))) ?? []
         var out: [Date: DoseRecords] = [:]
-        for l in logs { out[l.scheduledFor, default: DoseRecords()].marks.append(l.mark) }
-        for u in undos { out[u.scheduledFor, default: DoseRecords()].undos.append(u.at) }
+        for l in logs { out[l.slot, default: DoseRecords()].marks.append(l.mark) }
+        for u in undos { out[u.slot, default: DoseRecords()].undos.append(u.at) }
         return out
     }
 
@@ -218,8 +284,7 @@ enum DoseSync {
     private static func note(_ new: DoseStock, on med: Medication) {
         defer { saw(med) }
         guard new != med.doseStock else { return }
-        med.stock = new.left
-        med.stockDoses = new.saved
+        med.doseStock = new
     }
 
     private static let seenKey = "meds.stockSeen"
@@ -236,8 +301,6 @@ enum DoseSync {
 }
 
 extension Medication {
-    var doseStock: DoseStock { DoseStock(left: stock, saved: stockDoses) }
-
     /// Whether the stock has just come down to where you want to be warned.
     func wentLow(from before: Int?) -> Bool {
         MedLogic.wentLow(from: before, to: stock, unitsPerDose: unitsPerDose, dosesPerDay: schedule.dosesPerDay, warnDays: refillWarnDays)
@@ -251,7 +314,7 @@ extension MedLogic {
     static func closeEndedCourses(context: ModelContext, now: Date = .now) {
         let meds = (try? context.fetch(FetchDescriptor<Medication>())) ?? []
         var changed = false
-        for med in meds where med.isActive && canClose(end: med.endDate, now: now) {
+        for med in meds where med.isActive && canClose(end: med.lastDay, now: now) {
             med.isActive = false
             changed = true
         }

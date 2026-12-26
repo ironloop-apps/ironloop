@@ -73,10 +73,10 @@ struct DoctorSummaryView: View {
         let cal = Calendar.current
         let days = 30
         let from = cal.date(byAdding: .day, value: -(days - 1), to: cal.startOfDay(for: now)) ?? now
-        let logs = DoseLog.standing(all(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= from })), all(FetchDescriptor<DoseUndo>()))
+        let logs = DoseLog.standing(all(HomeReads.doses(from: from)), all(FetchDescriptor<DoseUndo>()))
         let meds = all(FetchDescriptor<Medication>(sortBy: [SortDescriptor(\.name)]))
         // A course that has run its length counts as stopped even before the app has closed it.
-        func isCurrent(_ m: Medication) -> Bool { m.isActive && !MedLogic.courseEnded(end: m.endDate, now: now) }
+        func isCurrent(_ m: Medication) -> Bool { m.isActive && !MedLogic.courseEnded(end: m.lastDay, now: now) }
         let current = meds.filter(isCurrent).map { m -> DoctorSummary.Row in
             var parts = [m.dose, m.times.sorted().map(MedLogic.timeLabel(minutes:)).joined(separator: ", ")].filter { !$0.isEmpty }
             if !m.weekdays.isEmpty { parts.append("on " + m.weekdays.sorted().map { cal.shortWeekdaySymbols[max(0, min(6, $0 - 1))] }.joined(separator: ", ")) }
@@ -84,14 +84,14 @@ struct DoctorSummaryView: View {
             let doses = (0..<days).compactMap { cal.date(byAdding: .day, value: $0, to: from) }
                 .flatMap { m.schedule.doses(on: $0) }
                 .filter { $0 >= m.createdAt.addingTimeInterval(-60) }
-                .map { t in (scheduled: t, taken: logs.contains { $0.medicationID == m.id && $0.scheduledFor == t && $0.takenAt != nil }) }
+                .map { t in (scheduled: t, taken: logs.contains { $0.medicationID == m.id && $0.slot == t && $0.takenAt != nil }) }
             if let t = DoctorSummaryLogic.taken(doses, days: days, now: now) { parts.append(t) }
             return .init(name: m.name, detail: parts.joined(separator: " · "))
         }
         if !current.isEmpty { out.sections.append(.init(title: "Medicines now", rows: current)) }
         let half = now.addingTimeInterval(-180 * 86400)
-        let stopped = meds.filter { !isCurrent($0) && ($0.endDate ?? $0.createdAt) >= half }
-            .map { DoctorSummary.Row(name: $0.name, detail: [$0.dose, $0.endDate.map { "until \(DoctorSummaryLogic.day($0))" } ?? "stopped"].filter { !$0.isEmpty }.joined(separator: " · ")) }
+        let stopped = meds.filter { !isCurrent($0) && ($0.lastDay ?? $0.createdAt) >= half }
+            .map { DoctorSummary.Row(name: $0.name, detail: [$0.dose, $0.lastDay.map { "until \(DoctorSummaryLogic.day($0))" } ?? "stopped"].filter { !$0.isEmpty }.joined(separator: " · ")) }
         if !stopped.isEmpty { out.sections.append(.init(title: "Stopped in the last 6 months", rows: stopped)) }
 
         let body = DoctorSummaryLogic.body(all(FetchDescriptor<BodyReading>()).map { .init(kind: $0.kind, date: $0.date, value: $0.value, value2: $0.value2) }, days: 90, now: now)

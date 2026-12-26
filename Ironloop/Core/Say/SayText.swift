@@ -24,6 +24,16 @@ enum SayText {
 
     static func mark(_ d: Date, _ form: Form) -> String { "⟨\(form.rawValue)\(Int(safe: d.timeIntervalSince1970.rounded()))⟩" }
 
+    /// With the times of doses changed by `to`, and every other moment as it is.
+    static func moved(_ text: String, _ to: (Date) -> Date) -> String {
+        let start = "⟨\(Form.dose.rawValue)", parts = text.components(separatedBy: start)
+        guard parts.count > 1 else { return text }
+        return parts[0] + parts.dropFirst().map { part in
+            guard let end = part.firstIndex(of: "⟩"), let t = Double(part[..<end]) else { return start + part }
+            return mark(to(Date(timeIntervalSince1970: t)), .dose) + part[part.index(after: end)...]
+        }.joined()
+    }
+
     static func shown(_ text: String, now: Date = .now, calendar cal: Calendar = .current) -> String {
         guard text.contains("⟨") else { return text }
         var out = "", rest = Substring(text)

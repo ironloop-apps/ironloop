@@ -32,19 +32,6 @@ struct MedSchedule: Hashable {
     }
 }
 
-extension Calendar {
-    /// When the clock shows `minutes` after midnight on the day starting at `day`. A time the clock skips that night is
-    /// as long after midnight as it always is; one it shows twice is the first.
-    func clock(_ minutes: Int, on day: Date) -> Date? {
-        guard let at = date(byAdding: .minute, value: minutes, to: day) else { return nil }
-        let c = dateComponents([.hour, .minute], from: at)
-        // Any day but the two on which the clocks change.
-        if (c.hour ?? 0) * 60 + (c.minute ?? 0) == minutes { return at }
-        guard let shown = date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else { return at }
-        return component(.minute, from: shown) == minutes % 60 && component(.hour, from: shown) == minutes / 60 ? shown : at
-    }
-}
-
 enum DoseState: Equatable {
     case taken(Date)
     case skipped

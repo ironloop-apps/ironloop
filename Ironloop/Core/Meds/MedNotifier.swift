@@ -17,7 +17,7 @@ enum MedNotifier {
         content.threadIdentifier = "meds"
         content.categoryIdentifier = Reminders.medCategory
         // "med" is the first one (older reminders and snoozes only carry that); "meds" is all of them.
-        content.userInfo = ["med": meds.first?.uuidString ?? "", "meds": meds.map(\.uuidString), "slot": slot.timeIntervalSince1970]
+        content.userInfo = ["med": meds.first?.uuidString ?? "", "meds": meds.map(\.uuidString), "slot": slot.timeIntervalSince1970, "zone": DayZone.current]
         return content
     }
 
@@ -28,7 +28,7 @@ enum MedNotifier {
         guard DeviceSettings.remindersHere else { return Reminders.clearScheduled() }
         let meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         let logs = DoseLog.standing(from: ReminderPlan.loggedFrom(.now), context: context)
-        let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map { ReminderPlan.doseKey($0.medicationID, $0.scheduledFor) })
+        let logged = Set(logs.filter { $0.takenAt != nil || $0.skipped }.map { ReminderPlan.doseKey($0.medicationID, $0.slot) })
         let byID = Dictionary(meds.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let plan = ReminderPlan.meds(meds.map { .init(id: $0.id, schedule: $0.schedule, createdAt: $0.createdAt) },
                                      logged: logged, now: .now, budget: budget)
@@ -67,8 +67,8 @@ enum MedNotifier {
         // A snooze goes once every medicine it is about is logged, wherever that was done.
         let active = Set(byID.keys)
         PendingReminders.drop(prefix: "medsnooze-") { content in
-            guard let slot = content.userInfo["slot"] as? Double else { return false }
-            return ReminderPlan.snoozeSettled(meds: Reminders.Tap.medIDs(content.userInfo), slot: Date(timeIntervalSince1970: slot),
+            guard let slot = Reminders.Tap.slot(content.userInfo) else { return false }
+            return ReminderPlan.snoozeSettled(meds: Reminders.Tap.medIDs(content.userInfo), slot: slot,
                                               logged: logged, active: active)
         }
         if rebalanceCapture { CaptureNotifier.reschedule(context: context) }
@@ -77,8 +77,7 @@ enum MedNotifier {
         center.getDeliveredNotifications { delivered in
             let stale = delivered.filter { n in
                 let ids = Reminders.Tap.medIDs(n.request.content.userInfo)
-                guard !ids.isEmpty, let ts = n.request.content.userInfo["slot"] as? Double else { return false }
-                let slot = Date(timeIntervalSince1970: ts)
+                guard !ids.isEmpty, let slot = Reminders.Tap.slot(n.request.content.userInfo) else { return false }
                 return ids.allSatisfy { logged.contains(ReminderPlan.doseKey($0, slot)) }
             }
             center.removeDeliveredNotifications(withIdentifiers: stale.map(\.request.identifier))

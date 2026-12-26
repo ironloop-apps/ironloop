@@ -1,0 +1,94 @@
+import Foundation
+
+/// The day and the time on the clock that a stored date means, wherever the phone is now. A dose planned for 9:00 on
+/// Monday and a bill due on the 5th stay that when you travel, but a stored date is a moment, and the clock shows
+/// another time at that moment elsewhere. So a record keeps the time zone its dates were written in, and they are read
+/// as the same day and time here.
+enum DayZone {
+    static var current: String { Calendar.current.timeZone.identifier }
+
+    /// `date` as written in `zone`, for here. Nil: not known, so taken as it is.
+    static func here(_ date: Date, from zone: String?, to here: TimeZone = Calendar.current.timeZone) -> Date {
+        guard let zone, zone != here.identifier, let from = TimeZone(identifier: zone) else { return date }
+        return moved(date, from: from, to: here)
+    }
+
+    /// The other way: a date as it is here, for a record written in `zone`.
+    static func there(_ date: Date, in zone: String?, from here: TimeZone = Calendar.current.timeZone) -> Date {
+        guard let zone, zone != here.identifier, let to = TimeZone(identifier: zone) else { return date }
+        return moved(date, from: here, to: to)
+    }
+
+    private static func calendar(_ zone: TimeZone) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = zone
+        return c
+    }
+
+    static func moved(_ date: Date, from: TimeZone, to: TimeZone) -> Date {
+        guard from.secondsFromGMT(for: date) != to.secondsFromGMT(for: date) else { return date }
+        var c = calendar(from).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0), second = c.second ?? 0
+        // Some days have no midnight.
+        (c.hour, c.minute, c.second) = (12, 0, 0)
+        let cal = calendar(to)
+        guard let day = cal.date(from: c), let at = cal.clock(minutes, on: cal.startOfDay(for: day)) else { return date }
+        let part = date.timeIntervalSince1970
+        return at.addingTimeInterval(TimeInterval(second) + part - part.rounded(.down))
+    }
+
+    /// The time a dose was planned for. Versions of the app that kept no zone counted the minutes from midnight, which on
+    /// the day the clocks change isn't what the clock shows.
+    /// - Parameter made: when it was logged.
+    static func slot(_ date: Date, zone: String?, made: Date?, to here: TimeZone = Calendar.current.timeZone) -> Date {
+        if let zone { return self.here(date, from: zone, to: here) }
+        let from = remembered(before: made).flatMap(TimeZone.init(identifier:)) ?? here
+        let cal = calendar(from), day = cal.startOfDay(for: date)
+        var date = date
+        if from.secondsFromGMT(for: day) != from.secondsFromGMT(for: date) {
+            date = cal.clock(Int((date.timeIntervalSince(day) / 60).rounded()), on: day) ?? date
+        }
+        return moved(date, from: from, to: here)
+    }
+
+    // MARK: Records from before a zone was kept
+
+    static let zoneKey = "records.zone", sinceKey = "records.zoneSince"
+
+    /// The zone that records without one were made in, if this phone knows, for one made at `made`. What is newer than
+    /// that comes from an older version on another device, wherever that is, and is taken as it is.
+    static func remembered(before made: Date?) -> String? {
+        guard let zone = UserDefaults.standard.string(forKey: zoneKey) else { return nil }
+        if let made, made.timeIntervalSince1970 > UserDefaults.standard.double(forKey: sinceKey) { return nil }
+        return zone
+    }
+
+    static func remember(_ zone: String, now: Date = .now) {
+        UserDefaults.standard.set(zone, forKey: zoneKey)
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: sinceKey)
+    }
+
+    /// Whether records without a zone were made in this one: nearly all days start at midnight here, and doses are at a
+    /// time their medicine has. Otherwise you are away right now, or were for much of it, and it is left open.
+    /// - Parameter doses: each with the times of its medicine, in minutes after midnight.
+    static func fits(doses: [(at: Date, times: [Int])], days: [Date], in zone: TimeZone = Calendar.current.timeZone) -> Bool {
+        let cal = calendar(zone)
+        let fit = days.filter { cal.startOfDay(for: $0) == $0 }.count
+            + doses.filter { $0.times.contains(Int(($0.at.timeIntervalSince(cal.startOfDay(for: $0.at)) / 60).rounded())) }.count
+        let all = days.count + doses.count
+        return all > 0 && fit * 4 >= all * 3
+    }
+}
+
+extension Calendar {
+    /// When the clock shows `minutes` after midnight on the day starting at `day`. A time the clock skips that night is
+    /// as long after midnight as it always is; one it shows twice is the first.
+    func clock(_ minutes: Int, on day: Date) -> Date? {
+        guard let at = date(byAdding: .minute, value: minutes, to: day) else { return nil }
+        let c = dateComponents([.hour, .minute], from: at)
+        // Any day but the two on which the clocks change.
+        if (c.hour ?? 0) * 60 + (c.minute ?? 0) == minutes { return at }
+        guard let shown = date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else { return at }
+        return component(.minute, from: shown) == minutes % 60 && component(.hour, from: shown) == minutes / 60 ? shown : at
+    }
+}

@@ -128,6 +128,113 @@ final class PutAwayWorkoutTests: XCTestCase {
     }
 }
 
+/// Records as the version before time zones were kept wrote them, down to the file.
+private enum Before {
+    @Model final class Medication {
+        var id: UUID = UUID()
+        var name: String = ""
+        var dose: String = ""
+        var formRaw: String = "tablet"
+        var instructions: String = ""
+        var times: [Int] = [540]
+        var weekdays: [Int] = []
+        var startDate: Date = Date()
+        var endDate: Date?
+        var stock: Int?
+        var stockDoses: String?
+        var unitsPerDose: Int = 1
+        var refillWarnDays: Int = 5
+        var isActive: Bool = true
+        var createdAt: Date = Date()
+        init() {}
+    }
+
+    @Model final class DoseLog {
+        var id: UUID = UUID()
+        var medicationID: UUID = UUID()
+        var scheduledFor: Date = Date()
+        var takenAt: Date?
+        var skipped: Bool = false
+        var loggedAt: Date?
+        init() {}
+    }
+}
+
+@MainActor
+final class RecordZoneTests: XCTestCase {
+    private let india = TimeZone(identifier: "Asia/Kolkata")!
+    private func india(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = india
+        return c.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: minute))!
+    }
+    private func here(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour, minute: minute))!
+    }
+    private func forget() { for key in [DayZone.zoneKey, DayZone.sinceKey] { UserDefaults.standard.removeObject(forKey: key) } }
+    override func setUp() async throws { await MainActor.run { forget() } }
+    override func tearDown() async throws { await MainActor.run { forget() } }
+
+    private func container() throws -> ModelContainer {
+        let schema = Schema(AppStore.models)
+        return try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    }
+
+    /// Taken at home, then you travel: it isn't asked for again, the stock counts it once, and undoing it here undoes it.
+    func testADoseTakenBeforeTheTripStaysTaken() throws {
+        let box = try container(), context = box.mainContext
+        let med = Medication(name: "Aspirin")
+        (med.startDate, med.createdAt, med.zone) = (india(1), india(1), india.identifier)
+        (med.stock, med.stockDoses) = (9, "\(DoseStock.slot(india(11, 9))):1")
+        let log = DoseLog(medicationID: med.id, scheduledFor: india(11, 9), takenAt: india(11, 10), loggedAt: india(11, 10))
+        log.zone = india.identifier
+        context.insert(med)
+        context.insert(log)
+        try context.save()
+
+        XCTAssertEqual(med.schedule.doses(on: here(11, 5)), [here(11, 9)])
+        XCTAssertEqual(DoseLog.standing(from: here(11), context: context).map(\.slot), [here(11, 9)])
+        DoseSync.settle(context: context, imported: true, now: here(11, 12))
+        XCTAssertEqual(med.stock, 9)
+        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: here(11, 9), when: here(11, 12), context: context))
+        XCTAssertEqual(med.stock, 10)
+        XCTAssertTrue(DoseLog.standing(context: context).isEmpty)
+    }
+
+    /// A file from the version before, opened by this one: at home nothing changes, and later, away, it is all still on
+    /// its day. A restored backup is opened the same way.
+    func testAnOldFileKeepsItsDays() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("old.store"), id = UUID()
+        try {
+            let old = Schema([Before.Medication.self, Before.DoseLog.self])
+            let context = ModelContext(try ModelContainer(for: old, configurations: ModelConfiguration(schema: old, url: url, cloudKitDatabase: .none)))
+            let med = Before.Medication()
+            (med.id, med.name, med.startDate, med.createdAt) = (id, "Aspirin", here(1), here(1))
+            context.insert(med)
+            for day in 5...11 {
+                let log = Before.DoseLog()
+                (log.medicationID, log.scheduledFor, log.takenAt, log.loggedAt) = (id, here(day, 9), here(day, 9, 5), here(day, 9, 5))
+                context.insert(log)
+            }
+            try context.save()
+        }()
+        let new = Schema(AppStore.models)
+        let box = try ModelContainer(for: new, configurations: ModelConfiguration(schema: new, url: url, cloudKitDatabase: .none))
+        let context = box.mainContext, days = (5...11).reversed().map { here($0, 9) }
+        XCTAssertEqual(DoseLog.standing(context: context).map(\.slot), days)
+        XCTAssertNil(UserDefaults.standard.string(forKey: DayZone.zoneKey))
+        SyncTidy.run(context: context)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: DayZone.zoneKey), DayZone.current)
+        let logs = DoseLog.standing(context: context), med = try XCTUnwrap(context.fetch(FetchDescriptor<Medication>()).first)
+        XCTAssertEqual(logs.map(\.slot), days)
+        XCTAssertTrue(logs.allSatisfy { $0.zone == nil }, "read only: nothing is written over the old records")
+        XCTAssertEqual(med.schedule.doses(on: here(11)), [here(11, 9)])
+    }
+}
+
 @MainActor
 final class DoseSyncTests: XCTestCase {
     private func makeContainer() throws -> ModelContainer {

@@ -126,6 +126,13 @@ struct DoseStock: Equatable {
         counted.map { $0.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",") }
     }
 
+    /// With every dose under the time `name` gives it.
+    func renamed(_ name: (Date) -> Date) -> DoseStock {
+        DoseStock(left: left, counted: counted.map { all in
+            Dictionary(all.map { (Self.slot(name(Date(timeIntervalSince1970: TimeInterval($0)))), $1) }, uniquingKeysWith: max)
+        })
+    }
+
     static func slot(_ time: Date) -> Int { Int(time.timeIntervalSince1970.rounded()) }
 
     /// Takes off every dose taken and not yet counted, and gives back every one undone, each once.
@@ -151,8 +158,9 @@ struct DoseStock: Equatable {
             // Counted, but nothing logged and no undo: its record hasn't arrived yet, or an older
             // version undid it and gave it back itself.
         }
-        // A day longer than doses are looked at, so none is forgotten here and still counted elsewhere.
-        let oldest = Self.slot(since) - 86_400
+        // Some days longer than doses are looked at, so none is forgotten here and still counted elsewhere: also not by a
+        // device in another time zone.
+        let oldest = Self.slot(since) - 3 * 86_400
         return DoseStock(left: left, counted: done.filter { $0.key >= oldest })
     }
 

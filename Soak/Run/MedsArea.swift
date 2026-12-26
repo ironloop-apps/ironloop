@@ -36,7 +36,7 @@ class MedsArea: Area {
         case .retime: 3
         case .units, .weekdays, .end, .delete: 1
         case .pause: 2
-        case .zone: 1
+        case .zone: 4
         case .stay: 3
         case .again: 5
         case .meet: 9
@@ -107,7 +107,7 @@ class MedsArea: Area {
         var deleted = false
         /// Moved to another time by one device while the other didn't know.
         var movedBy: Bool?
-        /// And the other device changed the medicine too, or a backup from between two halves of a sync was put back:
+        /// And the other device changed the medicine too, or a backup was put back in between two halves of a sync:
         /// which times its doses and its stock are about isn't known.
         var crossed = false
         /// The devices that marked a dose of it since both agreed.
@@ -134,7 +134,7 @@ class MedsArea: Area {
 
     func states(_ d: Device) -> [DoseSlot: State] {
         var out: [DoseSlot: State] = [:]
-        for (slot, logs) in Dictionary(grouping: DoseLog.standing(context: d.context), by: { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }) {
+        for (slot, logs) in Dictionary(grouping: DoseLog.standing(context: d.context), by: { DoseSlot(med: $0.medicationID, time: $0.slot) }) {
             guard let l = DoseLog.counting(logs) else { continue }
             if l.takenAt != nil { out[slot] = .taken } else if l.skipped { out[slot] = .skipped }
         }
@@ -145,7 +145,7 @@ class MedsArea: Area {
     func name(_ id: UUID) -> String { truth[id]?.name ?? "a medicine" }
     func dose(_ s: DoseSlot) -> String { "\(name(s.med)) \(Stage.time(s.time)) (\(Stage.day(s.time)))" }
     func word(_ s: State?) -> String { s?.rawValue ?? "open" }
-    func plan(_ m: Medication) -> Plan { Plan(times: m.times, weekdays: m.weekdays, active: m.isActive, end: m.endDate, units: m.unitsPerDose) }
+    func plan(_ m: Medication) -> Plan { Plan(times: m.times, weekdays: m.weekdays, active: m.isActive, end: m.lastDay, units: m.unitsPerDose) }
 
     // MARK: Playing
 
@@ -388,7 +388,7 @@ class MedsArea: Area {
                 m.unitsPerDose = new.units
                 m.isActive = new.active
                 m.weekdays = new.weekdays
-                m.endDate = new.end
+                m.lastDay = new.end
                 try? c.save()
                 MedNotifier.reschedule(context: c)
             }
@@ -440,6 +440,8 @@ class MedsArea: Area {
         for m in d.context.rows(Medication.self) {
             guard let had = numbers[m.id] ?? nil, let left = m.stock else { continue }
             var wanted = had, sure = !d.halfway && !d.gotHalf && !twice && truth[m.id]?.crossed != true && truth[m.id]?.deleted != true
+            // The stock follows doses of the last 14 days by itself; one from before then is put right with this tap.
+            if slots.contains(where: { $0.med == m.id && at.timeIntervalSince($0.time) > 13 * 86_400 }) { sure = false }
             for slot in slots.filter({ $0.med == m.id }).sorted(by: { $0.time < $1.time }) {
                 if was[slot] != .taken, new[slot] == .taken {
                     let n = min(m.unitsPerDose, max(0, wanted))
@@ -487,7 +489,7 @@ class MedsArea: Area {
     }
 
     private func cross(_ id: UUID) {
-        if truth[id]!.movedBy != nil, truth[id]!.touched.union(truth[id]!.tapped).count == 2 { truth[id]!.crossed = true }
+        if truth[id]!.movedBy != nil, truth[id]!.touched.union(truth[id]!.tapped).count == 2 { truth[id]!.crossed = true; truth[id]!.dosesUnsure = true }
     }
 
     private func number(_ m: Medication, _ d: Device) {
@@ -527,7 +529,7 @@ class MedsArea: Area {
         truth[m.id]!.movedBy = d.isPad
         touch(m.id, d)
         // Something is already marked at the new time: two doses become one, and either may count.
-        let onto = Set(d.context.rows(DoseLog.self).filter { $0.medicationID == m.id }.map(\.scheduledFor) + d.context.rows(DoseUndo.self).filter { $0.medicationID == m.id }.map(\.scheduledFor))
+        let onto = Set(d.context.rows(DoseLog.self).filter { $0.medicationID == m.id }.map(\.slot) + d.context.rows(DoseUndo.self).filter { $0.medicationID == m.id }.map(\.slot))
         let base = [0, -1].compactMap { World.calendar.date(byAdding: .day, value: $0, to: World.calendar.startOfDay(for: .now)) }
         let taken = base.contains { b in Set(new).subtracting(m.times).contains { onto.contains(b.addingTimeInterval(Double($0) * 60)) } }
         if taken { truth[m.id]!.dosesUnsure = true; truth[m.id]!.stockUnsure = true }
@@ -563,11 +565,35 @@ class MedsArea: Area {
         for m in stage.phone.context.rows(Medication.self) where m.isActive {
             taken[m.id] = Set(m.schedule.doses(on: .now).filter { was[DoseSlot(med: m.id, time: $0)] == .taken }.map(minute))
         }
+        let from = cal.timeZone
         stage.travel(to: z)
+        move(from)
         guard World.calendar.dateComponents([.year, .month, .day], from: .now) == day else { return }
         for m in stage.phone.context.rows(Medication.self) where m.isActive {
-            let open = m.schedule.doses(on: .now).filter { taken[m.id]?.contains(minute($0)) == true && was[DoseSlot(med: m.id, time: $0)] == nil }
+            let open = m.schedule.doses(on: .now).filter { taken[m.id]?.contains(minute($0)) == true && states(stage.phone)[DoseSlot(med: m.id, time: $0)] == nil }
             stage.check("med.zone", open.isEmpty, "A dose you took today stays taken when you change time zone", expected: "\(name(m.id)) \(open.first.map(Stage.time) ?? "") taken", got: "open again, so it asks you to take it twice today")
+        }
+    }
+
+    /// What is known here about doses is by their time on the clock, and stays that.
+    private func move(_ from: TimeZone) {
+        func here(_ t: Date) -> Date { DayZone.moved(t, from: from, to: World.calendar.timeZone) }
+        func here(_ t: [UUID: Truth]) -> [UUID: Truth] {
+            t.mapValues { t in
+                var t = t
+                // A time the clock skips on one side comes back as another.
+                if t.taps.keys.contains(where: { DayZone.moved(here($0), from: World.calendar.timeZone, to: from) != $0 }) { t.dosesUnsure = true; t.stockUnsure = true }
+                t.taps = Dictionary(t.taps.map { (here($0), $1) }, uniquingKeysWith: +)
+                t.before = Set(t.before.map(here))
+                let end = t.plan?.end.map(here)
+                t.plan?.end = end
+                return t
+            }
+        }
+        truth = here(truth)
+        for d in [false, true] {
+            used[d] = Dictionary(used[d]!.map { (DoseSlot(med: $0.med, time: here($0.time)), $1) }, uniquingKeysWith: { a, _ in a })
+            if let b = saved[d] { saved[d] = Backup(context: b.context, mirror: b.mirror, order: b.order, truth: here(b.truth), knowsCloud: b.knowsCloud, whole: b.whole) }
         }
     }
 
@@ -596,7 +622,7 @@ class MedsArea: Area {
             if truth[id]!.counted != b.truth[id]?.counted || truth[id]!.refills != b.truth[id]?.refills || truth[id]!.numberTouched { truth[id]!.stockUnsure = true }
             truth[id]!.numberTouched = true
             // What the other device did by then wasn't in it.
-            if !b.whole { truth[id]!.crossed = true; truth[id]!.stockUnsure = true; truth[id]!.dosesUnsure = true }
+            if !b.whole || d.sentHalf { truth[id]!.crossed = true; truth[id]!.stockUnsure = true; truth[id]!.dosesUnsure = true }
             // Never sent before the restore: gone, which is what a restore is.
             truth[id]!.dosesUnsure = truth[id]!.dosesUnsure || truth[id]!.taps != b.truth[id]?.taps
             if truth[id]!.dosesUnsure { truth[id]!.stockUnsure = true }
@@ -642,9 +668,9 @@ class MedsArea: Area {
         stage.check("med.reminderMissing", missing.isEmpty, "Every dose still to come has a reminder", expected: missing.prefix(2).map(dose).joined(separator: ", "), got: "no reminder for it")
         stage.check("med.reminderExtra", extra.isEmpty, "There is no reminder for a dose that is logged or no longer due", expected: "none", got: "a reminder for " + extra.prefix(2).map(dose).joined(separator: ", "))
         for r in d.center.pending where r.identifier.hasPrefix("med-nag-") || r.identifier.hasPrefix("medsnooze-") {
-            guard let ts = r.content.userInfo["slot"] as? Double else { continue }
-            let slots = Reminders.Tap.medIDs(r.content.userInfo).map { DoseSlot(med: $0, time: Date(timeIntervalSince1970: ts)) }
-            guard Date(timeIntervalSince1970: ts) >= ReminderPlan.loggedFrom(now) else { continue }
+            guard let slot = Reminders.Tap.slot(r.content.userInfo) else { continue }
+            let slots = Reminders.Tap.medIDs(r.content.userInfo).map { DoseSlot(med: $0, time: slot) }
+            guard slot >= ReminderPlan.loggedFrom(now) else { continue }
             stage.check("med.nag", slots.contains { logged[$0] == nil }, "\"Did you take it?\" isn't asked about a dose that is logged", expected: "no question about \(slots.map(dose).joined(separator: ", "))", got: "it is still planned")
         }
     }
@@ -674,9 +700,11 @@ class MedsArea: Area {
             stage.check("sync.sameStock", m.stock == p.stock, "Once both devices have synced they show the same stock", expected: "the same on both", got: "\(t.name): \(m.stock.map(String.init) ?? "not counted") on the iPhone, \(p.stock.map(String.init) ?? "not counted") on the iPad")
             stage.check("sync.samePlan", plan(m) == plan(p), "Once both devices have synced they show the same plan", expected: "the same on both", got: "\(t.name): \(plan(m)) and \(plan(p))")
             if var plan = t.plan {
-                // A course that is over is put away by itself.
+                // A course that is over is put away by itself. That changes the medicine too, and then the other device
+                // loses what it changed on it in the meantime: iCloud keeps one of the two whole.
+                let over = plan.end.map { stage.now.timeIntervalSince($0) > 0 } ?? false
                 if plan.end != nil { plan.active = m.isActive }
-                stage.check("sync.planKept", self.plan(m) == plan, "A change to a medicine stays when the other device changed nothing about it",
+                stage.check("sync.planKept", self.plan(m) == plan || over, "A change to a medicine stays when the other device changed nothing about it",
                             expected: "\(t.name): \(plan)", got: "\(self.plan(m))")
             }
             if !t.dosesUnsure {

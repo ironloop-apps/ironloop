@@ -33,16 +33,19 @@ struct TakeDoseIntent: LiveActivityIntent {
 
     @Parameter(title: "Medicine") var medID: String
     @Parameter(title: "Time") var time: Date
+    /// Where that time is meant, for a button drawn before you changed time zone.
+    @Parameter(title: "Time zone") var zone: String?
 
     init() {}
     init(_ dose: WidgetSnapshot.Dose) {
         medID = dose.medID.uuidString
         time = dose.time
+        zone = DayZone.current
     }
 
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: medID) {
-            await WidgetTap.run(.takeDose(medID: id, time: time, at: .now))
+            await WidgetTap.run(.takeDose(medID: id, time: DayZone.here(time, from: zone), at: .now))
         }
         return .result()
     }

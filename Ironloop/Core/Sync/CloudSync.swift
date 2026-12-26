@@ -131,7 +131,24 @@ final class CloudSync: ObservableObject {
 /// see `SyncLogic.tidiesHere`.
 @MainActor
 enum SyncTidy {
+    /// Which time zone records from before they kept one were made in: this one, while you are at home. See `DayZone`.
+    private static func learnZone(_ context: ModelContext) {
+        guard UserDefaults.standard.string(forKey: DayZone.zoneKey) == nil else { return }
+        var logs = FetchDescriptor<DoseLog>(predicate: #Predicate { $0.zone == nil }, sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])
+        var ticks = FetchDescriptor<HabitCheck>(sortBy: [SortDescriptor(\.day, order: .reverse)])
+        logs.fetchLimit = 300
+        ticks.fetchLimit = 300
+        let old = (try? context.fetch(logs)) ?? []
+        guard !old.isEmpty else { return }
+        let times = Dictionary(((try? context.fetch(FetchDescriptor<Medication>())) ?? []).map { ($0.id, $0.times) }, uniquingKeysWith: { a, _ in a })
+        if DayZone.fits(doses: old.compactMap { l in times[l.medicationID].map { (l.scheduledFor, $0) } },
+                        days: ((try? context.fetch(ticks)) ?? []).map(\.day)) {
+            DayZone.remember(DayZone.current)
+        }
+    }
+
     static func run(context: ModelContext) {
+        learnZone(context)
         // On every device, unlike the rest: it removes only what was undone, and before copies are compared.
         DoseSync.settle(context: context, imported: false)
         HabitSync.settle(context: context)

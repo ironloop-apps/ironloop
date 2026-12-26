@@ -89,6 +89,24 @@ enum SayAction: Codable, Equatable {
     case refill(med: UUID, by: Int)
 }
 
+extension SayAction {
+    func moved(_ to: (Date) -> Date) -> SayAction {
+        switch self {
+        case let .dose(med, time, at, what): .dose(med: med, time: to(time), at: at, what)
+        default: self
+        }
+    }
+}
+
+extension SayRef {
+    func moved(_ to: (Date) -> Date) -> SayRef {
+        switch self {
+        case let .dose(med, time, what, taken, skipped): .dose(med: med, time: to(time), what, wasTaken: taken, wasSkipped: skipped)
+        default: self
+        }
+    }
+}
+
 /// Exercise done, as Gym keeps it.
 struct SayWorkout: Codable, Equatable {
     var exerciseID: String
@@ -192,6 +210,21 @@ struct SayRow: Codable, Equatable, Identifiable {
         return [r]
     }
 
+    func moved(_ to: (Date) -> Date) -> SayRow {
+        var r = self
+        r.action = action?.moved(to)
+        r.ref = ref?.moved(to)
+        r.detail = SayText.moved(detail, to)
+        r.question = SayText.moved(question, to)
+        for i in r.choices.indices {
+            r.choices[i].title = SayText.moved(choices[i].title, to)
+            r.choices[i].detail = SayText.moved(choices[i].detail, to)
+            r.choices[i].action = choices[i].action.moved(to)
+            r.choices[i].rows = choices[i].rows?.map { $0.moved(to) }
+        }
+        return r
+    }
+
     /// With its days and times in words, as of now.
     func shown(now: Date = .now) -> SayRow {
         var r = self
@@ -242,6 +275,17 @@ struct Saying: Codable, Equatable, Identifiable {
     var answerID: String?
     /// The server was reached but busy, rather than out of reach.
     var busy: Bool?
+    /// Where the times of its doses were worked out, see `DayZone`. Nil on cards from older versions.
+    var zone: String?
+
+    /// With its doses at the same time on the clock here: a card from before you travelled is still about those.
+    func here(_ now: TimeZone = Calendar.current.timeZone) -> Saying {
+        guard let zone, zone != now.identifier else { return self }
+        var s = self
+        s.zone = now.identifier
+        s.rows = rows.map { $0.moved { DayZone.here($0, from: zone, to: now) } }
+        return s
+    }
 
     var asks: Bool { rows.contains { $0.state == .asking } }
 }

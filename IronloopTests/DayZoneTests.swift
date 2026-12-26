@@ -1,0 +1,114 @@
+import XCTest
+@testable import Ironloop
+
+final class DayZoneTests: XCTestCase {
+    private let india = TimeZone(identifier: "Asia/Kolkata")!, london = TimeZone(identifier: "Europe/London")!, newYork = TimeZone(identifier: "America/New_York")!
+
+    private func at(_ zone: TimeZone, _ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = zone
+        return c.date(from: DateComponents(year: 2027, month: month, day: day, hour: hour, minute: minute))!
+    }
+    private func forget() { for key in [DayZone.zoneKey, DayZone.sinceKey] { UserDefaults.standard.removeObject(forKey: key) } }
+    override func setUp() { forget() }
+    override func tearDown() { forget() }
+
+    /// The shortest order that failed: 9:00 taken in India, then you are in London, where it is 4:30 the same day.
+    func testTheDoseOfThisMorningIsStillThisMorningsInLondon() {
+        let taken = at(india, 1, 11, 9)
+        XCTAssertEqual(DayZone.slot(taken, zone: india.identifier, made: taken, to: london), at(london, 1, 11, 9))
+        XCTAssertEqual(DayZone.slot(taken, zone: india.identifier, made: taken, to: india), taken)
+    }
+
+    /// There and back again, over every hour of a day, midnight and the days the clocks change.
+    func testADayAndTimeSurviveEveryTrip() {
+        let zones = ["Asia/Kolkata", "Europe/London", "America/New_York", "Australia/Lord_Howe", "Pacific/Kiritimati", "Pacific/Pago_Pago", "America/Santiago"].compactMap(TimeZone.init(identifier:))
+        XCTAssertEqual(zones.count, 7)
+        for from in zones { for to in zones { for (m, d) in [(1, 1), (1, 11), (3, 28), (6, 30), (12, 31)] { for h in [0, 4, 9, 23] {
+            let date = at(from, m, d, h, 30), there = DayZone.here(date, from: from.identifier, to: to)
+            if from.isDaylightSavingTime(for: date) == from.isDaylightSavingTime(for: at(from, m, d)) { XCTAssertEqual(there, at(to, m, d, h, 30), "\(from) \(to) \(m)-\(d) \(h)") }
+            XCTAssertEqual(DayZone.there(there, in: from.identifier, from: to), date, "\(from) \(to) \(m)-\(d) \(h)")
+            // Enough of them are read to find it.
+            XCTAssertLessThan(abs(there.timeIntervalSince(date)), 2 * 86_400)
+        } } } }
+        let odd = at(india, 1, 11, 9).addingTimeInterval(12.25)
+        XCTAssertEqual(DayZone.here(odd, from: india.identifier, to: london), at(london, 1, 11, 9).addingTimeInterval(12.25))
+        XCTAssertEqual(DayZone.here(odd, from: "Mars/Base", to: london), odd)
+    }
+
+    // MARK: Old records
+
+    /// As they were on 27 Dec 2026: no zone, a week of doses at 9:00 and 21:00 in India, habit ticks at midnight.
+    private var oldDoses: [(at: Date, times: [Int])] { (4...10).flatMap { d in [9, 21].map { (at(india, 1, d, $0), [540, 1260]) } } }
+
+    /// Nothing changes with the update: at home, away, and where it isn't known where home is.
+    func testAnUpdateMovesNoOldRecord() {
+        for home in [india, london, newYork] {
+            for dose in oldDoses { XCTAssertEqual(DayZone.slot(dose.at, zone: nil, made: dose.at, to: home), dose.at, "not known: as before") }
+        }
+        DayZone.remember(india.identifier, now: at(india, 1, 11, 8))
+        for dose in oldDoses { XCTAssertEqual(DayZone.slot(dose.at, zone: nil, made: dose.at, to: india), dose.at) }
+        // And then they stay where they were when you leave.
+        XCTAssertEqual(DayZone.slot(at(india, 1, 10, 21), zone: nil, made: at(india, 1, 10, 21), to: newYork), at(newYork, 1, 10, 21))
+        XCTAssertEqual(DayZone.slot(at(india, 1, 10, 21), zone: nil, made: nil, to: newYork), at(newYork, 1, 10, 21))
+        // An iPad with the older version is along on the trip: its clock is London's.
+        let there = at(london, 1, 12, 9)
+        XCTAssertEqual(DayZone.slot(there, zone: nil, made: there, to: london), there)
+    }
+
+    func testHomeIsOnlyLearntAtHome() {
+        let ticks = (4...10).map { at(india, 1, $0) }
+        XCTAssertTrue(DayZone.fits(doses: oldDoses, days: ticks, in: india))
+        XCTAssertFalse(DayZone.fits(doses: oldDoses, days: ticks, in: london), "away when the update came")
+        XCTAssertFalse(DayZone.fits(doses: [], days: [], in: india), "nothing to go by")
+        XCTAssertTrue(DayZone.fits(doses: oldDoses + [(at(london, 1, 3, 9), [540, 1260])], days: ticks, in: india), "a day away once")
+        XCTAssertFalse(DayZone.fits(doses: oldDoses, days: (1...14).map { at(london, 2, $0) }, in: india), "half of it was elsewhere")
+    }
+
+    /// The version before counted the minutes from midnight: on the day the clocks go forward 9:00 was at 10:00.
+    func testAnOldDoseOnTheDayTheClocksChange() {
+        let old = at(london, 3, 28).addingTimeInterval(9 * 3600)
+        XCTAssertEqual(DayZone.slot(old, zone: nil, made: old, to: london), at(london, 3, 28, 9))
+        XCTAssertEqual(DayZone.slot(old, zone: london.identifier, made: old, to: london), at(london, 3, 28, 10))
+        let autumn = at(london, 10, 31).addingTimeInterval(9 * 3600)
+        XCTAssertEqual(DayZone.slot(autumn, zone: nil, made: autumn, to: london), at(london, 10, 31, 9))
+    }
+
+    // MARK: Beside the records
+
+    func testTheStockKnowsItsDosesElsewhere() {
+        let stock = DoseStock(left: 9, counted: [DoseStock.slot(at(india, 1, 11, 9)): 1])
+        let here = stock.renamed { DayZone.here($0, from: india.identifier, to: london) }
+        let taken = at(london, 1, 11, 9)
+        XCTAssertEqual(here.settled([taken: DoseRecords(marks: [DoseMark(takenAt: taken, loggedAt: taken)])], units: 1, since: at(london, 1, 1)).left, 9, "not taken off again")
+        XCTAssertEqual(here.settled([taken: DoseRecords(undos: [taken])], units: 1, since: at(london, 1, 1)).left, 10)
+        XCTAssertEqual(here.renamed { DayZone.there($0, in: india.identifier, from: london) }, stock)
+        XCTAssertNil(DoseStock(left: 3).renamed { $0 }.saved)
+    }
+
+    func testAWidgetFromBeforeTheTrip() throws {
+        var s = WidgetSnapshot(made: at(india, 1, 11, 10))
+        s.doses = [.init(medID: UUID(), name: "A", amount: "", time: at(india, 1, 11, 9), taken: true), .init(medID: UUID(), name: "B", amount: "", time: at(india, 1, 11, 21))]
+        XCTAssertEqual(s.here(london), s, "from an older version: as it is")
+        s.zone = india.identifier
+        let here = s.here(london)
+        XCTAssertEqual(here.doses.map(\.time), [at(london, 1, 11, 9), at(london, 1, 11, 21)])
+        XCTAssertEqual(here.zone, london.identifier)
+        XCTAssertEqual(s.here(india), s)
+    }
+
+    func testACardFromBeforeTheTrip() {
+        let nine = at(india, 1, 11, 9), said = at(india, 1, 11, 10), med = UUID()
+        var row = SayRow.ask("meds", "Aspirin", "Took the \(SayText.mark(nine, .dose))? Said \(SayText.mark(said, .moment))",
+                             [.init(title: "Yes", action: .dose(med: med, time: nine, at: said, .take), detail: SayText.mark(nine, .dose))])
+        row.ref = .dose(med: med, time: nine, .take, wasTaken: nil, wasSkipped: false)
+        var card = Saying(text: "took aspirin", at: said, rows: [row])
+        XCTAssertEqual(card.here(london), card)
+        card.zone = india.identifier
+        let new = at(london, 1, 11, 9), r = card.here(london).rows[0]
+        XCTAssertEqual(r.choices[0].action, .dose(med: med, time: new, at: said, .take), "the moment you took it is that moment")
+        XCTAssertEqual(r.ref, .dose(med: med, time: new, .take, wasTaken: nil, wasSkipped: false))
+        XCTAssertEqual(r.question, "Took the \(SayText.mark(new, .dose))? Said \(SayText.mark(said, .moment))")
+        XCTAssertEqual(r.choices[0].detail, SayText.mark(new, .dose))
+    }
+}

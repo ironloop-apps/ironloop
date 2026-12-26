@@ -44,7 +44,7 @@ enum SaySource {
         let logs = Dictionary(grouping: DoseLog.standing(from: s.at.addingTimeInterval(-40 * 86_400), context: context), by: \.medicationID)
         f.meds = all(FetchDescriptor<Medication>(sortBy: [SortDescriptor(\.name)]), context).filter(\.isActive).map { m -> SayFacts.Med in
             var marks: [Date: SayFacts.Mark] = [:]
-            for (time, copies) in Dictionary(grouping: logs[m.id] ?? [], by: \.scheduledFor) {
+            for (time, copies) in Dictionary(grouping: logs[m.id] ?? [], by: \.slot) {
                 guard let log = DoseLog.counting(copies) else { continue }
                 if let at = log.takenAt { marks[time] = .taken(at) } else if log.skipped { marks[time] = .skipped }
             }

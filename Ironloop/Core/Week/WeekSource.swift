@@ -40,7 +40,7 @@ enum WeekSource {
         var logs = FetchDescriptor<DoseLog>(sortBy: [SortDescriptor(\.scheduledFor)])
         logs.fetchLimit = 1
         let dates: [Date?] = [(try? context.fetch(workouts))?.first?.startedAt, (try? context.fetch(meals))?.first?.date,
-                              (try? context.fetch(readings))?.first?.date, (try? context.fetch(logs))?.first?.scheduledFor]
+                              (try? context.fetch(readings))?.first?.date, (try? context.fetch(logs))?.first?.slot]
         return dates.compactMap { $0 }.min().map { WeekClock.monday(of: $0) }
     }
 
@@ -57,15 +57,15 @@ enum WeekSource {
     /// Doses due by the schedule as it is, and any others that were logged: a medicine stopped or moved
     /// since keeps what was taken of it.
     private static func doses(_ days: [Date], from: Date, to: Date, context: ModelContext) -> [WeekLook.Dose] {
-        let logs = DoseLog.standing(from: from, context: context).filter { $0.scheduledFor < to }
+        let logs = DoseLog.standing(from: from, context: context).filter { $0.slot < to }
         var slots: [DoseSlot: WeekLook.Dose] = [:]
-        let marked = Dictionary(grouping: logs.filter { $0.takenAt != nil || $0.skipped }, by: \.medicationID).mapValues { $0.map(\.scheduledFor) }
+        let marked = Dictionary(grouping: logs.filter { $0.takenAt != nil || $0.skipped }, by: \.medicationID).mapValues { $0.map(\.slot) }
         for m in (try? context.fetch(FetchDescriptor<Medication>())) ?? [] where m.isActive {
             for t in WeekLogic.due(days.map { m.schedule.doses(on: $0) }, marked: marked[m.id] ?? []) where t >= m.createdAt.addingTimeInterval(-60) {
                 slots[DoseSlot(med: m.id, time: t)] = .init(at: t, taken: false)
             }
         }
-        for (slot, same) in Dictionary(grouping: logs, by: { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }) {
+        for (slot, same) in Dictionary(grouping: logs, by: { DoseSlot(med: $0.medicationID, time: $0.slot) }) {
             guard let log = DoseLog.counting(same), log.takenAt != nil || log.skipped else { continue }
             slots[slot] = .init(at: slot.time, taken: log.takenAt != nil, skipped: log.skipped)
         }

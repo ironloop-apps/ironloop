@@ -81,5 +81,6 @@ GoalsView.swift | enum GoalKind | struct GoalsView
 Ironloop/Features/Emergency:
 EmergencyView.swift | @Model | struct EmergencyView
 Ironloop/Shared:
+DayZone.swift
 SafeNumber.swift
 WidgetData.swift

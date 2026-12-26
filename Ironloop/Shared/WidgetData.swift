@@ -18,6 +18,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var air: Air?
     /// nil in snapshots written before Meals existed.
     var meals: Meals?
+    /// Where its doses' times were worked out, see `DayZone`; nil in older snapshots.
+    var zone: String?
 
     struct Dose: Codable, Equatable, Identifiable {
         var medID: UUID
@@ -154,6 +156,15 @@ extension WidgetSnapshot.Due {
 }
 
 extension WidgetSnapshot {
+    /// With the same days and times on the clock in this time zone, until the app has been up again.
+    func here(_ now: TimeZone = Calendar.current.timeZone) -> WidgetSnapshot {
+        guard let zone, zone != now.identifier else { return self }
+        var s = self
+        for i in doses.indices { s.doses[i].time = DayZone.here(doses[i].time, from: zone, to: now) }
+        s.zone = now.identifier
+        return s
+    }
+
     struct MedsSummary: Equatable {
         var total = 0
         var taken = 0
@@ -340,7 +351,7 @@ enum WidgetStore {
 
     static func read(in dir: URL = folder) -> WidgetSnapshot? {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent(snapshotFile)) else { return nil }
-        return try? decoder().decode(WidgetSnapshot.self, from: data)
+        return (try? decoder().decode(WidgetSnapshot.self, from: data))?.here()
     }
 
     /// Writes the snapshot; false when it is unchanged (apart from its time), so callers can

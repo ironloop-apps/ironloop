@@ -57,8 +57,15 @@ enum HomeReads {
         return cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)) ?? .distantPast
     }
 
-    static func doses(from: Date) -> FetchDescriptor<DoseLog> { FetchDescriptor(predicate: #Predicate<DoseLog> { $0.scheduledFor >= from }) }
-    static func doseUndos(from: Date) -> FetchDescriptor<DoseUndo> { FetchDescriptor(predicate: #Predicate<DoseUndo> { $0.scheduledFor >= from }) }
+    /// A few more: which of them are from then on depends on where they were logged, see `DoseLog.slot`.
+    static func doses(from: Date) -> FetchDescriptor<DoseLog> {
+        let from = from.addingTimeInterval(-DoseLog.zones)
+        return FetchDescriptor(predicate: #Predicate<DoseLog> { $0.scheduledFor >= from })
+    }
+    static func doseUndos(from: Date) -> FetchDescriptor<DoseUndo> {
+        let from = from.addingTimeInterval(-DoseLog.zones)
+        return FetchDescriptor(predicate: #Predicate<DoseUndo> { $0.scheduledFor >= from })
+    }
 
     static func checks(on day: Date) -> FetchDescriptor<HabitCheck> { FetchDescriptor(predicate: #Predicate<HabitCheck> { $0.day == day }) }
     static func habitUndos(on day: Date) -> FetchDescriptor<HabitUndo> { FetchDescriptor(predicate: #Predicate<HabitUndo> { $0.day == day }) }
@@ -136,12 +143,12 @@ enum HomeStatus {
         }
         let doses = listed.filter { Calendar.current.isDate($0.1, inSameDayAs: now) }
         let times = Set(listed.map { $0.1 })
-        let logs = DoseLog.standing(logs.filter { times.contains($0.scheduledFor) }, undos)
-        let taken = doses.filter { id, t in logs.contains { $0.medicationID == id && $0.scheduledFor == t && $0.takenAt != nil } }.count
+        let logs = DoseLog.standing(logs.filter { times.contains($0.slot) }, undos)
+        let taken = doses.filter { id, t in logs.contains { $0.medicationID == id && $0.slot == t && $0.takenAt != nil } }.count
         // The same words and times as on the Meds screen: due now from half an hour before until
         // two hours after, then missed.
         let open = listed.filter { id, t in
-            !logs.contains { $0.medicationID == id && $0.scheduledFor == t && ($0.takenAt != nil || $0.skipped) }
+            !logs.contains { $0.medicationID == id && $0.slot == t && ($0.takenAt != nil || $0.skipped) }
         }
         let missed = open.filter { DoseWindow.isMissed($0.1, at: now) }.count
         let due = open.filter { DoseWindow.isDue($0.1, at: now) }.count

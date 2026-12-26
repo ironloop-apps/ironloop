@@ -4,7 +4,7 @@ import XCTest
 final class BackupSettingsTests: XCTestCase {
     func testChoicesComeBackAndSecretsStayOut() throws {
         let data = try XCTUnwrap(BackupSettings.collect([
-            "gym.weightUnit": "kg", "refill.last.ABC": 15, "health.seenWeights": ["a", "b"], "health.saveMeals": true,
+            "gym.weightUnit": "kg", "refill.last.ABC": 15, "health.seenWeights": ["a", "b"], "health.saveMeals": true, "records.zone": "Asia/Kolkata", "records.zoneSince": 5.0,
             "server.url": "http://example", "device.reminders": false, "backup.keyID": "x", "health.sentMeals": ["m": "1"],
         ]))
         let name = "test.backup.settings.\(UUID().uuidString)"
@@ -16,6 +16,8 @@ final class BackupSettingsTests: XCTestCase {
         XCTAssertEqual(d.string(forKey: "gym.weightUnit"), "kg")
         XCTAssertEqual(d.integer(forKey: "refill.last.ABC"), 15)
         XCTAssertTrue(d.bool(forKey: "health.saveMeals"))
+        XCTAssertEqual(d.string(forKey: DayZone.zoneKey), "Asia/Kolkata", "where the records in it were made")
+        XCTAssertEqual(d.double(forKey: DayZone.sinceKey), 5)
         XCTAssertEqual(d.stringArray(forKey: "health.seenWeights"), ["a", "b", "c"])
         for key in ["server.url", "device.reminders", "backup.keyID", "health.sentMeals"] {
             XCTAssertNil(d.object(forKey: key), key)

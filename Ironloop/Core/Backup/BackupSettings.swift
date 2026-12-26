@@ -9,6 +9,8 @@ enum BackupSettings {
     private static let keys = [
         "gym.weightUnit", "gym.focus.minutes", "home.hidden", "doctor.questions", "meals.waiting",
         "health.undated", "health.saveWorkouts", "health.saveMeals", "health.syncWeight",
+        // Of the records in it that keep no zone themselves.
+        "records.zone", "records.zoneSince",
     ]
     /// The pack size you last refilled, per medicine.
     private static let prefixes = ["refill.last."]

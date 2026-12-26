@@ -408,7 +408,7 @@ enum HabitNotifier {
                 content.body = "Done? Tap and hold to tick it off."
                 content.categoryIdentifier = Reminders.habitCategory
                 // The day it's for, so "Done" tapped after midnight still ticks that day.
-                content.userInfo = ["habit": id.uuidString, "slot": (item.slot ?? item.fireAt).timeIntervalSince1970]
+                content.userInfo = ["habit": id.uuidString, "slot": (item.slot ?? item.fireAt).timeIntervalSince1970, "zone": DayZone.current]
             }
             let fire = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: item.fireAt)
             return UNNotificationRequest(identifier: item.id, content: content,

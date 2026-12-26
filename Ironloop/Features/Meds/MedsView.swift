@@ -30,10 +30,10 @@ struct MedsView: View {
     /// Today's doses, and around midnight those next to it that can be taken now.
     private func listed(now: Date) -> [DoseItem] {
         let from = Calendar.current.startOfDay(for: now).addingTimeInterval(-DoseWindow.grace)
-        let recent = DoseLog.standing(logs.filter { $0.scheduledFor >= from }, undos)
+        let recent = DoseLog.standing(logs.filter { $0.scheduledFor >= from.addingTimeInterval(-DoseLog.zones) && $0.slot >= from }, undos)
         return active.flatMap { med in
             MedLogic.listed(med.schedule, addedAt: med.createdAt, now: now).map { t in
-                DoseItem(med: med, time: t, log: DoseLog.counting(recent.filter { $0.medicationID == med.id && $0.scheduledFor == t }))
+                DoseItem(med: med, time: t, log: DoseLog.counting(recent.filter { $0.medicationID == med.id && $0.slot == t }))
             }
         }
         .sorted { $0.time < $1.time }
@@ -289,7 +289,7 @@ struct MedsView: View {
 
     private func scheduleLine(_ med: Medication) -> String {
         guard med.isActive else {
-            if let end = med.endDate, MedLogic.courseEnded(end: end, now: .now) {
+            if let end = med.lastDay, MedLogic.courseEnded(end: end, now: .now) {
                 return "Course finished \(end.formatted(.dateTime.day().month(.abbreviated)))"
             }
             return "Paused"

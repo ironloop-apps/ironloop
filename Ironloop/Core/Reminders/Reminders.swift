@@ -13,10 +13,9 @@ enum MedActions {
     /// it, if not the tap's. Returns whether anything changed.
     @discardableResult
     static func apply(_ action: Action, med: Medication, scheduled: Date, when: Date = .now, takenAt: Date? = nil, context: ModelContext) -> Bool {
-        let id = med.id, now = Date()
+        let now = Date()
         // Several for a moment, when both devices logged it offline: a tap is about all of them.
-        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
-        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
+        let (logs, undos) = DoseLog.records(of: med.id, at: scheduled, context: context)
         let before = DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at))
         guard let after = before.after(action, when: min(when, now), now: now, takenAt: takenAt) else { return false }
         write(after, from: before, logs, undos, med: med, scheduled: scheduled, now: now, context: context)
@@ -25,9 +24,7 @@ enum MedActions {
 
     /// Back to the time it was first marked with, when what came after that is taken back.
     static func takenAgain(_ at: Date, med: Medication, scheduled: Date, context: ModelContext) {
-        let id = med.id
-        let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
-        let undos = (try? context.fetch(FetchDescriptor<DoseUndo>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor == scheduled }))) ?? []
+        let (logs, undos) = DoseLog.records(of: med.id, at: scheduled, context: context)
         let before = DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at))
         let now = Date()
         write(before.takenAgain(at, now: now), from: before, logs, undos, med: med, scheduled: scheduled, now: now, context: context)
@@ -140,7 +137,7 @@ enum Reminders {
             self.action = action
             let info = content.userInfo
             meds = Self.medIDs(info)
-            slot = (info["slot"] as? Double).map(Date.init(timeIntervalSince1970:))
+            slot = Self.slot(info)
             habit = (info["habit"] as? String).flatMap(UUID.init(uuidString:))
             capture = (info["capture"] as? String).flatMap(UUID.init(uuidString:))
             title = content.title
@@ -158,6 +155,11 @@ enum Reminders {
             case "capture": return .capture
             default: return info["habit"] != nil ? .module(.habits) : nil
             }
+        }
+
+        /// The dose or day it is about, as that is here: planned at home, it rings by the clock wherever you are.
+        static func slot(_ info: [AnyHashable: Any]) -> Date? {
+            (info["slot"] as? Double).map { DayZone.here(Date(timeIntervalSince1970: $0), from: info["zone"] as? String) }
         }
 
         static func medIDs(_ info: [AnyHashable: Any]) -> [UUID] {
@@ -196,7 +198,7 @@ enum Reminders {
             var meds = ((try? context.fetch(FetchDescriptor<Medication>())) ?? []).filter { ids.contains($0.id) }
             // One you already logged, here or on another device, keeps what you logged.
             let logs = DoseLog.standing(from: scheduled, context: context)
-            let logged = Set(logs.filter { $0.scheduledFor == scheduled && ($0.takenAt != nil || $0.skipped) }.map(\.medicationID))
+            let logged = Set(logs.filter { $0.slot == scheduled && ($0.takenAt != nil || $0.skipped) }.map(\.medicationID))
             meds.removeAll { logged.contains($0.id) }
             switch tap.action {
             case "taken" where DoseWindow.isMissed(scheduled, at: .now):

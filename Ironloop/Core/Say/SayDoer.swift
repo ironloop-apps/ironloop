@@ -52,7 +52,7 @@ enum SayDoer {
             return .done(.mealEaten(id, was: was))
         case let .dose(id, time, at, what):
             guard let med = Self.med(id, context) else { return .failed }
-            let mark = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.scheduledFor == time })
+            let mark = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.slot == time })
             let wasTaken = mark?.takenAt, wasSkipped = wasTaken == nil && mark?.skipped == true
             // Marked meanwhile, by a widget or on another device: never a second time.
             if what == .take, let wasTaken {
@@ -222,7 +222,7 @@ enum SayDoer {
         case let .meal(id): return meal(id, context) != nil
         case let .mealEaten(id, _): return meal(id, context)?.eaten == true
         case let .dose(id, time, what, _, _):
-            let mark = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.scheduledFor == time })
+            let mark = DoseLog.counting(DoseLog.standing(from: time, context: context).filter { $0.medicationID == id && $0.slot == time })
             switch what {
             case .take: return mark?.takenAt != nil
             case .skip: return mark?.takenAt == nil && mark?.skipped == true

@@ -494,7 +494,7 @@ final class DoseRecordsTests: XCTestCase {
     }
 
     func testStockForgetsOldDoses() {
-        let old = Self.since.addingTimeInterval(-2 * 86_400)
+        let old = Self.since.addingTimeInterval(-4 * 86_400)
         let taken = DoseRecords(marks: [DoseMark(takenAt: old, loggedAt: old)])
         XCTAssertEqual(DoseStock(left: 9, counted: [DoseStock.slot(old): 1]).settled([old: taken], units: 1, since: Self.since),
                        DoseStock(left: 9, counted: [:]))
@@ -552,7 +552,7 @@ final class DoseRecordsTests: XCTestCase {
     func testNothingIsSavedForTheNotesAlone() {
         let taken = [Self.slot: DoseRecords(marks: [DoseMark(takenAt: Self.slot, loggedAt: Self.slot)])]
         XCTAssertNil(DoseStock(left: 10).corrected(taken, units: 1, since: Self.since), "first launch")
-        let old = DoseStock.slot(Self.since) - 3 * 86_400
+        let old = DoseStock.slot(Self.since) - 4 * 86_400
         XCTAssertNil(DoseStock(left: 9, counted: [old: 1, DoseStock.slot(Self.slot): 1]).corrected(taken, units: 1, since: Self.since))
         XCTAssertNil(DoseStock(left: nil).corrected(taken, units: 1, since: Self.since))
         XCTAssertEqual(DoseStock(left: 10, counted: [old: 1]).corrected(taken, units: 1, since: Self.since),

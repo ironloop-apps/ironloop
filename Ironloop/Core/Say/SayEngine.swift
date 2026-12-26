@@ -60,6 +60,7 @@ final class SayEngine {
     /// Never call it with a card number in it: `CaptureRules.looksLikeCardNumber` comes first.
     func send(_ text: String, siri: Bool = false) -> Sent {
         recover()
+        travelled()
         if SayShelf.isCancel(text), let reply = cancelLast() { return .answered(reply) }
         guard Self.isOn, text.count <= Self.longest else {
             return .note(note(text, said: .now, promised: siri))
@@ -164,6 +165,7 @@ final class SayEngine {
         s.late = SayPlan.isLate(said: s.at, now: now)
         s.phase = .done
         s.doneAt = now
+        s.zone = DayZone.current
         s.answerID = nil
         s.noteID = nil
         s.busy = nil
@@ -212,6 +214,11 @@ final class SayEngine {
         guard !recovered else { return }
         recovered = true
         for s in sayings where s.rows.contains(where: { $0.state == .sure }) { settle(s.id, tapped: false, again: true) }
+    }
+
+    /// The doses on a card from before you changed time zone are still those.
+    private func travelled() {
+        for s in sayings { change(s.id) { $0 = $0.here() } }
     }
 
     private func onRow(_ card: UUID, _ row: UUID, _ work: (inout SayRow, Saying) -> Void) {
@@ -282,6 +289,7 @@ final class SayEngine {
     /// Deleted in its own form, or undone in its own module: the card doesn't go on saying it's logged.
     func check() {
         recover()
+        travelled()
         for s in sayings {
             for r in s.rows where r.state == .logged && r.ref.map({ !SayDoer.stands($0, context: context) }) == true {
                 onRow(s.id, r.id) { r, _ in

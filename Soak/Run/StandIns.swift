@@ -175,7 +175,7 @@ enum Hardware {
     nonisolated(unsafe) static var isPad = false
     static var deviceWord: String { SyncLogic.deviceWord(isPad: isPad) }
 }
-@MainActor enum CloudSync { static var caughtUp: Bool { Device.here.watch.caughtUp(.now) } }
+@MainActor enum CloudSync { static var caughtUp: Bool { Device.here.watch.caughtUp(.now) }; static var mirrors: Bool { Device.here.watch.mirrors } }
 enum ServerAPI {
     struct LabScan {
         struct Test { var name: String, key: String, value: Double?, text: String, unit: String, low: Double?, high: Double?, flag: String, section: String }

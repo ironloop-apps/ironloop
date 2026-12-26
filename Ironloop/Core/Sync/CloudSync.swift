@@ -27,6 +27,9 @@ final class CloudSync: ObservableObject {
     /// Whether this device has what the others changed, see `ImportWatch`.
     static var caughtUp: Bool { shared.watch.caughtUp(.now) }
 
+    /// Whether other devices get what is written here.
+    static var mirrors: Bool { shared.watch.mirrors }
+
     /// Since when the app is in front. What is newer was written here just now.
     static var inFront: Date? { shared.watch.inFront }
 

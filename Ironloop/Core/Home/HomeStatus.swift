@@ -36,7 +36,7 @@ enum HomeReads {
     }
 
     static var openWorkout: FetchDescriptor<WorkoutSession> {
-        newest(SortDescriptor(\WorkoutSession.startedAt, order: .reverse), where: #Predicate<WorkoutSession> { $0.finishedAt == nil })
+        newest(SortDescriptor(\WorkoutSession.startedAt, order: .reverse), where: #Predicate<WorkoutSession> { $0.finishedAt == nil && $0.putAwayAt == nil })
     }
 
     static var lastWorkout: FetchDescriptor<WorkoutSession> {

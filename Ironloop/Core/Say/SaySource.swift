@@ -64,7 +64,7 @@ enum SaySource {
 
         let yours = Set(yourExercises(context))
         let sessions = all(FetchDescriptor<WorkoutSession>(sortBy: [SortDescriptor(\.startedAt, order: .reverse)]), context)
-        f.workoutOpen = sessions.contains { !$0.isFinished }
+        f.workoutOpen = sessions.contains(where: \.isOpen)
         var last: [String: SetResult] = [:]
         for session in sessions.prefix(60) where session.isFinished {
             for set in session.sets.sorted(by: { $0.index > $1.index }) where set.done && last[set.exerciseID] == nil { last[set.exerciseID] = set.result }

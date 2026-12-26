@@ -770,6 +770,7 @@ struct WorkoutView: View {
             session.finishedAt = past.start.addingTimeInterval(past.duration)
         } else {
             let ticked = session.sets.filter(\.done).map { $0.loggedAt ?? session.startedAt }
+            session.startedAt = StaleWorkout.begin(startedAt: session.startedAt, doneAt: ticked)
             session.finishedAt = StaleWorkout.end(startedAt: session.startedAt, doneAt: ticked, now: .now)
         }
         try? context.save()
@@ -782,7 +783,10 @@ struct WorkoutView: View {
     private func close() {
         switch WorkoutLeavePolicy.onLeave(isUntouched: StaleWorkout.isUntouched(session)) {
         case .discardUntouched:
-            discard()
+            StaleWorkout.putAway(session, context: context)
+            restTimer.clear(for: session.id)
+            try? context.save()
+            dismiss()
         case .keepInBackground:
             try? context.save()
             dismiss()
@@ -1166,6 +1170,7 @@ private struct SetRow: View {
         Button {
             set.done.toggle()
             set.loggedAt = set.done ? .now : nil
+            if let session = set.session { StaleWorkout.ticked(session) }
             onToggle(set.done)
         } label: {
             Image(systemName: "checkmark")

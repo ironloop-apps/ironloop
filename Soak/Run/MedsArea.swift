@@ -107,7 +107,8 @@ class MedsArea: Area {
         var deleted = false
         /// Moved to another time by one device while the other didn't know.
         var movedBy: Bool?
-        /// And the other device changed the medicine too: which times its doses and its stock are about isn't known.
+        /// And the other device changed the medicine too, or a backup from between two halves of a sync was put back:
+        /// which times its doses and its stock are about isn't known.
         var crossed = false
         /// The devices that marked a dose of it since both agreed.
         var tapped: Set<Bool> = []
@@ -438,7 +439,7 @@ class MedsArea: Area {
         }
         for m in d.context.rows(Medication.self) {
             guard let had = numbers[m.id] ?? nil, let left = m.stock else { continue }
-            var wanted = had, sure = !d.halfway && !d.gotHalf && !twice && truth[m.id]?.crossed != true
+            var wanted = had, sure = !d.halfway && !d.gotHalf && !twice && truth[m.id]?.crossed != true && truth[m.id]?.deleted != true
             for slot in slots.filter({ $0.med == m.id }).sorted(by: { $0.time < $1.time }) {
                 if was[slot] != .taken, new[slot] == .taken {
                     let n = min(m.unitsPerDose, max(0, wanted))
@@ -595,7 +596,7 @@ class MedsArea: Area {
             if truth[id]!.counted != b.truth[id]?.counted || truth[id]!.refills != b.truth[id]?.refills || truth[id]!.numberTouched { truth[id]!.stockUnsure = true }
             truth[id]!.numberTouched = true
             // What the other device did by then wasn't in it.
-            if !b.whole { truth[id]!.stockUnsure = true; truth[id]!.dosesUnsure = true }
+            if !b.whole { truth[id]!.crossed = true; truth[id]!.stockUnsure = true; truth[id]!.dosesUnsure = true }
             // Never sent before the restore: gone, which is what a restore is.
             truth[id]!.dosesUnsure = truth[id]!.dosesUnsure || truth[id]!.taps != b.truth[id]?.taps
             if truth[id]!.dosesUnsure { truth[id]!.stockUnsure = true }

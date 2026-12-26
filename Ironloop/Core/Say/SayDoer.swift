@@ -292,7 +292,7 @@ enum SayDoer {
         var isNew = false
         var old: HealthWorkouts.Item?
         if w.intoOpen {
-            let open = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt == nil }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)]))) ?? []
+            let open = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt == nil && $0.putAwayAt == nil }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)]))) ?? []
             guard let first = open.first else {
                 // Finished meanwhile: on its own, then.
                 var alone = w
@@ -327,7 +327,7 @@ enum SayDoer {
             added.append(set)
         }
         if !session.order.contains(w.exerciseID) { session.order.append(w.exerciseID) }
-        if !w.intoOpen { spread(session) }
+        if w.intoOpen { StaleWorkout.ticked(session) } else { spread(session) }
         guard save(context) else { return .failed }
         if session.isFinished, let item = HealthWorkouts.item(for: session, days: plan(context), context: context) {
             if isNew { HealthWorkouts.save(item) } else if item != old { HealthWorkouts.replace(item) }

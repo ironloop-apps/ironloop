@@ -5,24 +5,30 @@ enum StaleWorkout: Equatable {
     case keep
     /// Save it as finished at the last ticked set.
     case finish(at: Date)
-    /// Nothing was ticked: drop it.
+    /// Nothing was ticked: out of sight with it. See `putAway`.
     case discard
     /// Nothing was ticked, but it is open in front of you: it starts now.
     case restart
 
     static let idle: TimeInterval = 4 * 3600
-    /// For a workout this device never opened. The one it is on may be offline in the gym with sets
-    /// that aren't here yet, and it closes the workout itself.
+    /// For a workout this device never opened, or whose last set was ticked on another one. The one it is on
+    /// may be offline in the gym with sets that aren't here yet, and it closes the workout itself.
     static let idleElsewhere: TimeInterval = 12 * 3600
 
     /// `onScreen`: open in front of you. That one is never finished or dropped under you: its sets
     /// still to do would go. "Finish" is right there, and it closes by itself once you leave it.
-    static func decide(startedAt: Date, doneAt: [Date], now: Date, onScreen: Bool = false, openedHere: Bool = true) -> StaleWorkout {
+    /// `tickedHere`: when a set was last ticked or unticked on this device; nil means never.
+    static func decide(startedAt: Date, doneAt: [Date], now: Date, onScreen: Bool = false, openedHere: Bool = true, tickedHere: Date? = .distantFuture) -> StaleWorkout {
         let last = doneAt.max()
-        guard now.timeIntervalSince(last ?? startedAt) > (openedHere ? idle : idleElsewhere) else { return .keep }
+        let here = last.map { openedHere && (tickedHere ?? .distantPast) >= $0 } ?? openedHere
+        guard now.timeIntervalSince(last ?? startedAt) > (here ? idle : idleElsewhere) else { return .keep }
         guard let last else { return onScreen ? .restart : .discard }
         return onScreen ? .keep : .finish(at: last)
     }
+
+    /// When it began: not after its first set. One opened again hours later with nothing ticked starts over, and
+    /// a set ticked before that on another device can still come in.
+    static func begin(startedAt: Date, doneAt: [Date]) -> Date { min(startedAt, doneAt.min() ?? startedAt) }
 
     /// When a workout you finish by hand ended: now, or at its last ticked set when you only
     /// came back to it hours later.

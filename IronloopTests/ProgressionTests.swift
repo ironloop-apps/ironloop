@@ -18,6 +18,15 @@ final class StaleWorkoutTests: XCTestCase {
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2)], now: h(6), openedHere: false), .keep)
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2)], now: h(13), openedHere: false), .finish(at: h(0.2)))
         XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [], now: h(5), onScreen: true), .restart)
+        // Opened here, but the last set was ticked on the other device, which may have more by now.
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2), h(0.5)], now: h(6), tickedHere: h(0.2)), .keep)
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2)], now: h(6), tickedHere: nil), .keep)
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2), h(0.5)], now: h(6), tickedHere: h(0.5)), .finish(at: h(0.5)))
+        XCTAssertEqual(StaleWorkout.decide(startedAt: start, doneAt: [h(0.2), h(0.5)], now: h(13), tickedHere: h(0.2)), .finish(at: h(0.5)))
+        // Started over at 6, and then a set from before comes in.
+        XCTAssertEqual(StaleWorkout.begin(startedAt: h(6), doneAt: [h(0.5), h(0.9)]), h(0.5))
+        XCTAssertEqual(StaleWorkout.begin(startedAt: start, doneAt: [h(0.5)]), start)
+        XCTAssertEqual(StaleWorkout.begin(startedAt: start, doneAt: []), start)
         XCTAssertEqual(StaleWorkout.end(startedAt: start, doneAt: [h(0.9)], now: h(1)), h(1))
         XCTAssertEqual(StaleWorkout.end(startedAt: start, doneAt: [h(0.9)], now: h(9)), h(0.9))
     }

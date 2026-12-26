@@ -63,7 +63,7 @@ private struct GymTile: View {
     }
 
     var body: some View {
-        look(HomeStatus.gym(open: open.contains { !$0.isFinished }, history: .recent(recent, planned: planned, effect: .of(weeks)), plan: days.map(\.program)))
+        look(HomeStatus.gym(open: open.contains(where: \.isOpen), history: .recent(recent, planned: planned, effect: .of(weeks)), plan: days.map(\.program)))
     }
 }
 

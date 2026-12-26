@@ -8,6 +8,8 @@ final class WorkoutSession {
     var id: UUID = UUID()
     var startedAt: Date = Date()
     var finishedAt: Date?
+    /// When it was put away with nothing ticked, see `StaleWorkout.putAway`. Nil in every other one.
+    var putAwayAt: Date?
     /// Plan day id, or `GymPlan.freeDayID` for a workout started without one.
     var dayID: String = "A"
     /// Day name when the workout started, so history reads right after the plan changes.
@@ -31,6 +33,8 @@ final class WorkoutSession {
     }
 
     var isFinished: Bool { finishedAt != nil }
+    /// To go on with.
+    var isOpen: Bool { finishedAt == nil && putAwayAt == nil }
 
     /// Distance covered on the cardio machines, in ticked sets.
     var distanceKm: Double { sets.filter(\.done).compactMap(\.distanceKm).reduce(0, +) }
@@ -314,6 +318,35 @@ extension StaleWorkout {
     static var liveOnScreen = false
     private static let hereKey = "gym.openedHere"
     private static let initialKey = "gym.initialSessions"
+    private static let tickedKey = "gym.tickedHere"
+
+    /// You ticked or unticked a set on this device.
+    @MainActor
+    static func ticked(_ session: WorkoutSession, now: Date = .now) {
+        guard !session.isFinished else { return }
+        var map = UserDefaults.standard.dictionary(forKey: tickedKey) as? [String: Double] ?? [:]
+        map[session.id.uuidString] = now.timeIntervalSince1970
+        UserDefaults.standard.set(map, forKey: tickedKey)
+        if session.putAwayAt != nil { session.putAwayAt = nil }
+    }
+
+    private static func tickedHere(_ session: WorkoutSession) -> Date? {
+        (UserDefaults.standard.dictionary(forKey: tickedKey) as? [String: Double])?[session.id.uuidString].map(Date.init(timeIntervalSince1970:))
+    }
+
+    /// Takes away a workout nothing was ticked in. With iCloud on it may be going on on another device, and what is
+    /// ticked there would be deleted with it. So it is only out of sight: with a ticked set it comes back by itself
+    /// (`tidy`), and without one it goes for good after a month.
+    @MainActor
+    static func putAway(_ session: WorkoutSession, now: Date = .now, context: ModelContext) {
+        clearInitial(id: session.id)
+        PutOffExercises.shared.set([], of: session.id)
+        guard CloudSync.mirrors else {
+            settled(id: session.id)
+            return context.delete(session)
+        }
+        session.putAwayAt = now
+    }
 
     /// Remembers how a newly started (or reset) workout looked, so closing it untouched
     /// discards it while any ticked set, typed value or layout change stays.
@@ -358,6 +391,9 @@ extension StaleWorkout {
     static func settled(id: UUID) {
         openedHere.remove(id.uuidString)
         clearInitial(id: id)
+        if var map = UserDefaults.standard.dictionary(forKey: tickedKey) as? [String: Double], map.removeValue(forKey: id.uuidString) != nil {
+            UserDefaults.standard.set(map, forKey: tickedKey)
+        }
         PutOffExercises.shared.set([], of: id)
     }
 
@@ -376,24 +412,74 @@ extension StaleWorkout {
         return out
     }
 
+    /// A workout that was closed while another device was still at it: it lasts until the last set ticked there, and
+    /// what nobody ticked goes after half a day.
+    @MainActor
+    private static func settleFinished(context: ModelContext, now: Date) {
+        let since = now.addingTimeInterval(-3 * 86_400), over = now.addingTimeInterval(-idleElsewhere)
+        let lately = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt != nil && $0.startedAt >= since }))) ?? []
+        var changed = false
+        for session in lately where session.id != onScreen {
+            // Its last tick was taken back on the other device, and not only slow to get here.
+            if !session.sets.contains(where: \.done), let end = session.finishedAt, end < over, CloudSync.caughtUp {
+                session.finishedAt = nil
+                putAway(session, now: now, context: context)
+                changed = true
+                HealthWorkouts.remove(id: session.id)
+                continue
+            }
+            guard let end = session.finishedAt, let last = session.sets.filter(\.done).compactMap(\.loggedAt).max(), last > end, last <= now else { continue }
+            session.finishedAt = last
+            changed = true
+            let days = ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)
+            if let item = HealthWorkouts.item(for: session, days: days, context: context) { HealthWorkouts.replace(item) }
+        }
+        if CloudSync.caughtUp {
+            for set in (try? context.fetch(FetchDescriptor<LoggedSet>(predicate: #Predicate { !$0.done }))) ?? [] {
+                guard let session = set.session, session.id != onScreen, let end = session.finishedAt, end < over else { continue }
+                context.delete(set)
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
+    }
+
     @MainActor
     static func tidy(context: ModelContext, now: Date = .now) {
         // With the phone locked Health takes nothing; the next time the app opens is soon enough.
         guard UIApplication.shared.applicationState != .background else { return }
         let open = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt == nil }))) ?? []
         var changed = false
+        settleFinished(context: context, now: now)
         var finished = finishedElsewhere(context: context)
         var stillGoing = false, closedHere = !finished.isEmpty
         let here = openedHere
         for session in open {
+            var cameBack = false
+            if let away = session.putAwayAt {
+                if session.sets.contains(where: \.done) {
+                    // It went on elsewhere.
+                    session.putAwayAt = nil
+                    cameBack = true
+                    changed = true
+                } else {
+                    if now.timeIntervalSince(away) > 30 * 86_400, CloudSync.caughtUp {
+                        settled(id: session.id)
+                        context.delete(session)
+                        changed = true
+                    }
+                    continue
+                }
+            }
             // Another device's: it may be finished there, and this copy of it old.
             if !here.contains(session.id.uuidString), !CloudSync.caughtUp {
                 stillGoing = true
                 continue
             }
             let done = session.sets.filter(\.done)
-            switch decide(startedAt: session.startedAt, doneAt: done.map { $0.loggedAt ?? session.startedAt }, now: now,
-                          onScreen: session.id == onScreen, openedHere: here.contains(session.id.uuidString)) {
+            let ticks = done.map { $0.loggedAt ?? session.startedAt }
+            switch decide(startedAt: session.startedAt, doneAt: ticks, now: now, onScreen: session.id == onScreen,
+                          openedHere: cameBack || here.contains(session.id.uuidString), tickedHere: cameBack ? .distantFuture : tickedHere(session)) {
             case .keep:
                 stillGoing = true
                 continue
@@ -402,12 +488,13 @@ extension StaleWorkout {
                 stillGoing = true
             case .discard:
                 if here.contains(session.id.uuidString) { closedHere = true }
-                settled(id: session.id)
-                context.delete(session)
+                putAway(session, now: now, context: context)
             case .finish(let at):
                 if here.contains(session.id.uuidString) { closedHere = true }
                 settled(id: session.id)
-                for set in session.sets where !set.done { context.delete(set) }
+                // The other device may have ticked some of these: they go once it had time to say so.
+                if !CloudSync.mirrors { for set in session.sets where !set.done { context.delete(set) } }
+                session.startedAt = begin(startedAt: session.startedAt, doneAt: ticks)
                 session.finishedAt = at
                 finished.append(session)
             }

@@ -82,6 +82,53 @@ final class GymHistoryTests: XCTestCase {
 }
 
 @MainActor
+final class PutAwayWorkoutTests: XCTestCase {
+    /// Started here, opened and ticked on the other device, and left here with nothing ticked: it was deleted, with
+    /// what was ticked. Put away instead, it isn't shown until a ticked set comes in, and then it closes by itself.
+    func testAWorkoutThatWentOnElsewhereComesBack() throws {
+        let schema = Schema(AppStore.models)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = container.mainContext, start = Date.now.addingTimeInterval(-6 * 3600)
+        let session = WorkoutSession(dayID: "A", startedAt: start)
+        context.insert(session)
+        for i in 0..<2 { session.sets.append(LoggedSet(exerciseID: "goblet-squat", index: i, weight: 10, reps: 10)) }
+        session.putAwayAt = start.addingTimeInterval(60)
+        try context.save()
+
+        StaleWorkout.tidy(context: context)
+        XCTAssertFalse(session.isOpen)
+        XCTAssertFalse(session.isFinished)
+        XCTAssertEqual(try context.fetch(HomeReads.openWorkout).count, 0)
+
+        let set = try XCTUnwrap(session.sets(for: "goblet-squat").first), at = start.addingTimeInterval(1800)
+        set.done = true
+        set.loggedAt = at
+        try context.save()
+        StaleWorkout.tidy(context: context)
+        XCTAssertNil(session.putAwayAt)
+        XCTAssertEqual(session.finishedAt, at)
+        XCTAssertEqual(session.sets.filter(\.done).count, 1)
+    }
+
+    /// Closed here at its last set, and then a later one comes in from the other device.
+    func testALateSetMovesTheEnd() throws {
+        let schema = Schema(AppStore.models)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = container.mainContext, start = Date.now.addingTimeInterval(-6 * 3600), at = start.addingTimeInterval(1800)
+        let session = WorkoutSession(dayID: "A", startedAt: start)
+        session.finishedAt = start.addingTimeInterval(600)
+        context.insert(session)
+        let set = LoggedSet(exerciseID: "goblet-squat", index: 0, weight: 10, reps: 10)
+        session.sets.append(set)
+        set.done = true
+        set.loggedAt = at
+        try context.save()
+        StaleWorkout.tidy(context: context)
+        XCTAssertEqual(session.finishedAt, at)
+    }
+}
+
+@MainActor
 final class DoseSyncTests: XCTestCase {
     private func makeContainer() throws -> ModelContainer {
         let schema = Schema(AppStore.models)

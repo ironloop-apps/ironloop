@@ -38,6 +38,8 @@ final class GymArea: Area {
         var ticked: [UUID: Tick] = [:]
         var edited = false
         var discarded = false
+        /// Finished with the button.
+        var byHand = false
         /// Both devices had a hand in it while they couldn't know of each other.
         var unsure = false
         var by: Set<Bool> = []
@@ -53,8 +55,14 @@ final class GymArea: Area {
     }
     private var stage: Stage!
 
-    private func sessions(_ d: Device) -> [WorkoutSession] { d.context.rows(WorkoutSession.self) }
-    private func shown(_ d: Device) -> WorkoutSession? { sessions(d).first { $0.id == StaleWorkout.onScreen } }
+    /// One that is put away isn't shown anywhere, nor for long is one whose only tick was taken back elsewhere.
+    private func sessions(_ d: Device) -> [WorkoutSession] {
+        d.context.rows(WorkoutSession.self).filter { s in
+            guard let end = s.finishedAt else { return s.isOpen }
+            return stage.now.timeIntervalSince(end) > StaleWorkout.idleElsewhere + 3600 || s.sets.contains(where: \.done)
+        }
+    }
+    private func shown(_ d: Device) -> WorkoutSession? { d.context.rows(WorkoutSession.self).first { $0.id == StaleWorkout.onScreen } }
     private func ticked(_ s: WorkoutSession) -> [UUID: Tick] {
         Dictionary(s.sets.filter(\.done).map { ($0.id, Tick(weight: $0.weight, reps: $0.reps, at: $0.loggedAt ?? s.startedAt)) }, uniquingKeysWith: { a, _ in a })
     }
@@ -150,6 +158,7 @@ final class GymArea: Area {
             // As `SetRow`'s button.
             set.done.toggle()
             set.loggedAt = set.done ? .now : nil
+            StaleWorkout.ticked(s)
             touch(s)
             truth[s.id]!.ticked[set.id] = set.done ? Tick(weight: set.weight, reps: set.reps, at: .now) : nil
         case .weight:
@@ -195,24 +204,23 @@ final class GymArea: Area {
             stage.say(d, "finish it")
             // As `WorkoutView.finish`.
             for set in s.sets where !set.done { d.context.delete(set) }
-            s.finishedAt = StaleWorkout.end(startedAt: s.startedAt, doneAt: s.sets.filter(\.done).map { $0.loggedAt ?? s.startedAt }, now: .now)
+            let at = s.sets.filter(\.done).map { $0.loggedAt ?? s.startedAt }
+            s.startedAt = StaleWorkout.begin(startedAt: s.startedAt, doneAt: at)
+            s.finishedAt = StaleWorkout.end(startedAt: s.startedAt, doneAt: at, now: .now)
             StaleWorkout.settled(id: s.id)
             StaleWorkout.onScreen = nil
+            truth[s.id]!.byHand = true
             touch(s)
         case .close:
             guard let s = shown(d) else { return }
             await stage.open(d)
-            let id = s.id, drop = !s.isFinished && WorkoutLeavePolicy.onLeave(isUntouched: StaleWorkout.isUntouched(s)) == .discardUntouched
+            let id = s.id, mine = ticked(s), drop = !s.isFinished && WorkoutLeavePolicy.onLeave(isUntouched: StaleWorkout.isUntouched(s)) == .discardUntouched
             stage.say(d, "leave it with the X")
-            if drop {
-                StaleWorkout.settled(id: id)
-                d.context.delete(s)
-            }
+            if drop { StaleWorkout.putAway(s, context: d.context) }
             StaleWorkout.onScreen = nil
             let t = truth[id]!
-            rule(id, "gym.leave", !drop || t.ticked.isEmpty || t.unsure, "Leaving a workout never throws away a ticked set", expected: "it stays", got: "it is gone")
-            if !t.edited, !t.unsure { rule(id, "gym.leaveUntouched", drop || s.isFinished || StaleWorkout.onScreen != nil || t.by.contains(!d.isPad) || !startedHere(id, d), "A workout you started and left without touching it leaves nothing behind", expected: "it is gone", got: "it stays") }
-            if drop { truth[id]!.discarded = true }
+            rule(id, "gym.leave", !drop || mine.isEmpty, "Leaving a workout never throws away a ticked set", expected: "it stays", got: "it is gone")
+            if !t.edited, !t.unsure { rule(id, "gym.leaveUntouched", drop || s.isFinished || t.by.contains(!d.isPad) || !startedHere(id, d), "A workout you started and left without touching it leaves nothing behind", expected: "it is gone", got: "it stays") }
         case .discard:
             guard let s = shown(d) else { return }
             await stage.open(d)
@@ -260,16 +268,21 @@ final class GymArea: Area {
         stage.check(both ? "gym.handed" : key, ok, both ? "A workout begun on one device and continued on the other keeps every ticked set, and its times" : text, expected: expected, got: got)
     }
 
+    private func ends(_ s: WorkoutSession, _ key: String) {
+        let last = s.sets.filter(\.done).compactMap(\.loggedAt).max() ?? s.startedAt
+        rule(s.id, key, s.finishedAt! >= s.startedAt && s.finishedAt! >= last && s.finishedAt! <= stage.now, "A workout ends after its last set and not in the future",
+             expected: "between \(Stage.clock(last)) and \(Stage.clock(stage.now))", got: Stage.clock(s.finishedAt!))
+    }
+
     /// Holds on a device at any time.
     private func check(_ d: Device) {
         for s in sessions(d) where s.isFinished {
             let done = s.sets.filter(\.done), t = truth[s.id]
             guard t?.unsure == false, !stage.devices.contains(where: { $0.halfway || $0.sentHalf || $0.gotHalf }) else { continue }
-            rule(s.id, "gym.open", done.count == s.sets.count, "A finished workout has no open sets", expected: "none", got: "\(s.sets.count - done.count) open")
+            if t?.byHand == true, t?.on.count != 2 { rule(s.id, "gym.open", done.count == s.sets.count, "A finished workout has no open sets", expected: "none", got: "\(s.sets.count - done.count) open") }
             rule(s.id, "gym.empty", !done.isEmpty, "A finished workout has at least one ticked set", expected: "one or more", got: "none")
-            let last = done.compactMap(\.loggedAt).max() ?? s.startedAt
-            rule(s.id, "gym.end", s.finishedAt! >= s.startedAt && s.finishedAt! >= last && s.finishedAt! <= stage.now, "A workout ends after its last set and not in the future",
-                        expected: "between \(Stage.clock(last)) and \(Stage.clock(stage.now))", got: Stage.clock(s.finishedAt!))
+            // Closed by one device while the other goes on: that is put right as they hear of each other, see `checkEnd`.
+            if t?.on.count != 2 { ends(s, "gym.end") }
         }
         let ids = sessions(d).flatMap { $0.sets.map(\.id) }
         stage.check("gym.twice", Set(ids).count == ids.count, "No set is there twice", expected: "once", got: "twice")
@@ -297,11 +310,16 @@ final class GymArea: Area {
             guard !t.unsure else { continue }
             if let s = a.first {
                 rule(id, "gym.ticksAfter", ticked(s) == t.ticked, "Ticked sets come through a sync as you ticked them", expected: "\(t.ticked.count) ticked", got: "\(ticked(s).count) ticked")
-                rule(id, "gym.stale", s.isFinished, "A workout left open closes by itself", expected: "finished", got: "still open 5 hours later")
+                if s.isFinished { ends(s, "gym.endAfter") }
+                if let end = s.finishedAt, stage.now.timeIntervalSince(end) > StaleWorkout.idleElsewhere {
+                    rule(id, "gym.openAfter", s.sets.allSatisfy(\.done), "A workout that closed by itself has no open sets half a day later", expected: "none", got: "some")
+                }
+                // Between two devices it can take half a day (`StaleWorkout.idleElsewhere`).
+                rule(id, "gym.stale", s.isFinished || t.on.count == 2, "A workout left open closes by itself", expected: "finished", got: "still open 5 hours later")
             } else {
                 rule(id, "gym.lostAfter", t.ticked.isEmpty, "A workout with ticked sets isn't lost in a sync", expected: "\(t.ticked.count) sets", got: "the workout is gone")
             }
-            out["workout \(id.uuidString.prefix(4))"] = a.first.map { "\($0.sets.count) sets, ended \($0.finishedAt.map(Stage.clock) ?? "never")" } ?? "gone"
+            out["workout \(id.uuidString.prefix(4))"] = a.first.map { t.on.count == 2 ? "\(ticked($0).count) ticked" : "\($0.sets.count) sets, ended \($0.finishedAt.map(Stage.clock) ?? "never")" } ?? "gone"
         }
         return out
     }

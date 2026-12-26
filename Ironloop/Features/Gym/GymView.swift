@@ -87,7 +87,7 @@ struct GymView: View {
 
     private var effect: WeekEffect { .of(weeks) }
     private var history: GymHistory { GymHistory(sessions, effect: effect) }
-    private var unfinished: WorkoutSession? { sessions.first { !$0.isFinished } }
+    private var unfinished: WorkoutSession? { sessions.first(where: \.isOpen) }
     private var plan: [ProgramDay] {
         let changes = effect
         return days.map { changes.program($0.program) }

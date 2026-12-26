@@ -28,6 +28,12 @@ enum DueText {
         "\(span(days: d)) overdue"
     }
 
+    /// "3 Dec", with the year when it isn't this one.
+    static func day(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
+    }
+
     /// An amount for the edit field: "1250", "1250.5", "1250.75"; never rounds the paise away.
     static func field(_ amount: Double) -> String {
         let cents = (amount * 100).rounded() / 100

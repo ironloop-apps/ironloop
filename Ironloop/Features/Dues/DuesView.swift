@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftData
 import SwiftUI
 
@@ -8,6 +9,10 @@ struct DuesView: View {
     @State private var editing: DueItem?
     @State private var importing: DueImport?
     @State private var isFront = false
+    /// Just marked paid: one tap puts it back.
+    @State private var paid: DuePayment?
+    @State private var askAmount = false
+    @State private var amountText = ""
 
     private let tint = Module.dues.tint
 
@@ -36,8 +41,32 @@ struct DuesView: View {
     }
 
     var body: some View {
+        page
+            .safeAreaInset(edge: .bottom) {
+                if let paid { paidBar(paid).transition(.move(edge: .bottom).combined(with: .opacity)) }
+            }
+            .sensoryFeedback(.success, trigger: paid?.at) { _, now in now != nil }
+            .task(id: "\(paid?.at.timeIntervalSince1970 ?? 0) \(askAmount)") {
+                guard paid != nil, !askAmount, !UIAccessibility.isVoiceOverRunning else { return }
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled else { return }
+                withAnimation { paid = nil }
+            }
+            .alert(paid.map { "How much was \($0.name)?" } ?? "", isPresented: $askAmount) {
+                TextField("Amount in ₹", text: $amountText).keyboardType(.decimalPad)
+                Button("Save") {
+                    guard let p = paid, let amount = NumberText.parse(amountText) else { return }
+                    paid = DueActions.note(amount, for: p, context: context)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Shown as its usual amount from now on.")
+            }
+    }
+
+    private var page: some View {
         let _ = DayClock.shared.now
-        ScrollView {
+        return ScrollView {
             VStack(spacing: 18) {
                 if items.isEmpty {
                     emptyState
@@ -87,7 +116,7 @@ struct DuesView: View {
         .onDisappear { isFront = false }
         .focusedSceneValue(
             \.newItemAction,
-            isFront && adding == nil && editing == nil && importing == nil
+            isFront && adding == nil && editing == nil && importing == nil && !askAmount
                 ? CommandAction(title: "New bill") { adding = .bill }
                 : nil
         )
@@ -173,7 +202,8 @@ struct DuesView: View {
             ForEach(list) { row in
                 DueRow(item: row.item, due: row.due, status: row.status, tint: tint,
                        onOpen: { editing = row.item },
-                       onPaid: { markPaid(row) })
+                       onPaid: { markPaid(row) },
+                       onNotPaid: { takeBack(row.item) })
             }
         }
     }
@@ -193,7 +223,7 @@ struct DuesView: View {
                             Image(systemName: row.item.kind.symbol).foregroundStyle(.secondary).frame(width: 28)
                             Text(row.item.name).foregroundStyle(.primary)
                             Spacer()
-                            Text(row.item.kind == .warranty ? "Ended" : "Paid").font(.footnote).foregroundStyle(.secondary)
+                            Text(row.item.kind == .warranty ? "Ended" : "Paid" + (row.item.lastPaid.map { " \(DueText.day($0))" } ?? "")).font(.footnote).foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
@@ -211,12 +241,68 @@ struct DuesView: View {
     }
 
     private func markPaid(_ row: Row) {
-        if row.status == .paid {
-            DueActions.markUnpaid(row.item, due: row.due, context: context)
-        } else {
-            DueActions.markPaid(row.item, due: row.due, context: context)
+        withAnimation {
+            if row.status == .paid {
+                DueActions.markUnpaid(row.item, due: row.due, context: context)
+                paid = nil
+            } else {
+                paid = DueActions.markPaid(row.item, due: row.due, context: context)
+                AccessibilityNotification.Announcement("\(row.item.name) marked paid").post()
+            }
         }
         Task { await DueCalendar.sync(context: context) }
+    }
+
+    /// The last payment, after the row has moved on to the next date.
+    private func takeBack(_ item: DueItem) {
+        guard let last = item.paidCycle else { return }
+        withAnimation {
+            DueActions.markUnpaid(item, due: last, context: context)
+            paid = nil
+        }
+        Task { await DueCalendar.sync(context: context) }
+    }
+
+    /// An overdue bill moves on to its next date at once, so this says what happened.
+    private func paidBar(_ p: DuePayment) -> some View {
+        let label = Label("Marked paid: \(p.name)", systemImage: "checkmark.circle.fill")
+        let actions = HStack(spacing: 18) {
+            if p.varies {
+                Button("Amount") {
+                    amountText = (p.amount ?? p.oldAmount).map(DueText.field) ?? ""
+                    askAmount = true
+                }
+                .accessibilityHint("Change what it came to this time")
+                .accessibilityIdentifier("dues.paidAmount")
+            }
+            Button("Undo") {
+                withAnimation {
+                    DueActions.undo(p, context: context)
+                    paid = nil
+                }
+                Task { await DueCalendar.sync(context: context) }
+            }
+            .accessibilityIdentifier("dues.undo")
+        }
+        .fontWeight(.semibold)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                label.lineLimit(1)
+                Spacer(minLength: 8)
+                actions
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                label
+                actions
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     static func relative(_ s: DueStatus) -> String {
@@ -237,6 +323,8 @@ private struct DueRow: View {
     let tint: Color
     let onOpen: () -> Void
     let onPaid: () -> Void
+    /// Takes the last payment back once the row is about the next one.
+    let onNotPaid: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var confirmUnpay = false
 
@@ -264,7 +352,7 @@ private struct DueRow: View {
                         let big = dynamicTypeSize.isAccessibilitySize
                         let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
                         layout {
-                            Text(DuesView.relative(status).capitalizedFirst)
+                            Text(DuesView.relative(status).capitalizedFirst + (status == .paid ? item.lastPaid.map { " \(DueText.day($0))" } ?? "" : ""))
                                 .foregroundStyle(color)
                                 .lineLimit(big ? nil : 1)
                                 .fixedSize(horizontal: !big, vertical: false)
@@ -273,6 +361,12 @@ private struct DueRow: View {
                             }
                         }
                         .font(.footnote.weight(.medium))
+                        if status != .paid, let last = item.lastPaid {
+                            Text("Last paid \(DueText.day(last))")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("due.last.\(item.name)")
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -298,7 +392,6 @@ private struct DueRow: View {
                         .foregroundStyle(status == .paid ? .green : .white)
                 }
                 .buttonStyle(.plain)
-                .sensoryFeedback(.success, trigger: status == .paid)
                 .accessibilityIdentifier("due.paid.\(item.name)")
                 // One stray tap on a paid bill must not bring its reminders back.
                 .confirmationDialog("Mark \(item.name) as not paid?", isPresented: $confirmUnpay, titleVisibility: .visible) {
@@ -309,6 +402,11 @@ private struct DueRow: View {
         .countsAsModal(when: confirmUnpay)
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contextMenu {
+            if status != .paid, item.lastPaid != nil, item.paidCycle != nil {
+                Button("Last One Isn't Paid", systemImage: "arrow.uturn.backward", action: onNotPaid)
+            }
+        }
     }
 
     private var color: Color {

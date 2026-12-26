@@ -2,6 +2,12 @@ import XCTest
 @testable import Ironloop
 
 final class DueTextTests: XCTestCase {
+    func testTheDayItWasPaid() {
+        let now = Date(timeIntervalSince1970: 1_798_200_000) // December 2026
+        XCTAssertFalse(DueText.day(now.addingTimeInterval(-20 * 86400), now: now).contains("2026"))
+        XCTAssertTrue(DueText.day(now.addingTimeInterval(-400 * 86400), now: now).contains("2025"))
+    }
+
     func testFarDatesReadInMonthsAndYears() {
         XCTAssertEqual(DueText.ahead(days: 1), "tomorrow")
         XCTAssertEqual(DueText.ahead(days: 5), "in 5 days")

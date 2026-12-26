@@ -53,13 +53,62 @@ final class DueItem {
     func current(now: Date = .now) -> (due: Date, status: DueStatus) { rule.current(now: now, paidFor: paidCycle) }
 }
 
+extension DueItem {
+    /// A card or power bill is another amount each time; a renewal costs what it costs.
+    var varies: Bool { kind == .bill && !autoPays }
+    /// When you last marked it paid, where that is yours to do.
+    var lastPaid: Date? { kind == .warranty || autoPays ? nil : paidAt }
+}
+
+/// What marking a bill paid changed, so that Undo puts back exactly that.
+struct DuePayment: Equatable {
+    var id: UUID
+    var name: String
+    var varies: Bool
+    var cycle: Date
+    var at: Date
+    var oldCycle: Date?
+    var oldAt: Date?
+    var oldAmount: Double?
+    /// Typed right after, for a bill that varies.
+    var amount: Double?
+}
+
 /// Marking a bill paid, and taking that back, from every place that can. The calendar is brought in
 /// line afterwards with `DueCalendar.sync`.
 @MainActor
 enum DueActions {
-    static func markPaid(_ item: DueItem, due: Date, at: Date = .now, context: ModelContext) {
+    @discardableResult
+    static func markPaid(_ item: DueItem, due: Date, at: Date = .now, context: ModelContext) -> DuePayment {
+        let payment = DuePayment(id: item.id, name: item.name, varies: item.varies, cycle: due, at: at,
+                                 oldCycle: item.paidCycle, oldAt: item.paidAt, oldAmount: item.amount)
         item.paidCycle = due
         item.paidAt = at
+        try? context.save()
+        return payment
+    }
+
+    private static func item(_ p: DuePayment, _ context: ModelContext) -> DueItem? {
+        let id = p.id
+        // Marked or changed otherwise since, here or on another device: that stands.
+        return (try? context.fetch(FetchDescriptor<DueItem>(predicate: #Predicate { $0.id == id })))?.first { $0.paidCycle == p.cycle && $0.paidAt == p.at }
+    }
+
+    /// What it came to this time, shown as its usual amount from then on.
+    static func note(_ amount: Double, for p: DuePayment, context: ModelContext) -> DuePayment {
+        guard p.varies, amount > 0, let item = item(p, context) else { return p }
+        item.amount = amount
+        try? context.save()
+        var p = p
+        p.amount = amount
+        return p
+    }
+
+    static func undo(_ p: DuePayment, context: ModelContext) {
+        guard let item = item(p, context) else { return }
+        item.paidCycle = p.oldCycle
+        item.paidAt = p.oldAt
+        if let amount = p.amount, item.amount == amount { item.amount = p.oldAmount }
         try? context.save()
     }
 

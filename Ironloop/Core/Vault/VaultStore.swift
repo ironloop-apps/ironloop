@@ -102,7 +102,15 @@ final class VaultStore: ObservableObject {
     @Published private(set) var hidden: [VaultEntry] = []
     @Published private(set) var isUnlocked = false
     @Published private(set) var hiddenUnlocked = false
+    @Published private(set) var unsavedForms: Set<UUID> = []
     @Published var error: String?
+
+    var isAnyUnlocked: Bool { isUnlocked || hiddenUnlocked }
+    var hasUnsavedForm: Bool { !unsavedForms.isEmpty }
+
+    func setFormUnsaved(_ dirty: Bool, id: UUID) {
+        if dirty { unsavedForms.insert(id) } else { unsavedForms.remove(id) }
+    }
 
     private var normalKey: SymmetricKey?
     private var hiddenKey: SymmetricKey?

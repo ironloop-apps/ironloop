@@ -14,6 +14,8 @@ struct VaultView: View {
     @State private var isFront = false
     @State private var search = ""
     @State private var searching = false
+    @State private var windowBox = WeakWindowBox()
+    @StateObject private var idleWatcher = VaultIdleWatcher()
 
     private let tint = Module.vault.tint
     private var isCovered: Bool { phase != .active || captured }
@@ -60,6 +62,8 @@ struct VaultView: View {
             if new == .background {
                 store.lock()
                 askPasscode = false
+            } else if new == .active {
+                lockIfIdle()
             }
         }
         .onChange(of: store.isUnlocked) { _, unlocked in
@@ -71,7 +75,42 @@ struct VaultView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             captured = UIScreen.main.isCaptured
         }
-        .onDisappear { store.lock() }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { note in
+            recordTypingActivity(in: note)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification)) { note in
+            recordTypingActivity(in: note)
+        }
+        .background(
+            WindowProbe { w in
+                windowBox.window = w
+                if store.isAnyUnlocked { idleWatcher.attach(to: w) }
+            }
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+        )
+        .task(id: store.isAnyUnlocked) {
+            guard store.isAnyUnlocked else {
+                idleWatcher.stop()
+                return
+            }
+            idleWatcher.touch()
+            idleWatcher.attach(to: windowBox.window)
+            while !Task.isCancelled, store.isAnyUnlocked {
+                let delay = VaultLogic.nextCheckDelay(
+                    hasUnsavedForm: store.hasUnsavedForm,
+                    lastActivity: idleWatcher.lastActivity,
+                    now: .now
+                )
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled else { return }
+                lockIfIdle()
+            }
+        }
+        .onDisappear {
+            store.lock()
+            idleWatcher.stop()
+        }
         .sheet(isPresented: $askPasscode) {
             PasscodeSheet(firstTime: !store.hasHiddenSection) { code in store.unlockHidden(passcode: code) }
                 .presentationDetents([.medium])
@@ -97,6 +136,25 @@ struct VaultView: View {
     /// Opened again only to finish what was on a sheet; the vault behind it is still locked.
     private func closeHidden() {
         if !store.isUnlocked { store.lockHidden() }
+    }
+
+    private func recordTypingActivity(in note: Notification) {
+        guard store.isAnyUnlocked,
+              let view = note.object as? UIView,
+              let vaultWindow = windowBox.window,
+              view.window === vaultWindow else { return }
+        idleWatcher.touch()
+    }
+
+    private func lockIfIdle() {
+        guard VaultLogic.shouldIdleLock(
+            isUnlocked: store.isAnyUnlocked,
+            hasUnsavedForm: store.hasUnsavedForm,
+            lastActivity: idleWatcher.lastActivity,
+            now: .now
+        ) else { return }
+        store.lock()
+        askPasscode = false
     }
 
     private var locked: some View {
@@ -136,9 +194,9 @@ struct VaultView: View {
                 if !isSearching { header }
                 if isSearching, normal.isEmpty, hidden.isEmpty {
                     ContentUnavailableView.search(text: search).padding(.top, 40)
-                } else if store.normal.isEmpty {
+                } else if VaultLogic.showsEmptyMain(normalCount: store.normal.count, isSearching: isSearching) {
                     Card { Text("Nothing here yet. Tap + to add a document or secure note.").foregroundStyle(.secondary) }
-                } else {
+                } else if !normal.isEmpty {
                     grid(normal, tier: .normal)
                 }
                 if store.hiddenUnlocked, !isSearching || !hidden.isEmpty {
@@ -301,21 +359,124 @@ private extension View {
     }
 }
 
-private extension View {
-    /// The keyboard neither corrects nor suggests anything in these fields.
-    func keepsTypingPrivate() -> some View {
-        autocorrectionDisabled()
+private final class WeakWindowBox {
+    weak var window: UIWindow?
+}
+
+private struct WindowProbe: UIViewRepresentable {
+    let onWindow: (UIWindow?) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.onWindow = onWindow
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.onWindow = onWindow
+        onWindow(view.window)
+    }
+
+    final class ProbeView: UIView {
+        var onWindow: ((UIWindow?) -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isHidden = true
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onWindow?(window)
+        }
+    }
+}
+
+/// Watches touches in the vault's window without altering any gesture recognition.
+@MainActor
+private final class VaultIdleWatcher: NSObject, ObservableObject, UIGestureRecognizerDelegate {
+    private(set) var lastActivity = Date()
+    private weak var window: UIWindow?
+    private weak var recognizer: UITapGestureRecognizer?
+
+    func touch(_ now: Date = .now) {
+        lastActivity = now
+    }
+
+    func attach(to window: UIWindow?) {
+        guard window !== self.window else { return }
+        stop()
+        guard let window else { return }
+        self.window = window
+        let tap = UITapGestureRecognizer(target: self, action: #selector(ignored))
+        tap.name = "ironloop.vaultIdle"
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = self
+        window.addGestureRecognizer(tap)
+        recognizer = tap
+    }
+
+    func stop() {
+        if let recognizer, let window { window.removeGestureRecognizer(recognizer) }
+        recognizer = nil
+        window = nil
+    }
+
+    @objc private func ignored() {}
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        self.touch()
+        return false
+    }
+}
+
+private protocol PrivateTypingInput: UIView {
+    var inlinePredictionType: UITextInlinePredictionType { get set }
+}
+
+extension UITextField: PrivateTypingInput {}
+extension UITextView: PrivateTypingInput {}
+
+private struct KeepsTypingPrivate: ViewModifier {
+    @State private var host = WeakWindowBox()
+
+    func body(content: Content) -> some View {
+        content
+            .autocorrectionDisabled()
+            .background(WindowProbe { host.window = $0 }.frame(width: 0, height: 0).allowsHitTesting(false))
             .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
-                guard let field = note.object as? UITextField, field.inlinePredictionType != .no else { return }
-                field.inlinePredictionType = .no
-                field.reloadInputViews()
+                disablePredictions(in: note)
             }
             // Fields of several lines are text views.
             .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
-                guard let field = note.object as? UITextView, field.inlinePredictionType != .no else { return }
-                field.inlinePredictionType = .no
-                field.reloadInputViews()
+                disablePredictions(in: note)
             }
+    }
+
+    private func disablePredictions(in note: Notification) {
+        guard let field = note.object as? any PrivateTypingInput,
+              let vaultWindow = host.window,
+              field.window === vaultWindow,
+              field.inlinePredictionType != .no else { return }
+        field.inlinePredictionType = .no
+        field.reloadInputViews()
+    }
+}
+
+private extension View {
+    /// The keyboard neither corrects nor suggests anything in these fields inside the vault's window.
+    func keepsTypingPrivate() -> some View {
+        modifier(KeepsTypingPrivate())
     }
 }
 
@@ -389,6 +550,7 @@ private struct VaultGate: ViewModifier {
 
 struct VaultDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @ObservedObject var store: VaultStore
     private let opened: VaultEntry
     let tier: VaultTier
@@ -400,8 +562,19 @@ struct VaultDetailView: View {
     @State private var reveal = false
     @State private var confirmDelete = false
     @State private var viewing: Scan?
+    @State private var scanPage = 0
+    @State private var captured = UIScreen.main.isCaptured
 
     private struct Scan: Identifiable { let id: Int }
+
+    private var canShowDeleteDialog: Bool {
+        VaultLogic.keepsDeleteDialogOpen(isOpen: store.isOpen(tier), isActive: phase == .active, isCaptured: captured)
+    }
+
+    private func closeDeleteDialogs() {
+        confirmDelete = false
+        notDeleted = false
+    }
 
     init(store: VaultStore, entry: VaultEntry, tier: VaultTier) {
         self.store = store
@@ -442,7 +615,7 @@ struct VaultDetailView: View {
                     Section("Scans") {
                         ForEach(Array(entry.files.enumerated()), id: \.element) { i, id in
                             if let data = store.readFile(id, tier: tier), let img = UIImage(data: data) {
-                                Button { viewing = Scan(id: i) } label: {
+                                Button { scanPage = i; viewing = Scan(id: i) } label: {
                                     Image(uiImage: img).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12))
                                 }
                                 .buttonStyle(.plain)
@@ -457,20 +630,34 @@ struct VaultDetailView: View {
                 }
                 Section {
                     Button("Edit") { editing = true }
-                    Button("Delete", role: .destructive) { confirmDelete = true }
-                        .confirmationDialog("Delete \(entry.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                            Button("Delete", role: .destructive) {
-                                let gone = entry
-                                guard store.delete(gone, tier: tier) else { notDeleted = true; return }
-                                VaultReminders.remove(gone)
-                                dismiss()
+                    Button("Delete", role: .destructive) {
+                        guard canShowDeleteDialog else { return }
+                        confirmDelete = true
+                    }
+                    .accessibilityIdentifier("vault.delete")
+                    .confirmationDialog(
+                        "Delete \(entry.title)?",
+                        isPresented: Binding(get: { confirmDelete && canShowDeleteDialog }, set: { confirmDelete = $0 }),
+                        titleVisibility: .visible
+                    ) {
+                        Button("Delete", role: .destructive) {
+                            let gone = entry
+                            guard store.delete(gone, tier: tier) else {
+                                if canShowDeleteDialog { notDeleted = true }
+                                return
                             }
+                            VaultReminders.remove(gone)
+                            dismiss()
                         }
-                        .alert("Not deleted", isPresented: $notDeleted) {
-                            Button("OK", role: .cancel) {}
-                        } message: {
-                            Text("Your \(Hardware.deviceWord) couldn't write the change. The entry is still here; try again.")
-                        }
+                    }
+                    .alert(
+                        "Not deleted",
+                        isPresented: Binding(get: { notDeleted && canShowDeleteDialog }, set: { notDeleted = $0 })
+                    ) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("Your \(Hardware.deviceWord) couldn't write the change. The entry is still here; try again.")
+                    }
                 }
             }
             .navigationTitle(entry.title)
@@ -489,10 +676,23 @@ struct VaultDetailView: View {
             .sheet(isPresented: $editing) { VaultEditView(store: store, tier: tier, entry: entry).vaultGate(store, tier) }
             .fullScreenCover(item: $viewing) { scan in
                 let files = entry.files
-                PageViewer(title: "Scan", count: files.count, start: scan.id) { i in files.indices.contains(i) ? store.readFile(files[i], tier: tier) : nil }
+                let start = files.indices.contains(scanPage) ? scanPage : min(scan.id, max(0, files.count - 1))
+                PageViewer(title: "Scan", count: files.count, start: start, onPageChange: { scanPage = $0 }) { i in
+                    files.indices.contains(i) ? store.readFile(files[i], tier: tier) : nil
+                }
                     // Locking drops the pages it holds; they are read again after the unlock.
                     .id(store.isOpen(tier))
                     .vaultGate(store, tier, hasForm: false)
+            }
+            .onChange(of: phase) { _, new in
+                if new != .active { closeDeleteDialogs() }
+            }
+            .onChange(of: store.isOpen(tier)) { _, open in
+                if !open { closeDeleteDialogs() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+                captured = UIScreen.main.isCaptured
+                if captured { closeDeleteDialogs() }
             }
         }
     }
@@ -585,6 +785,7 @@ struct VaultEditView: View {
     @State private var loaded = false
     @State private var confirmDiscard = false
     @State private var saving = false
+    @State private var formID = UUID()
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var isPadMultitasking: Bool {
@@ -725,6 +926,9 @@ struct VaultEditView: View {
             }
         }
         .unsavedFormGuard(isChanged, canAsk: !scanning && problem == nil && !confirmDiscard, onDiscard: discard)
+        .onAppear { store.setFormUnsaved(isChanged, id: formID) }
+        .onChange(of: isChanged) { _, dirty in store.setFormUnsaved(dirty, id: formID) }
+        .onDisappear { store.setFormUnsaved(false, id: formID) }
     }
 
     private func discard() {

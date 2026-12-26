@@ -13,6 +13,7 @@ struct DuesView: View {
     @State private var paid: DuePayment?
     @State private var askAmount = false
     @State private var amountText = ""
+    @State private var amountInvalid = false
     @State private var taps = PaidTaps()
     /// The bill whose Undo came too late.
     @State private var changedSince: String?
@@ -58,12 +59,25 @@ struct DuesView: View {
             .alert(paid.map { "How much was \($0.name)?" } ?? "", isPresented: $askAmount) {
                 TextField("Amount in ₹", text: $amountText).keyboardType(.decimalPad)
                 Button("Save") {
-                    guard let p = paid, let amount = NumberText.parse(amountText) else { return }
+                    guard let p = paid else { return }
+                    guard let amount = DueText.amount(amountText) else {
+                        amountInvalid = true
+                        // Re-ask after SwiftUI finishes closing this alert, keeping the typed text.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(0.6))
+                            guard paid == p, !askAmount else { return }
+                            askAmount = true
+                        }
+                        return
+                    }
+                    amountInvalid = false
                     if let noted = DueActions.note(amount, for: p, context: context) { paid = noted } else { tooLate(p) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button("Cancel", role: .cancel) { amountInvalid = false }
             } message: {
-                Text("Shown as its usual amount from now on.")
+                Text(amountInvalid
+                     ? "That isn't an amount. Enter a number like 1,250."
+                     : "Shown as its usual amount from now on.")
             }
             .background {
                 // Of its own: a view shows one alert at a time.
@@ -213,7 +227,7 @@ struct DuesView: View {
             ForEach(list) { row in
                 DueRow(item: row.item, due: row.due, status: row.status, tint: tint,
                        onOpen: { editing = row.item },
-                       tapCounts: { taps.counts() },
+                       tapCounts: { taps.counts(row.item.id) },
                        onPaid: { markPaid(row) },
                        onNotPaid: { takeBack(row.item) })
             }
@@ -255,8 +269,7 @@ struct DuesView: View {
     private func markPaid(_ row: Row) {
         withAnimation {
             if row.status == .paid {
-                DueActions.markUnpaid(row.item, due: row.due, context: context)
-                paid = nil
+                unpay(row.item, due: row.due)
             } else {
                 paid = DueActions.markPaid(row.item, due: row.due, context: context)
                 AccessibilityNotification.Announcement("\(row.item.name) marked paid").post()
@@ -269,10 +282,18 @@ struct DuesView: View {
     private func takeBack(_ item: DueItem) {
         guard let last = item.paidCycle else { return }
         withAnimation {
-            DueActions.markUnpaid(item, due: last, context: context)
-            paid = nil
+            unpay(item, due: last)
         }
         Task { await DueCalendar.sync(context: context) }
+    }
+
+    private func unpay(_ item: DueItem, due: Date) {
+        DueActions.markUnpaid(item, due: due, context: context)
+        if paid?.id == item.id {
+            paid = nil
+            askAmount = false
+            amountInvalid = false
+        }
     }
 
     private func tooLate(_ p: DuePayment) {
@@ -290,6 +311,7 @@ struct DuesView: View {
         let actions = HStack(spacing: 18) {
             if p.varies {
                 Button("Amount") {
+                    amountInvalid = false
                     amountText = (p.amount ?? p.oldAmount).map(DueText.field) ?? ""
                     askAmount = true
                 }
@@ -348,6 +370,7 @@ private struct DueRow: View {
     let onNotPaid: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var confirmUnpay = false
+    @State private var ignoredTaps = 0
 
     var body: some View {
         let _ = DayClock.shared.now
@@ -403,7 +426,10 @@ private struct DueRow: View {
                     .accessibilityIdentifier("due.auto.\(item.name)")
             } else if item.kind != .warranty {
                 Button {
-                    guard tapCounts() else { return }
+                    guard tapCounts() else {
+                        ignoredTaps += 1
+                        return
+                    }
                     if status == .paid { confirmUnpay = true } else { onPaid() }
                 } label: {
                     Text(status == .paid ? "Paid" : "Mark paid")
@@ -414,6 +440,7 @@ private struct DueRow: View {
                         .foregroundStyle(status == .paid ? .green : .white)
                 }
                 .buttonStyle(.plain)
+                .sensoryFeedback(.impact(weight: .light), trigger: ignoredTaps) { _, now in now > 0 }
                 .accessibilityIdentifier("due.paid.\(item.name)")
                 // One stray tap on a paid bill must not bring its reminders back.
                 .confirmationDialog("Mark \(item.name) as not paid?", isPresented: $confirmUnpay, titleVisibility: .visible) {
@@ -425,7 +452,7 @@ private struct DueRow: View {
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contextMenu {
-            if status != .paid, item.lastPaid != nil, item.paidCycle != nil {
+            if DueRule.canTakeBack(status: status, lastPaid: item.lastPaid, paidCycle: item.paidCycle) {
                 Button("Last One Isn't Paid", systemImage: "arrow.uturn.backward", action: onNotPaid)
             }
         }

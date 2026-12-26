@@ -32,4 +32,15 @@ final class DueTextTests: XCTestCase {
         XCTAssertEqual(DueText.field(99.999), "100")
         XCTAssertEqual(DueText.field(0.05), "0.05")
     }
+
+    func testAmountReadsCurrencyCommasAndSpaces() {
+        XCTAssertEqual(DueText.amount("₹1,250"), 1250)
+        XCTAssertEqual(DueText.amount(" ₹ 1,250.50 "), 1250.5)
+        XCTAssertEqual(DueText.amount("1 250.50"), 1250.5)
+        XCTAssertEqual(DueText.amount("1,250.50"), 1250.5)
+        XCTAssertEqual(DueText.amount("1,00,000"), 100_000)
+        for bad in ["", "   ", "₹", "abc", "0", "-50", "₹-10", "12₹34", "nan"] {
+            XCTAssertNil(DueText.amount(bad), bad)
+        }
+    }
 }

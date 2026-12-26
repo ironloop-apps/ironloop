@@ -255,7 +255,7 @@ struct DueEditView: View {
         }
         if edits.changed(\.autoPays) { target.autoPays = kind != .warranty && autoPays }
         if live != nil { target.paidCycle = before.carried(target.paidCycle, to: target.rule) }
-        if edits.changed(\.amountText) { target.amount = NumberText.parse(amountText) }
+        if edits.changed(\.amountText) { target.amount = DueText.amount(amountText) }
         if edits.changed(\.notes) { target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
         try? context.save()
         Task { await DueCalendar.sync(context: context) }

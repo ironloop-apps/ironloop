@@ -4,11 +4,24 @@ import XCTest
 final class DuesTests: XCTestCase {
     func testASecondTapRightAfterDoesNotCount() {
         var taps = PaidTaps()
+        let a = UUID(), b = UUID()
         let t = Date(timeIntervalSince1970: 1_798_200_000)
-        XCTAssertTrue(taps.counts(t))
-        XCTAssertFalse(taps.counts(t.addingTimeInterval(0.2)), "on the bill that moved there")
-        XCTAssertFalse(taps.counts(t.addingTimeInterval(0.9)))
-        XCTAssertTrue(taps.counts(t.addingTimeInterval(1.2)))
+        XCTAssertTrue(taps.counts(a, now: t))
+        XCTAssertFalse(taps.counts(a, now: t.addingTimeInterval(0.2)), "double tap on the same bill")
+        XCTAssertFalse(taps.counts(a, now: t.addingTimeInterval(0.9)))
+        XCTAssertTrue(taps.counts(b, now: t.addingTimeInterval(0.2)), "another bill right after still counts")
+        XCTAssertTrue(taps.counts(a, now: t.addingTimeInterval(1.2)))
+    }
+
+    func testTakeBackMenuNotOfferedOnOverdueOrPaid() {
+        let now = Date(timeIntervalSince1970: 1_798_200_000)
+        XCTAssertFalse(DueRule.canTakeBack(status: .overdue(days: 5), lastPaid: now, paidCycle: now))
+        XCTAssertFalse(DueRule.canTakeBack(status: .paid, lastPaid: now, paidCycle: now))
+        XCTAssertFalse(DueRule.canTakeBack(status: .dueToday, lastPaid: nil, paidCycle: now))
+        XCTAssertFalse(DueRule.canTakeBack(status: .dueToday, lastPaid: now, paidCycle: nil))
+        XCTAssertTrue(DueRule.canTakeBack(status: .dueToday, lastPaid: now, paidCycle: now))
+        XCTAssertTrue(DueRule.canTakeBack(status: .dueSoon(days: 3), lastPaid: now, paidCycle: now))
+        XCTAssertTrue(DueRule.canTakeBack(status: .later(days: 20), lastPaid: now, paidCycle: now))
     }
 
     private let cal = Calendar(identifier: .gregorian)

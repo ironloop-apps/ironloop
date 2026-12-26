@@ -158,6 +158,24 @@ private enum Before {
         var loggedAt: Date?
         init() {}
     }
+
+    @Model final class DueItem {
+        var id: UUID = UUID()
+        var kindRaw: String = "bill"
+        var name: String = ""
+        var dueDay: Int = 5
+        var date: Date = Date()
+        var repeatRaw: String = "yearly"
+        var amount: Double?
+        var notes: String = ""
+        var paidCycle: Date?
+        var paidAt: Date?
+        var eventIDs: [String] = []
+        var createdAt: Date = Date()
+        var repeatChosen: Bool = false
+        var autoPays: Bool = false
+        init() {}
+    }
 }
 
 @MainActor
@@ -201,6 +219,38 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertTrue(DoseLog.standing(context: context).isEmpty)
     }
 
+    /// Paid at home: here it is due the same day and paid for it. Taken back and paid here, it is still that day at home.
+    func testABillPaidBeforeTheTripStaysPaid() throws {
+        let box = try container(), context = box.mainContext
+        let item = DueItem(kind: .renewal, name: "Domain")
+        item.repeatRule = .monthly
+        (item.date, item.paidCycle, item.createdAt, item.zone) = (india(11), india(11), india(1), india.identifier)
+        context.insert(item)
+        XCTAssertEqual(item.current(now: here(11, 4)).due, here(11))
+        XCTAssertEqual(item.current(now: here(11, 4)).status, .paid)
+        DueActions.markUnpaid(item, due: here(11), context: context)
+        XCTAssertEqual(item.current(now: here(11, 4)).status, .dueToday)
+        DueActions.markPaid(item, due: here(11), context: context)
+        XCTAssertEqual(item.paidCycle, india(11))
+        item.dueDate = here(20)
+        XCTAssertEqual(item.date, india(20))
+    }
+
+    /// Updated while away: an old bill isn't pinned to days that aren't days here, and one that fits is.
+    func testAnOldBillGetsItsZoneOnlyWhenItFits() throws {
+        let box = try container(), context = box.mainContext
+        for (paid, zone) in [(here(5), DayZone.current as String?), (here(5, 7, 15), nil)] {
+            let item = DueItem(kind: .renewal, name: "Domain")
+            item.zone = nil
+            item.paidCycle = paid
+            context.insert(item)
+            item.dueDate = here(20)
+            XCTAssertEqual(item.zone, zone)
+            XCTAssertEqual(item.date, here(20))
+            XCTAssertEqual(item.paidCycle, paid)
+        }
+    }
+
     /// Updated while away, so where the old doses were taken wasn't known when the medicine was saved again. Then it is.
     func testTheStockFindsAnOldDoseWhereverItWasNoted() throws {
         let box = try container(), context = box.mainContext, time = india(11, 9)
@@ -227,7 +277,7 @@ final class RecordZoneTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("old.store"), id = UUID()
         try {
-            let old = Schema([Before.Medication.self, Before.DoseLog.self])
+            let old = Schema([Before.Medication.self, Before.DoseLog.self, Before.DueItem.self])
             let context = ModelContext(try ModelContainer(for: old, configurations: ModelConfiguration(schema: old, url: url, cloudKitDatabase: .none)))
             let med = Before.Medication()
             (med.id, med.name, med.startDate, med.createdAt) = (id, "Aspirin", here(1), here(1))
@@ -237,6 +287,10 @@ final class RecordZoneTests: XCTestCase {
                 (log.medicationID, log.scheduledFor, log.takenAt, log.loggedAt) = (id, here(day, 9), here(day, 9, 5), here(day, 9, 5))
                 context.insert(log)
             }
+            let bill = Before.DueItem()
+            (bill.name, bill.kindRaw, bill.repeatRaw, bill.date, bill.createdAt) = ("Domain", "renewal", "monthly", here(10, 18), here(1))
+            (bill.paidCycle, bill.paidAt) = (here(10), here(10, 19))
+            context.insert(bill)
             try context.save()
         }()
         let new = Schema(AppStore.models)
@@ -250,6 +304,12 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertEqual(logs.map(\.slot), days)
         XCTAssertTrue(logs.allSatisfy { $0.zone == nil }, "read only: nothing is written over the old records")
         XCTAssertEqual(med.schedule.doses(on: here(11)), [here(11, 9)])
+        let bill = try XCTUnwrap(context.fetch(FetchDescriptor<DueItem>()).first)
+        XCTAssertEqual(bill.current(now: here(10, 20)).status, .paid)
+        XCTAssertEqual(bill.current(now: here(10, 20)).due, here(10))
+        XCTAssertNil(bill.zone)
+        XCTAssertTrue(DueActions.undo(DueActions.markPaid(bill, due: bill.current(now: here(12)).due, context: context), context: context))
+        XCTAssertEqual(bill.paidCycle, here(10))
     }
 }
 

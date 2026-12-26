@@ -21,10 +21,13 @@ final class DueItem {
     /// Calendar event identifiers created for the current cycle.
     var eventIDs: [String] = []
     var createdAt: Date = Date()
+    /// Where `date` and `paidCycle` were written, see `DayZone`. Nil from older versions.
+    var zone: String?
 
     init(kind: DueKind, name: String) {
         self.kindRaw = kind.rawValue
         self.name = name
+        self.zone = DayZone.current
     }
 
     var kind: DueKind { DueKind(rawValue: kindRaw) ?? .bill }
@@ -47,10 +50,39 @@ final class DueItem {
     var autoPays: Bool = false
 
     var rule: DueRule {
-        DueRule(kind: kind, dueDay: dueDay, date: date, repeatRule: repeatRule, autoPays: autoPays, since: createdAt)
+        DueRule(kind: kind, dueDay: dueDay, date: dueDate, repeatRule: repeatRule, autoPays: autoPays, since: DayZone.here(createdAt, from: datesIn))
     }
 
-    func current(now: Date = .now) -> (due: Date, status: DueStatus) { rule.current(now: now, paidFor: paidCycle) }
+    func current(now: Date = .now) -> (due: Date, status: DueStatus) { rule.current(now: now, paidFor: paidFor) }
+
+    private var datesIn: String? { zone ?? DayZone.remembered(before: createdAt) }
+
+    /// An old bill gets its zone when it is written to: the one it was made in, or this one if its days begin at
+    /// midnight here. Otherwise it is left as it is until that is known.
+    private func settleZone() {
+        guard zone == nil else { return }
+        zone = datesIn ?? (paidCycle.map { Calendar.current.startOfDay(for: $0) == $0 } ?? true ? DayZone.current : nil)
+    }
+
+    /// The day in `date`, wherever you are now.
+    var dueDate: Date {
+        get { DayZone.here(date, from: datesIn) }
+        set {
+            guard newValue != dueDate else { return }
+            settleZone()
+            date = DayZone.there(newValue, in: zone)
+        }
+    }
+
+    /// The day in `paidCycle`, wherever you are now.
+    var paidFor: Date? {
+        get { paidCycle.map { DayZone.here($0, from: datesIn) } }
+        set {
+            guard newValue != paidFor else { return }
+            settleZone()
+            paidCycle = newValue.map { DayZone.there($0, in: zone) }
+        }
+    }
 }
 
 extension DueItem {
@@ -65,7 +97,8 @@ struct DuePayment: Equatable {
     var id: UUID
     var name: String
     var varies: Bool
-    var cycle: Date
+    /// As it is on the bill, like `oldCycle`.
+    var cycle: Date?
     var at: Date
     var oldCycle: Date?
     var oldAt: Date?
@@ -80,10 +113,11 @@ struct DuePayment: Equatable {
 enum DueActions {
     @discardableResult
     static func markPaid(_ item: DueItem, due: Date, at: Date = .now, context: ModelContext) -> DuePayment {
-        let payment = DuePayment(id: item.id, name: item.name, varies: item.varies, cycle: due, at: at,
+        var payment = DuePayment(id: item.id, name: item.name, varies: item.varies, at: at,
                                  oldCycle: item.paidCycle, oldAt: item.paidAt, oldAmount: item.amount)
-        item.paidCycle = due
+        item.paidFor = due
         item.paidAt = at
+        payment.cycle = item.paidCycle
         try? context.save()
         return payment
     }
@@ -118,7 +152,7 @@ enum DueActions {
 
     /// Only this one is unpaid again, not the ones before it.
     static func markUnpaid(_ item: DueItem, due: Date, context: ModelContext) {
-        item.paidCycle = item.repeatRule == .none ? nil : item.rule.occurrence(before: due)
+        item.paidFor = item.repeatRule == .none ? nil : item.rule.occurrence(before: due)
         item.paidAt = nil
         try? context.save()
     }

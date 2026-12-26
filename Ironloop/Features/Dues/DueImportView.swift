@@ -66,7 +66,7 @@ struct DueImportView: View {
         for d in fresh {
             guard let day = d.day() else { continue }
             let item = DueItem(kind: .renewal, name: d.name.trimmingCharacters(in: .whitespaces))
-            item.date = day
+            item.dueDate = day
             item.repeatRule = d.repeats
             item.amount = d.amount
             item.autoPays = d.autoPays ?? false

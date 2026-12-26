@@ -139,10 +139,11 @@ enum SyncTidy {
         logs.fetchLimit = 300
         ticks.fetchLimit = 300
         let old = (try? context.fetch(logs)) ?? []
-        guard !old.isEmpty else { return }
+        let bills = ((try? context.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.zone == nil }
+        guard !old.isEmpty || !bills.isEmpty else { return }
         let times = Dictionary(((try? context.fetch(FetchDescriptor<Medication>())) ?? []).map { ($0.id, $0.times) }, uniquingKeysWith: { a, _ in a })
         if DayZone.fits(doses: old.compactMap { l in times[l.medicationID].map { (l.scheduledFor, $0) } },
-                        days: ((try? context.fetch(ticks)) ?? []).map(\.day)) {
+                        days: ((try? context.fetch(ticks)) ?? []).map(\.day) + bills.compactMap(\.paidCycle)) {
             DayZone.remember(DayZone.current)
         }
     }

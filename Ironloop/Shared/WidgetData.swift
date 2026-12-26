@@ -18,7 +18,7 @@ struct WidgetSnapshot: Codable, Equatable {
     var air: Air?
     /// nil in snapshots written before Meals existed.
     var meals: Meals?
-    /// Where its doses' times were worked out, see `DayZone`; nil in older snapshots.
+    /// Where the times of its doses and the days of its bills were worked out, see `DayZone`; nil in older snapshots.
     var zone: String?
 
     struct Dose: Codable, Equatable, Identifiable {
@@ -161,6 +161,10 @@ extension WidgetSnapshot {
         guard let zone, zone != now.identifier else { return self }
         var s = self
         for i in doses.indices { s.doses[i].time = DayZone.here(doses[i].time, from: zone, to: now) }
+        for i in dues.indices {
+            s.dues[i].due = DayZone.here(dues[i].due, from: zone, to: now)
+            s.dues[i].nextDue = dues[i].nextDue.map { DayZone.here($0, from: zone, to: now) }
+        }
         s.zone = now.identifier
         return s
     }

@@ -74,6 +74,36 @@ final class DayZoneTests: XCTestCase {
         XCTAssertEqual(DayZone.slot(autumn, zone: nil, made: autumn, to: london), at(london, 10, 31, 9))
     }
 
+    // MARK: Bills
+
+    /// The shortest order that failed: due today in India, then you are in London on the same day, and it was overdue.
+    func testABillsDateIsThatDayEverywhere() {
+        func cal(_ z: TimeZone) -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = z; return c }
+        func rule(_ date: Date, _ zone: TimeZone) -> DueRule {
+            DueRule(kind: .renewal, dueDay: 5, date: DayZone.here(date, from: india.identifier, to: zone), repeatRule: .monthly)
+        }
+        let first = at(india, 1, 11), now = at(india, 1, 11, 10)
+        XCTAssertEqual(rule(first, india).current(now: now, paidFor: nil, calendar: cal(india)).status, .dueToday)
+        for zone in [london, newYork] {
+            let there = at(zone, 1, 11, 4)
+            XCTAssertEqual(rule(first, zone).current(now: there, paidFor: nil, calendar: cal(zone)).status, .dueToday)
+            let paid = DayZone.here(first, from: india.identifier, to: zone), after = rule(first, zone).current(now: there, paidFor: paid, calendar: cal(zone))
+            XCTAssertEqual(after.status, .paid)
+            XCTAssertEqual(after.due, at(zone, 1, 11))
+        }
+    }
+
+    /// Bills from before a zone was kept, paid for days that began at midnight in India.
+    func testAnOldBillKeepsItsDay() {
+        let paid = [at(india, 1, 5), at(india, 1, 31), at(india, 2, 28)]
+        for day in paid { XCTAssertEqual(DayZone.here(day, from: DayZone.remembered(before: day), to: india), day) }
+        XCTAssertTrue(DayZone.fits(doses: [], days: paid, in: india))
+        XCTAssertFalse(DayZone.fits(doses: [], days: paid, in: newYork))
+        DayZone.remember(india.identifier, now: at(india, 3, 1))
+        for day in paid { XCTAssertEqual(DayZone.here(day, from: DayZone.remembered(before: day), to: india), day, "nothing changes at home") }
+        XCTAssertEqual(DayZone.here(paid[1], from: DayZone.remembered(before: paid[1]), to: newYork), at(newYork, 1, 31))
+    }
+
     // MARK: Beside the records
 
     func testTheStockKnowsItsDosesElsewhere() {
@@ -90,9 +120,12 @@ final class DayZoneTests: XCTestCase {
         var s = WidgetSnapshot(made: at(india, 1, 11, 10))
         s.doses = [.init(medID: UUID(), name: "A", amount: "", time: at(india, 1, 11, 9), taken: true), .init(medID: UUID(), name: "B", amount: "", time: at(india, 1, 11, 21))]
         XCTAssertEqual(s.here(london), s, "from an older version: as it is")
+        s.dues = [.init(id: UUID(), name: "Card", symbol: "", due: at(india, 1, 11), paid: true, nextDue: at(india, 2, 11))]
         s.zone = india.identifier
         let here = s.here(london)
         XCTAssertEqual(here.doses.map(\.time), [at(london, 1, 11, 9), at(london, 1, 11, 21)])
+        XCTAssertEqual(here.dues[0].due, at(london, 1, 11))
+        XCTAssertEqual(here.dues[0].nextDue, at(london, 2, 11))
         XCTAssertEqual(here.zone, london.identifier)
         XCTAssertEqual(s.here(india), s)
     }
@@ -110,5 +143,11 @@ final class DayZoneTests: XCTestCase {
         XCTAssertEqual(r.ref, .dose(med: med, time: new, .take, wasTaken: nil, wasSkipped: false))
         XCTAssertEqual(r.question, "Took the \(SayText.mark(new, .dose))? Said \(SayText.mark(said, .moment))")
         XCTAssertEqual(r.choices[0].detail, SayText.mark(new, .dose))
+        let due = at(india, 1, 11), id = UUID()
+        card.rows = [.sure("dues", "Card", "Paid · due \(SayText.mark(due, .day))", .bill(id: id, due: due, paidAt: said))]
+        let bill = card.here(london).rows[0]
+        XCTAssertEqual(bill.action, .bill(id: id, due: at(london, 1, 11), paidAt: said))
+        XCTAssertEqual(bill.detail, "Paid · due \(SayText.mark(at(london, 1, 11), .day))")
+        XCTAssertEqual(SayText.moved("no marks ⟨", bill: true) { $0 }, "no marks ⟨")
     }
 }

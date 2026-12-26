@@ -93,6 +93,7 @@ extension SayAction {
     func moved(_ to: (Date) -> Date) -> SayAction {
         switch self {
         case let .dose(med, time, at, what): .dose(med: med, time: to(time), at: at, what)
+        case let .bill(id, due, paidAt): .bill(id: id, due: to(due), paidAt: paidAt)
         default: self
         }
     }
@@ -102,6 +103,7 @@ extension SayRef {
     func moved(_ to: (Date) -> Date) -> SayRef {
         switch self {
         case let .dose(med, time, what, taken, skipped): .dose(med: med, time: to(time), what, wasTaken: taken, wasSkipped: skipped)
+        case let .bill(id, due): .bill(id, due: to(due))
         default: self
         }
     }
@@ -214,11 +216,12 @@ struct SayRow: Codable, Equatable, Identifiable {
         var r = self
         r.action = action?.moved(to)
         r.ref = ref?.moved(to)
-        r.detail = SayText.moved(detail, to)
-        r.question = SayText.moved(question, to)
+        let bill = area == "dues"
+        r.detail = SayText.moved(detail, bill: bill, to)
+        r.question = SayText.moved(question, bill: bill, to)
         for i in r.choices.indices {
-            r.choices[i].title = SayText.moved(choices[i].title, to)
-            r.choices[i].detail = SayText.moved(choices[i].detail, to)
+            r.choices[i].title = SayText.moved(choices[i].title, bill: bill, to)
+            r.choices[i].detail = SayText.moved(choices[i].detail, bill: bill, to)
             r.choices[i].action = choices[i].action.moved(to)
             r.choices[i].rows = choices[i].rows?.map { $0.moved(to) }
         }
@@ -275,7 +278,7 @@ struct Saying: Codable, Equatable, Identifiable {
     var answerID: String?
     /// The server was reached but busy, rather than out of reach.
     var busy: Bool?
-    /// Where the times of its doses were worked out, see `DayZone`. Nil on cards from older versions.
+    /// Where the times of its doses and the days of its bills were worked out, see `DayZone`. Nil on cards from older versions.
     var zone: String?
 
     /// With its doses at the same time on the clock here: a card from before you travelled is still about those.

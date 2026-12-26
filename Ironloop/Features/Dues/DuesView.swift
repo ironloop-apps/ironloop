@@ -222,7 +222,7 @@ struct DuesView: View {
 
     /// Nothing left to do: a one-off bill or renewal that's paid, or a warranty that ended over a month ago.
     static func isFinished(_ item: DueItem, _ status: DueStatus, now: Date = .now) -> Bool {
-        DueRule.isFinished(kind: item.kind, repeats: item.repeatRule, date: item.date, status: status, now: now)
+        DueRule.isFinished(kind: item.kind, repeats: item.repeatRule, date: item.dueDate, status: status, now: now)
     }
 
     /// Finished items, folded away at the bottom so the list stays about what's coming.
@@ -267,7 +267,7 @@ struct DuesView: View {
 
     /// The last payment, after the row has moved on to the next date.
     private func takeBack(_ item: DueItem) {
-        guard let last = item.paidCycle else { return }
+        guard let last = item.paidFor else { return }
         withAnimation {
             DueActions.markUnpaid(item, due: last, context: context)
             paid = nil

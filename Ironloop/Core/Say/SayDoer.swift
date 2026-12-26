@@ -233,7 +233,7 @@ enum SayDoer {
         case let .habit(id, day): return isTicked(id, day, context)
         case let .bill(id, due):
             guard let item = bill(id, context) else { return false }
-            return item.rule.isPaid(due, by: item.paidCycle)
+            return item.rule.isPaid(due, by: item.paidFor)
         case let .item(id): return item(id, context) != nil
         case let .gotIt(ids): return ids.contains { item($0, context)?.done == true }
         case let .countdown(id): return countdown(id, context) != nil

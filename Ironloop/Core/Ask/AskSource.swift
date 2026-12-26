@@ -125,12 +125,12 @@ enum AskSource {
             switch d.kind {
             case .bill: t = "Bill \(d.name), next due \(AskStamp.day(due))"
             case .renewal: t = "Renewal \(d.name), next on \(AskStamp.day(due))"
-            case .warranty: t = "Warranty \(d.name), ends \(AskStamp.day(d.date))"
+            case .warranty: t = "Warranty \(d.name), ends \(AskStamp.day(d.dueDate))"
             }
             if d.kind != .warranty { t += ", \(d.repeatRule.title.lowercased())" }
             if let a = d.amount { t += ", usually \(rupees(a))" }
             if d.autoPays { t += ", paid automatically" } else if let p = d.paidAt { t += ", last marked paid \(AskStamp.day(p))" }
-            add("due\(i)", "dues", d.kind == .warranty ? d.date : due, t)
+            add("due\(i)", "dues", d.kind == .warranty ? d.dueDate : due, t)
         }
 
         for (i, m) in all(FetchDescriptor<Meal>(sortBy: [SortDescriptor(\.date, order: .reverse)])).enumerated() {

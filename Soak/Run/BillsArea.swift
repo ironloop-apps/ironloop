@@ -30,7 +30,7 @@ final class BillsArea: Area {
         case .wait: Op(name: "wait", weight: 26, a: waits.count)
         case .sync: Op(name: "sync", weight: 14, a: 6, kind: "sync")
         case .open: Op(name: "open", weight: 2)
-        case .zone: Op(name: "zone", weight: 1, a: 4, kind: "zone")
+        case .zone: Op(name: "zone", weight: 4, a: 4, kind: "zone")
         case .meet: Op(name: "meet", weight: 7, kind: "sync")
         case .delete: Op(name: "delete", weight: 1, a: 2, kind: "delete")
         }
@@ -43,7 +43,7 @@ final class BillsArea: Area {
 
     struct Facts: Equatable {
         var kind: DueKind, day: Int, date: Date, rule: Repeat, amount: Double?, paid: Date?, at: Date?
-        init(_ i: DueItem) { (kind, day, date, rule, amount, paid, at) = (i.kind, i.dueDay, i.date, i.repeatRule, i.amount, i.paidCycle, i.paidAt) }
+        init(_ i: DueItem) { (kind, day, date, rule, amount, paid, at) = (i.kind, i.dueDay, i.dueDate, i.repeatRule, i.amount, i.paidFor, i.paidAt) }
     }
 
     struct Truth {
@@ -98,7 +98,7 @@ final class BillsArea: Area {
             c.insert(item)
             order.append(item.id)
             mind.truth[item.id] = Truth(name: name, facts: Facts(item))
-            stage.say(nil, "\(name): \(kind.title.lowercased()), \(item.repeatRule.title.lowercased())\(isMonthly(item) ? " on the \(item.dueDay)." : ", from \(Stage.day(item.date))")\(item.autoPays ? ", pays itself" : ""), added \(Stage.day(item.createdAt))")
+            stage.say(nil, "\(name): \(kind.title.lowercased()), \(item.repeatRule.title.lowercased())\(isMonthly(item) ? " on the \(item.dueDay)." : ", from \(Stage.day(item.dueDate))")\(item.autoPays ? ", pays itself" : ""), added \(Stage.day(item.createdAt))")
         }
         for d in stage.devices {
             d.enter()
@@ -176,7 +176,7 @@ final class BillsArea: Area {
             let now = i.current()
             stage.check("bill.unpaid", now.due == row.due && now.status != .paid, "A bill you mark as not paid is open again for the same date", expected: "\(Stage.day(row.due)), not paid", got: says(now))
         case .takeBack:
-            guard let i = item(s.a, d), i.lastPaid != nil, let last = i.paidCycle else { return }
+            guard let i = item(s.a, d), i.lastPaid != nil, let last = i.paidFor else { return }
             await stage.open(d)
             let row = i.current()
             // Offered on the row of the next one.
@@ -197,7 +197,7 @@ final class BillsArea: Area {
             stage.pass(3600)
             if w.0 > 0 { World.seconds = World.calendar.date(byAdding: .day, value: w.0, to: stage.now)!.timeIntervalSince1970; stage.pass(1) }
             for (id, before, facts) in was {
-                guard let i = items(d).first(where: { $0.id == id }), Facts(i) == facts, !stage.travelled else { continue }
+                guard let i = items(d).first(where: { $0.id == id }), Facts(i) == facts else { continue }
                 later(i, before)
             }
         case .sync:
@@ -217,7 +217,9 @@ final class BillsArea: Area {
         case .zone:
             guard World.calendar.timeZone != Stage.zones[s.a] else { return }
             let was = items(stage.phone).map { ($0.id, $0.current(), World.calendar.dateComponents([.year, .month, .day], from: $0.current().due)) }, day = World.calendar.dateComponents([.year, .month, .day], from: .now)
+            let from = World.calendar.timeZone
             stage.travel(to: s.a)
+            move(from)
             guard World.calendar.dateComponents([.year, .month, .day], from: .now) == day else { return }
             for (id, before, label) in was {
                 guard let i = items(stage.phone).first(where: { $0.id == id }) else { continue }
@@ -231,7 +233,23 @@ final class BillsArea: Area {
             mind.truth[i.id]!.deleted = true
             c.delete(i)
         }
-        if !stage.travelled { checkDates(d) }
+        checkDates(d)
+    }
+
+    /// What is known here about bills is by the day, and stays that.
+    private func move(_ from: TimeZone) {
+        func here(_ t: Date) -> Date { DayZone.moved(t, from: from, to: World.calendar.timeZone) }
+        func here(_ f: Facts) -> Facts {
+            var f = f
+            (f.date, f.paid) = (here(f.date), f.paid.map(here))
+            return f
+        }
+        for id in order {
+            let t = mind.truth[id]!
+            mind.truth[id]!.paid = t.paid.mapValues(here)
+            mind.truth[id]!.facts = t.facts.map(here)
+        }
+        for (d, b) in mind.bar { mind.bar[d]!.was = here(b.was) }
     }
 
     private func text(_ f: Facts) -> String {
@@ -253,13 +271,13 @@ final class BillsArea: Area {
     }
 
     /// A monthly bill's day from before you added it was never yours to pay here, see `DueRule.since`.
-    private func counts(_ i: DueItem, _ due: Date) -> Bool { !isMonthly(i) || due >= World.calendar.startOfDay(for: i.createdAt) }
+    private func counts(_ i: DueItem, _ due: Date) -> Bool { !isMonthly(i) || due >= World.calendar.startOfDay(for: i.rule.since!) }
 
     /// The date of this bill in the same month as `d`, or the nearest.
     private func due(_ i: DueItem, near d: Date) -> Date {
         if isMonthly(i) { return DueRule.day(i.dueDay, inMonthOf: d, calendar: World.calendar) }
-        guard let step = i.repeatRule.months else { return i.date }
-        let first = World.calendar.startOfDay(for: i.date)
+        guard let step = i.repeatRule.months else { return i.dueDate }
+        let first = World.calendar.startOfDay(for: i.dueDate)
         return (0..<200).compactMap { World.calendar.date(byAdding: .month, value: step * $0, to: first) }.min { abs($0.timeIntervalSince(d)) < abs($1.timeIntervalSince(d)) } ?? d
     }
 
@@ -277,25 +295,25 @@ final class BillsArea: Area {
         case .date:
             guard !isMonthly(i) else { return }
             moved = [2, -2, 20, -20, 200, 365][s.b]
-            i.date = World.calendar.date(byAdding: .day, value: moved, to: i.date)!
-            stage.say(d, "move \(i.name) to \(Stage.day(i.date))")
+            i.dueDate = World.calendar.date(byAdding: .day, value: moved, to: i.dueDate)!
+            stage.say(d, "move \(i.name) to \(Stage.day(i.dueDate))")
         default:
             guard i.kind != .warranty else { return }
             let new: Repeat = [.monthly, .yearly, .none, .bimonthly, .quarterly][s.b]
             guard i.repeatRule != new else { return }
             // As the form's `carryDate`: the next due date stays.
             if isMonthly(i) {
-                i.date = DueRule(kind: .bill, dueDay: i.dueDay, date: i.date, repeatRule: .monthly, autoPays: i.autoPays, since: i.createdAt).currentDue(now: .now, paidFor: i.paidCycle)
+                i.dueDate = DueRule(kind: .bill, dueDay: i.dueDay, date: i.dueDate, repeatRule: .monthly, autoPays: i.autoPays, since: i.rule.since).currentDue(now: .now, paidFor: i.paidFor)
             } else if i.kind == .bill, new == .monthly {
-                i.dueDay = World.calendar.component(.day, from: i.date)
+                i.dueDay = World.calendar.component(.day, from: i.dueDate)
             }
             i.repeatRule = new
             stage.say(d, "\(i.name): \(new.title.lowercased()) from now on")
         }
-        i.paidCycle = before.carried(i.paidCycle, to: i.rule)
+        i.paidFor = before.carried(i.paidFor, to: i.rule)
         mind.bar[d.isPad]?.clean = false
         changed(i, d.isPad)
-        guard Facts(i) != was, i.kind != .warranty, !i.autoPays, !stage.travelled else { return }
+        guard Facts(i) != was, i.kind != .warranty, !i.autoPays else { return }
         // Corrected by a day or two after paying: that payment was for this one.
         if row.status == .paid, abs(moved) == 2 || Do(rawValue: s.op) == .day {
             let now = i.current()
@@ -313,7 +331,7 @@ final class BillsArea: Area {
         } else if i.kind != .warranty, today > before.due {
             // Unpaid until the next one comes round. A monthly bill never ticked here isn't carried over the month (`DueRule.currentDue`).
             let next = i.repeatRule.months.flatMap { cal.date(byAdding: .month, value: $0, to: before.due) } ?? .distantFuture
-            let carried = !(isMonthly(i) && i.paidCycle == nil) || cal.isDate(today, equalTo: before.due, toGranularity: .month)
+            let carried = !(isMonthly(i) && i.paidFor == nil) || cal.isDate(today, equalTo: before.due, toGranularity: .month)
             if today < cal.date(byAdding: .day, value: -3, to: next) ?? next, carried, counts(i, before.due) || cal.isDate(today, equalTo: before.due, toGranularity: .month) {
                 stage.check("bill.overdue", now.due == before.due && now.status != .paid, "A bill you haven't paid is overdue until the next one comes round", expected: "\(i.name) overdue since \(Stage.day(before.due))", got: says(now))
             }
@@ -322,13 +340,12 @@ final class BillsArea: Area {
     }
 
     private func checkDates(_ d: Device) {
-        guard !stage.travelled else { return }
         let cal = World.calendar, today = today()
         for i in items(d) {
             let now = i.current(), day = cal.component(.day, from: now.due), month = cal.range(of: .day, in: .month, for: now.due)!.count
-            let wanted = i.kind == .warranty || i.repeatRule == .none ? cal.component(.day, from: i.date) : min(isMonthly(i) ? i.dueDay : cal.component(.day, from: i.date), month)
+            let wanted = i.kind == .warranty || i.repeatRule == .none ? cal.component(.day, from: i.dueDate) : min(isMonthly(i) ? i.dueDay : cal.component(.day, from: i.dueDate), month)
             stage.check("bill.day", day == wanted, "A bill keeps its day of the month, or the last day of a shorter month", expected: "\(i.name) on the \(wanted).", got: says(now))
-            let remind = i.rule.reminderDate(paidFor: i.paidCycle)
+            let remind = i.rule.reminderDate(paidFor: i.paidFor)
             if i.repeatRule != .none, i.kind != .warranty {
                 stage.check("bill.reminder", remind >= today, "The calendar reminds of a date still to come", expected: "\(Stage.day(today)) or later", got: Stage.day(remind))
                 if now.status != .paid, now.due >= today { stage.check("bill.reminderDate", remind == now.due, "The calendar reminds of the date the bill shows", expected: Stage.day(now.due), got: Stage.day(remind)) }

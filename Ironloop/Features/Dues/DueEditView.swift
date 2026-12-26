@@ -209,8 +209,8 @@ struct DueEditView: View {
         if old == .monthly {
             // For a brand-new bill, pick the next upcoming occurrence rather than an unpaid past day.
             date = DueRule(kind: .bill, dueDay: dueDay, date: date, repeatRule: .monthly,
-                           autoPays: item == nil || autoPays, since: item?.createdAt)
-                .currentDue(now: .now, paidFor: item?.paidCycle)
+                           autoPays: item == nil || autoPays, since: item?.rule.since)
+                .currentDue(now: .now, paidFor: item?.paidFor)
         } else {
             dueDay = Calendar.current.component(.day, from: date)
         }
@@ -222,7 +222,7 @@ struct DueEditView: View {
         if let item {
             name = item.name
             dueDay = item.dueDay
-            date = item.date
+            date = item.dueDate
             repeatRule = item.repeatRule
             amountText = item.amount.map(DueText.field) ?? ""
             notes = item.notes
@@ -250,11 +250,11 @@ struct DueEditView: View {
         // These three say one thing together.
         if edits.changed(\.dueDay) || edits.changed(\.dateDay) || edits.changed(\.repeatRule) {
             target.dueDay = dueDay
-            target.date = date
+            target.dueDate = date
             target.repeatRule = kind == .warranty ? .none : repeatRule
         }
         if edits.changed(\.autoPays) { target.autoPays = kind != .warranty && autoPays }
-        if live != nil { target.paidCycle = before.carried(target.paidCycle, to: target.rule) }
+        if live != nil { target.paidFor = before.carried(target.paidFor, to: target.rule) }
         if edits.changed(\.amountText) { target.amount = NumberText.parse(amountText) }
         if edits.changed(\.notes) { target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
         try? context.save()

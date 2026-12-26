@@ -73,7 +73,7 @@ enum DueCalendar {
         let local = (eventIDs(of: item.id.uuidString) ?? item.eventIDs).compactMap { store.event(withIdentifier: $0) }
         guard local.isEmpty, let url = link(for: item) else { return local }
         let near = taggedEvents(url, &tagged)
-        let due = item.rule.reminderDate(paidFor: item.paidCycle), cal = Calendar.current
+        let due = item.rule.reminderDate(paidFor: item.paidFor), cal = Calendar.current
         // Further ahead than the pass looks, such as a long warranty: the app was installed again, say.
         guard near.isEmpty, due > lookedUpTo, let from = cal.date(byAdding: .day, value: -1, to: due),
               let to = cal.date(byAdding: .day, value: 2, to: due) else { return near }
@@ -99,7 +99,7 @@ enum DueCalendar {
 
     private static func sync(_ item: DueItem, tagged: inout [URL: [EKEvent]]?) {
         let status = item.current().status
-        let due = item.rule.reminderDate(paidFor: item.paidCycle)
+        let due = item.rule.reminderDate(paidFor: item.paidFor)
         // One that pays itself needs a single heads-up, in time to cancel.
         let offsets: [Int] = item.kind == .warranty ? [-30, 0] : item.autoPays ? [-2] : [-5, -2, 0]
         let wanted = status != .paid && status != .expired

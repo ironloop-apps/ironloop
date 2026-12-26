@@ -105,7 +105,7 @@ enum WidgetSync {
             // The cycle after a paid one, so the widget can move on at midnight without the app.
             var next: Date?
             if paid || d.autoPays, let after = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: due)) {
-                let n = d.rule.currentDue(now: after, paidFor: d.paidCycle)
+                let n = d.rule.currentDue(now: after, paidFor: d.paidFor)
                 if n > due { next = n }
             }
             return .init(id: d.id, name: d.name, symbol: d.kind.symbol, due: due,

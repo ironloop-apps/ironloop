@@ -586,6 +586,24 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(move("goblet squats 10 reps") { $0.name = "goblet squats"; $0.reps = 10 }.question, "With how much weight?")
     }
 
+    /// Numbers nobody said are never logged by themselves, and the buttons say all of it.
+    func testLiftingAsksForWhatWasNotSaid() {
+        func squat(_ s: String, sets: Double? = nil, reps: Double? = nil, load: Double? = nil) -> SayRow {
+            move(s) { $0.name = "goblet squats"; $0.sets = sets; $0.reps = reps; $0.load = load; $0.load_unit = "kg" }
+        }
+        let reps = squat("goblet squats at 16 kg", sets: 3, reps: 10, load: 16)
+        XCTAssertEqual(reps.question, "How many reps?")
+        XCTAssertTrue(reps.choices.allSatisfy { $0.title.hasPrefix("3 × ") }, "\(reps.choices.map(\.title))")
+        XCTAssertEqual(squat("goblet squats 10 reps", reps: 10, load: 16).question, "With how much weight?")
+        XCTAssertEqual(squat("goblet squats 10 reps", reps: 10, load: 0).question, "With how much weight?")
+        XCTAssertEqual(squat("goblet squats 10 reps without weight", reps: 10, load: 0).state, .sure)
+        let sets = squat("goblet squats 10 reps at 16 kg", sets: 3, reps: 10, load: 16)
+        XCTAssertEqual(sets.question, "How many sets?")
+        XCTAssertEqual(sets.choices.compactMap { c -> Int? in if case let .workout(w) = c.action { return w.sets } else { return nil } }, [1, 3])
+        XCTAssertEqual(squat("three sets of ten goblet squats at 16 kg", sets: 3, reps: 10, load: 16).state, .sure, "said in words")
+        XCTAssertEqual(move("did a plank") { $0.name = "plank"; $0.minutes = 1 }.question, "How long?")
+    }
+
     /// "Bench 40 10": the weight and the reps can't be told apart.
     func testWeightOrReps() {
         for (load, reps) in [(40.0, 10.0), (10, 40), (nil, nil)] as [(Double?, Double?)] {
@@ -667,7 +685,33 @@ final class SayPlanTests: XCTestCase {
         // A new pack of a scheduled medicine: how many are in it decides when it runs out.
         XCTAssertEqual(home("opened a new pack of vitamin D", "vitamin D", .opened, 1, "pack").choices.map(\.title), ["60", "10", "15"])
         XCTAssertEqual(home("opened a new pack of omega", "omega", .opened).state, .nothing, "not counted")
+        XCTAssertEqual(home("bought 30 vitamin D3", "vitamin D3", .bought, 30).state, .sure)
+        // Strips hold as many as they hold.
+        let strips = home("bought 2 strips of vitamin D3", "vitamin D3", .bought, 2, "strips")
+        XCTAssertEqual(strips.state, .asking)
+        XCTAssertEqual(strips.choices.map(\.title), ["120", "20", "30"])
+        XCTAssertEqual(home("bought a strip of vitamin D3", "vitamin D3", .bought, 1, "strip").choices.map(\.title), ["60", "10", "15"])
+        XCTAssertEqual(home("bought 2 strips of 15 vitamin D3", "vitamin D3", .bought, 15, "tablets").state, .asking)
+        XCTAssertTrue(home("bought a strip of 30 vitamin D3", "vitamin D3", .bought, 30, "strip").choices.contains { $0.title == "30" })
+        XCTAssertTrue(home("bought 200 ml of vitamin D3", "vitamin D3", .bought, 200, "ml").choices.contains { $0.title == "200" })
         guard case .note? = home("opened a new pack of coffee", "coffee", .opened).action else { return XCTFail() }
+    }
+
+    /// "Metformin 500" is its strength, not five hundred tablets.
+    func testAStrengthIsNoCount() {
+        func got(_ s: String, _ amount: Double, _ unit: String? = nil, dose: String = "500 mg") -> SayRow {
+            rows([SayEntry(kind: .stock, said: s, name: "metformin", status: .bought, amount: amount, unit: unit)], facts(s) {
+                var m = med("Metformin", stock: 3)
+                m.dose = dose
+                $0.meds = [m]
+            })[0]
+        }
+        for r in [got("bought metformin 500", 500), got("bought metformin 500 mg", 500, "mg", dose: "")] {
+            XCTAssertEqual(r.state, .asking)
+            XCTAssertEqual(r.choices.map(\.title), ["10", "15", "30"])
+        }
+        XCTAssertEqual(got("bought 30 metformin 500", 30).state, .sure)
+        XCTAssertEqual(got("bought 60 metformin 60", 60, dose: "60 mg").choices.map(\.title), ["10", "60", "15"])
     }
 
     func testRemindersAndCountdowns() {

@@ -197,6 +197,13 @@ struct SayPlan {
         return numbers.contains { abs($0 - v) < 0.0001 }
     }
 
+    /// The same for a number that may have been a word: "three sets of ten", "teen set".
+    private func wasCounted(_ v: Double) -> Bool {
+        guard !wasSaid(v) else { return true }
+        let words = SayMatch.tokens(f.sentence)
+        return words.contains { SayWords.numbers[$0].map(Double.init) == v } || (v == 2 && words.contains("twice"))
+    }
+
     // MARK: Notes and lists
 
     /// Where everything goes that fits nowhere else, so nothing said is lost.
@@ -804,6 +811,11 @@ struct SayPlan {
         "", "pack", "packs", "packet", "packets", "bottle", "bottles", "tube", "tubes", "box", "boxes", "bag", "bags", "tin", "tins", "can", "cans", "jar", "jars", "roll", "rolls", "piece", "pieces", "pc", "pcs", "refill", "refills",
     ]
 
+    /// Hold as many as is printed on them, and nobody says how many that is.
+    private static let strips: Set<String> = ["strip", "strips", "sheet", "sheets", "blister", "blisters", "patta", "patte", "पत्ता", "पत्ते"]
+    /// How strong one is, not how many there are.
+    private static let strengths: Set<String> = ["mg", "mcg", "ug", "g", "gm", "iu", "ml", "percent"]
+
     private func stock(_ e: SayEntry) -> SayRow {
         let words = SayMatch.spoken(e.name, in: f.sentence)
         let doubt = self.doubt(e)
@@ -828,12 +840,24 @@ struct SayPlan {
             // A pack is as many tablets as it holds, and only you know that.
             func add(_ n: Int) -> SayRow.Choice { .init(title: "\(n)", action: .refill(med: med.id, by: n), detail: "\(n) added · \(stock + n) left", name: med.name) }
             let got = has(["bought", "got", "refilled", "refill", "added", "add", "new", "picked", "received", "kharida", "kharidi", "laya", "laaya", "layi", "mangwayi", "mangwaya", "li"], in: f.sentence)
-            if let amount, !Self.packs.contains(unit) || amount >= 10 {
-                guard wasSaid(Double(amount)), got, meds.sure else { return .ask("meds", med.name, "Add \(amount) to its stock?", [add(amount)]) }
+            let unitWords = Set(SayMatch.tokens(unit)), inStrips = !unitWords.isDisjoint(with: Self.strips)
+            // "Metformin 500": that is its strength.
+            let isStrength = !unitWords.isDisjoint(with: Self.strengths) || amount.map { SayMatch.tokens("\(med.name) \(med.dose)").contains("\($0)") } == true
+            if let amount, !inStrips, !isStrength, !Self.packs.contains(unit) || amount >= 10 {
+                // "2 strips of 15": one of the two numbers isn't how many there are.
+                guard !has(Self.strips, in: f.sentence), wasSaid(Double(amount)), got, meds.sure else { return .ask("meds", med.name, "Add \(amount) to its stock?", [add(amount)]) }
                 return .sure("meds", med.name, add(amount).detail, .refill(med: med.id, by: amount))
             }
             var sizes: [Int] = []
             for n in [med.lastRefill ?? 0, 10, 15, 30] where n > 0 && !sizes.contains(n) { sizes.append(n) }
+            if let amount, amount > 1, amount <= 20, !unit.isEmpty, !isStrength {
+                // "2 strips": twice what is in one.
+                return .ask("meds", med.name, "How many is that in all?", sizes.map { add($0 * amount) })
+            }
+            if let amount, amount > 1, amount <= 120 || unitWords.contains("ml"), wasSaid(Double(amount)), sizes.first != amount {
+                sizes.removeAll { $0 == amount }
+                sizes.insert(amount, at: min(1, sizes.count))
+            }
             return .ask("meds", med.name, "How many are in it?", sizes.map(add))
         }
 
@@ -951,7 +975,12 @@ struct SayPlan {
             let picks = found.found.prefix(3).compactMap { x -> SayRow.Choice? in
                 let c = first.measure == .minutes ? cardio(e, x, w) : lift(e, x, w)
                 guard let action = c.action ?? c.choices.first?.action else { return nil }
-                return .init(title: x.name, action: action, detail: c.action == nil ? c.choices[0].detail : c.detail, name: x.name)
+                // Not all of it was said: then the choice shows what it would log.
+                var title = x.name
+                if c.action == nil, case let .workout(guess) = action {
+                    title += first.measure == .minutes ? ", \(guess.reps) min" : ", " + lifted(x, guess.reps, guess.weight, guess.sets)
+                }
+                return .init(title: title, action: action, detail: c.action == nil ? c.choices[0].detail : c.detail, name: x.name)
             }
             return picks.isEmpty ? note(e.said.isEmpty ? title : e.said, list: nil) : .ask("gym", title, "Which exercise?", picks)
         }
@@ -971,6 +1000,10 @@ struct SayPlan {
         w.kind == .now ? f.said : min(w.at.addingTimeInterval(duration), f.said)
     }
 
+    private static let timed: Set<String> = [
+        "min", "mins", "minute", "minutes", "minat", "hour", "hours", "hr", "hrs", "ghanta", "ghante", "ghanto", "h", "m", "मिनट", "घंटा", "घंटे", "s", "sec", "secs", "second", "seconds",
+    ]
+
     private func cardio(_ e: SayEntry, _ x: SayFacts.Exercise, _ w: SayWhen) -> SayRow {
         func pick(_ minutes: Int, km: Double?, title: String? = nil) -> SayRow.Choice {
             let length = Double(minutes) * 60
@@ -980,7 +1013,7 @@ struct SayPlan {
             let action = SayAction.workout(SayWorkout(exerciseID: x.id, reps: minutes, km: distance, incline: incline, end: end(w, length), duration: length))
             return .init(title: title ?? line, action: action, detail: lines(line, w.kind == .now ? later(end(w, length)) : moment(end(w, length).addingTimeInterval(-length))), name: x.name)
         }
-        let spokenLength = has(["min", "mins", "minute", "minutes", "minat", "hour", "hours", "hr", "hrs", "ghanta", "ghante", "ghanto", "h", "m", "मिनट", "घंटा", "घंटे"], in: f.sentence)
+        let spokenLength = has(Self.timed.subtracting(["s", "sec", "secs", "second", "seconds"]), in: f.sentence)
         guard let m = SafeNumber.sane(e.minutes, in: 1...600), spokenLength else {
             var guesses: [Int] = []
             for n in [x.lastReps ?? 0, 20, 30, 45] where n > 0 && !guesses.contains(n) { guesses.append(n) }
@@ -995,45 +1028,58 @@ struct SayPlan {
         return .sure("gym", x.name, c.detail, c.action)
     }
 
+    /// "3 × 10 reps at 40 kg".
+    private func lifted(_ x: SayFacts.Exercise, _ reps: Int, _ kg: Double, _ sets: Int) -> String {
+        let unit = x.measure == .seconds ? "\(reps) sec" : "\(reps) reps"
+        return (sets > 1 ? "\(sets) × " : "") + unit + (kg > 0 ? " at \(f.gymUnit.format(kg))" : "")
+    }
+
+    /// A number the server filled in and nobody said is asked about, with all of it on the button.
     private func lift(_ e: SayEntry, _ x: SayFacts.Exercise, _ w: SayWhen) -> SayRow {
-        let sets = SafeNumber.whole(e.sets, in: 1...30) ?? 1
-        func shown(_ reps: Int, _ kg: Double) -> String {
-            let unit = x.measure == .seconds ? "\(reps) sec" : "\(reps) reps"
-            return (sets > 1 ? "\(sets) × " : "") + unit + (kg > 0 ? " at \(f.gymUnit.format(kg))" : "")
-        }
-        func pick(_ reps: Int, _ kg: Double, _ title: String? = nil) -> SayRow.Choice {
+        let sets = SafeNumber.whole(e.sets, in: 1...30) ?? 1, saidSets = sets == 1 || wasCounted(Double(sets))
+        func pick(_ reps: Int, _ kg: Double, _ title: String? = nil, sets: Int = sets) -> SayRow.Choice {
             let length = max(300, Double(sets) * 150), stop = end(w, length)
-            return .init(title: title ?? shown(reps, kg),
+            let shown = lifted(x, reps, kg, sets)
+            return .init(title: title ?? shown,
                          action: .workout(SayWorkout(exerciseID: x.id, reps: reps, sets: sets, weight: kg, end: stop, duration: length)),
-                         detail: lines(shown(reps, kg), w.kind == .now ? later(stop) : moment(stop.addingTimeInterval(-length))), name: x.name)
+                         detail: lines(shown, w.kind == .now ? later(stop) : moment(stop.addingTimeInterval(-length))), name: x.name)
         }
         if x.measure == .seconds {
             let unit = (e.unit ?? "").lowercased()
             let seconds = e.minutes.map { $0 * 60 } ?? (unit.hasPrefix("s") ? e.amount : nil) ?? e.reps
             guard let seconds = SafeNumber.sane(seconds, in: 1...7200) else { return .ask("gym", x.name, "How long?", [30, 45, 60].map { pick($0, 0) }) }
-            return .sure("gym", x.name, pick(Int(seconds.rounded()), 0).detail, pick(Int(seconds.rounded()), 0).action)
+            let length = Int(seconds.rounded())
+            guard has(Self.timed, in: f.sentence) || wasCounted(seconds) else { return .ask("gym", x.name, "How long?", [pick(length, 0), pick(30, 0), pick(60, 0)]) }
+            guard saidSets else { return .ask("gym", x.name, "How many sets?", [pick(length, 0, sets: 1), pick(length, 0)]) }
+            return .sure("gym", x.name, pick(length, 0).detail, pick(length, 0).action)
         }
         func kg(_ v: Double) -> Double { (e.load_unit == "kg" ? .kg : e.load_unit == "lb" ? .lb : f.gymUnit).kg(v) }
         let numbers = Labelled(e.said.isEmpty ? f.sentence : e.said)
-        // "Bench 40 10": which is the weight?
-        if x.measure == .weightReps, let pair = numbers.unclear(load: e.load, reps: e.reps) {
+        // "Bench 40 10": which is the weight? Only when both were said.
+        if x.measure == .weightReps, e.load.map(wasCounted) ?? true, e.reps.map(wasCounted) ?? true, let pair = numbers.unclear(load: e.load, reps: e.reps) {
             return .ask("gym", x.name, "Which is the weight?", [(pair.0, pair.1), (pair.1, pair.0)].compactMap { load, reps in
                 SafeNumber.whole(reps, in: 1...1000).map { pick($0, kg(load)) }
             })
         }
-        guard let reps = SafeNumber.whole(e.reps, in: 1...1000) else {
+        // No weight at all is a number too, unless it was said.
+        let noWeight = e.load == 0 && !has(["without", "bodyweight", "body", "no", "empty", "bina"], in: f.sentence)
+        let given = noWeight ? nil : e.load
+        let saidLoad = x.measure != .weightReps || given.map { $0 == 0 || wasCounted($0) } ?? true
+        guard let reps = SafeNumber.whole(e.reps, in: 1...1000), wasCounted(Double(reps)) else {
             let last = x.lastReps ?? 10
             var guesses: [Int] = []
             for n in [last, 8, 10, 12] where !guesses.contains(n) { guesses.append(n) }
-            return .ask("gym", x.name, "How many reps?", guesses.map { pick($0, e.load.map(kg) ?? 0, "\($0)") })
+            return .ask("gym", x.name, "How many reps?", guesses.map { pick($0, given.map(kg) ?? 0, saidSets && given.map(numbers.loads.contains) == true ? "\($0)" : nil) })
         }
-        if x.measure == .weightReps, e.load == nil {
+        if x.measure == .weightReps, given == nil || !saidLoad {
             var choices: [SayRow.Choice] = []
-            if let last = x.lastWeight, last > 0 { choices.append(pick(reps, last, "\(f.gymUnit.format(last)), as last time")) }
-            choices.append(pick(reps, 0, "Without a weight"))
+            if let given, kg(given) != x.lastWeight { choices.append(pick(reps, kg(given))) }
+            if let last = x.lastWeight, last > 0 { choices.append(pick(reps, last, "\(saidSets ? f.gymUnit.format(last) : lifted(x, reps, last, sets)), as last time")) }
+            choices.append(pick(reps, 0, saidSets ? "Without a weight" : "\(lifted(x, reps, 0, sets)), without a weight"))
             return .ask("gym", x.name, "With how much weight?", choices)
         }
-        let load = x.measure == .weightReps ? kg(e.load ?? 0) : 0
+        let load = x.measure == .weightReps ? kg(given ?? 0) : 0
+        guard saidSets else { return .ask("gym", x.name, "How many sets?", [pick(reps, load, sets: 1), pick(reps, load)]) }
         if let last = x.lastWeight, last > 0, load > last * 2.5 { return .ask("gym", x.name, "Last time it was \(f.gymUnit.format(last)). Is this right?", [pick(reps, load)]) }
         let c = pick(reps, load)
         return .sure("gym", x.name, c.detail, c.action)

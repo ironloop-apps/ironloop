@@ -107,6 +107,8 @@ class MedsArea: Area {
         var deleted = false
         /// Moved to another time by one device while the other didn't know.
         var movedBy: Bool?
+        /// And the other device changed the medicine too: which times its doses and its stock are about isn't known.
+        var crossed = false
     }
     var truth: [UUID: Truth] = [:]
     /// In the order they were made; the numbers in a step mean these.
@@ -429,7 +431,7 @@ class MedsArea: Area {
         }
         for m in d.context.rows(Medication.self) {
             guard let had = numbers[m.id] ?? nil, let left = m.stock else { continue }
-            var wanted = had, sure = !d.halfway && !d.gotHalf && !twice
+            var wanted = had, sure = !d.halfway && !d.gotHalf && !twice && truth[m.id]?.crossed != true
             for slot in slots.filter({ $0.med == m.id }).sorted(by: { $0.time < $1.time }) {
                 if was[slot] != .taken, new[slot] == .taken {
                     let n = min(m.unitsPerDose, max(0, wanted))
@@ -441,7 +443,7 @@ class MedsArea: Area {
                 }
             }
             // The dose is noted with the stock, so all of the medicine is sent, also when nothing was left to take off.
-            if slots.contains(where: { $0.med == m.id && was[$0] != new[$0] }) { truth[m.id]?.touched.insert(d.isPad) }
+            if slots.contains(where: { $0.med == m.id && was[$0] != new[$0] }) { touch(m.id, d) }
             if truth[m.id]?.touched.count == 2 { truth[m.id]!.plan = nil }
             if sure { stage.check("stock.dose", left == wanted, "The stock changes by exactly what a dose uses, and an undo gives exactly that back",
                                   expected: "\(name(m.id)): \(had) before, \(wanted) after", got: "\(left)") }
@@ -470,15 +472,21 @@ class MedsArea: Area {
         for s in taken { used[d.isPad]![s] = nil }
     }
 
+    private func touch(_ id: UUID, _ d: Device) {
+        guard truth[id] != nil else { return }
+        truth[id]!.touched.insert(d.isPad)
+        if truth[id]!.touched.count == 2, truth[id]!.movedBy != nil { truth[id]!.crossed = true }
+    }
+
     private func number(_ m: Medication, _ d: Device) {
         if !stage.inStep { truth[m.id]!.stockUnsure = true }
         truth[m.id]!.numberTouched = true
-        truth[m.id]!.touched.insert(d.isPad)
+        touch(m.id, d)
         if truth[m.id]!.touched.count == 2 { truth[m.id]!.plan = nil }
     }
 
     private func edited(_ m: Medication, _ d: Device, _ new: Plan) {
-        truth[m.id]!.touched.insert(d.isPad)
+        touch(m.id, d)
         truth[m.id]!.numberTouched = true
         truth[m.id]!.plan = truth[m.id]!.touched.count == 2 ? nil : new
     }
@@ -505,6 +513,7 @@ class MedsArea: Area {
         plan.times = new
         edited(m, d, plan)
         truth[m.id]!.movedBy = d.isPad
+        touch(m.id, d)
         // Something is already marked at the new time: two doses become one, and either may count.
         let onto = Set(d.context.rows(DoseLog.self).filter { $0.medicationID == m.id }.map(\.scheduledFor) + d.context.rows(DoseUndo.self).filter { $0.medicationID == m.id }.map(\.scheduledFor))
         let base = [0, -1].compactMap { World.calendar.date(byAdding: .day, value: $0, to: World.calendar.startOfDay(for: .now)) }

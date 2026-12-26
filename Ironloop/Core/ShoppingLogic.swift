@@ -45,6 +45,15 @@ enum ShoppingLogic {
         isShopping(text, onShoppingList: onShoppingList) && NameMatch.covers(text, name: name)
     }
 
+    /// What makes two open entries one and the same: both devices noticed the same thing running out and each wrote
+    /// its line. Nil for anything else, which stays however often it is there.
+    static func lineKey(_ text: String, list: String, remindAt: Date?) -> String? {
+        text.hasPrefix(line(for: "")) && remindAt == nil ? "\(list)|\(text.lowercased())" : nil
+    }
+
+    /// Text used for the list entry.
+    static func line(for name: String) -> String { "Buy \(name)" }
+
     /// True when this change brings a low item back above its warning level.
     static func justRestocked(before: Int, after: Int, lowAt: Int?) -> Bool {
         guard let lowAt else { return false }

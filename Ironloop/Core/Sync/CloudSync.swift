@@ -179,6 +179,10 @@ enum SyncTidy {
 
         removed += DoseSync.oneCopy(since: since, context: context)
 
+        // Both noticed that something runs out.
+        let open = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { !$0.done }, sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        drop(SyncLogic.extras(open, key: { ShoppingLogic.lineKey($0.text, list: $0.bucketRaw, remindAt: $0.remindAt) }) { _ in 0 })
+
         if removed > 0 { try? context.save() }
     }
 

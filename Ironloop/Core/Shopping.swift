@@ -6,9 +6,6 @@ import SwiftData
 enum Shopping {
     static let listKey = CaptureBucket.shopping.rawValue
 
-    /// Text used for the list entry.
-    static func line(for name: String) -> String { "Buy \(name)" }
-
     /// Adds "Buy <name>" unless an open entry already mentions it. Returns true when added.
     @discardableResult
     static func add(_ name: String, context: ModelContext) -> Bool { entry(name, context: context) != nil }
@@ -23,7 +20,7 @@ enum Shopping {
         CaptureLists.seedIfNeeded(context)
         let lists = (try? context.fetch(FetchDescriptor<CaptureList>())) ?? []
         let key = lists.contains { $0.key == listKey } ? listKey : CaptureBucket.inbox.rawValue
-        let item = CaptureItem(text: line(for: n), list: key)
+        let item = CaptureItem(text: ShoppingLogic.line(for: n), list: key)
         item.id = id
         context.insert(item)
         try? context.save()

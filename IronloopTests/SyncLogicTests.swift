@@ -36,6 +36,20 @@ final class SyncLogicTests: XCTestCase {
         XCTAssertEqual(deleted, ["pad"])
     }
 
+    /// The last ones were taken on both devices, and each put it on the shopping list.
+    func testRunningOutOnBothIsOneLine() {
+        typealias Line = (text: String, list: String, remindAt: Date?)
+        func left(_ lines: [Line]) -> [String] {
+            let gone = SyncLogic.extras(Array(lines.indices), key: { ShoppingLogic.lineKey(lines[$0].text, list: lines[$0].list, remindAt: lines[$0].remindAt) }) { _ in 0 }
+            return lines.indices.filter { !gone.contains($0) }.map { lines[$0].text }
+        }
+        let buy = ShoppingLogic.line(for: "Aspirin")
+        XCTAssertEqual(left([(buy, "shopping", nil), (buy, "shopping", nil)]), [buy])
+        XCTAssertEqual(left([(buy, "shopping", nil), (buy, "inbox", nil)]).count, 2, "you moved one yourself")
+        XCTAssertEqual(left([(buy, "shopping", .now), (buy, "shopping", nil)]).count, 2, "one with a reminder is yours")
+        XCTAssertEqual(left([("milk", "shopping", nil), ("milk", "shopping", nil)]).count, 2, "what you wrote yourself stays")
+    }
+
     func testChangedListWinsOverFreshDefault() {
         let fresh = SyncLogic.listScore(renamed: false, newSymbol: false, moved: false)
         let moved = SyncLogic.listScore(renamed: false, newSymbol: false, moved: true)

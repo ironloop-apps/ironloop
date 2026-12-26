@@ -576,7 +576,31 @@ final class DoseRecordsTests: XCTestCase {
             XCTAssertTrue(both.isTaken)
         }
         let skipped = DoseMark(skipped: true, loggedAt: Self.at(9)), taken = DoseMark(takenAt: Self.at(1), loggedAt: Self.at(1))
-        XCTAssertEqual(DoseRecords(marks: [skipped, taken]).oneCopy().marks, [taken])
+        XCTAssertEqual(DoseRecords(marks: [skipped, taken]).oneCopy().marks, [taken, skipped], "taken counts, and the later skip waits behind it")
+        let sooner = DoseMark(skipped: true, loggedAt: Self.at(0))
+        XCTAssertEqual(DoseRecords(marks: [sooner, taken]).oneCopy().marks, [taken])
+        XCTAssertEqual(DoseRecords(marks: [DoseMark(skipped: true), taken]).oneCopy().marks, [taken])
+        XCTAssertEqual(DoseRecords(marks: [sooner, skipped]).oneCopy().marks, [skipped])
+    }
+
+    /// Taken on the iPad, which sends that, and undone there. Skipped on the iPhone, which knew neither, gets the
+    /// first of the two and leaves one record.
+    func testASkipOutlivesATakeThatWasUndone() {
+        for phoneLast in [true, false] {
+            var phone = Device(), pad = Device()
+            pad.tap(.take, 0)
+            let sent = pad.records
+            pad.tap(.undo, 1)
+            phone.tap(.skip, 5)
+            phone.write(DoseRecords(marks: phone.records.marks + sent.marks))
+            XCTAssertEqual(phone.state, "taken")
+            phone.write(phone.records.oneCopy())
+            phone.write(phone.records.oneCopy())
+            XCTAssertEqual(phone.state, "taken")
+            Self.sync(&phone, &pad, last: phoneLast ? phone : pad)
+            XCTAssertEqual(phone.state, "skipped", "your last word")
+            XCTAssertEqual(phone.logs.count, 1)
+        }
     }
 
     func testTheKeptCopyRemembersAnOldVersionCountedIt() {

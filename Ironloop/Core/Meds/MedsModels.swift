@@ -167,8 +167,9 @@ enum DoseSync {
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.scheduledFor >= since }))) ?? []
         var removed = 0
         for (slot, copies) in Dictionary(grouping: logs, by: { DoseSlot(med: $0.medicationID, time: $0.scheduledFor) }) where copies.count > 1 {
-            replace(copies, [], with: DoseRecords(marks: copies.map(\.mark)).oneCopy(), slot: slot, context: context)
-            removed += copies.count - 1
+            let kept = DoseRecords(marks: copies.map(\.mark)).oneCopy()
+            replace(copies, [], with: kept, slot: slot, context: context)
+            removed += copies.count - kept.marks.count
         }
         return removed
     }

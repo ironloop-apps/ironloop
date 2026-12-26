@@ -85,7 +85,8 @@ struct DoseRecords: Hashable {
         return DoseRecords(marks: marks.filter { $0.stands(undone: undone) }, undos: isTaken ? [] : undos.filter { $0 == undone })
     }
     /// One record where two devices each made one: the latest of those that count, so an undo in
-    /// between that arrives later doesn't cover the one that is kept. Runs on one device only.
+    /// between that arrives later doesn't cover the one that is kept. A skip from after it is kept too: taken
+    /// counts for now, but if its undo is still on its way, the skip is what is left. Runs on one device only.
     func oneCopy() -> DoseRecords {
         func rank(_ m: DoseMark) -> (Int, Date) {
             (SyncLogic.doseScore(taken: m.takenAt != nil, skipped: m.skipped), m.saidAt ?? .distantPast)
@@ -93,7 +94,9 @@ struct DoseRecords: Hashable {
         guard marks.count > 1, var kept = marks.max(by: { rank($0) < rank($1) }) else { return self }
         // An older version took one of them off the stock: that must stay known.
         if marks.contains(where: { $0.takenAt != nil && !$0.notesStock }) { kept.loggedAt = nil }
-        return DoseRecords(marks: [kept], undos: undos)
+        let since = kept.saidAt ?? .distantFuture
+        let skip = kept.takenAt == nil ? nil : marks.filter { $0.takenAt == nil && ($0.saidAt ?? .distantPast) > since }.max { $0.saidAt! < $1.saidAt! }
+        return DoseRecords(marks: [kept] + (skip.map { [$0] } ?? []), undos: undos)
     }
 }
 

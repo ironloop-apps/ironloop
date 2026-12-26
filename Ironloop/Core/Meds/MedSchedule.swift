@@ -22,13 +22,26 @@ struct MedSchedule: Hashable {
     func doses(on day: Date, calendar: Calendar = .current) -> [Date] {
         guard isScheduled(on: day, calendar: calendar) else { return [] }
         let d = calendar.startOfDay(for: day)
-        return times.sorted().compactMap { calendar.date(byAdding: .minute, value: $0, to: d) }
+        return times.sorted().compactMap { calendar.clock($0, on: d) }.reduce(into: []) { if $0.last != $1 { $0.append($1) } }
     }
 
     /// Average doses per day over a week, used for refill estimates.
     var dosesPerDay: Double {
         let days = weekdays.isEmpty ? 7 : Set(weekdays).count
         return Double(times.count * days) / 7
+    }
+}
+
+extension Calendar {
+    /// When the clock shows `minutes` after midnight on the day starting at `day`. A time the clock skips that night is
+    /// as long after midnight as it always is; one it shows twice is the first.
+    func clock(_ minutes: Int, on day: Date) -> Date? {
+        guard let at = date(byAdding: .minute, value: minutes, to: day) else { return nil }
+        let c = dateComponents([.hour, .minute], from: at)
+        // Any day but the two on which the clocks change.
+        if (c.hour ?? 0) * 60 + (c.minute ?? 0) == minutes { return at }
+        guard let shown = date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else { return at }
+        return component(.minute, from: shown) == minutes % 60 && component(.hour, from: shown) == minutes / 60 ? shown : at
     }
 }
 

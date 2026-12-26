@@ -276,8 +276,7 @@ struct MedEditView: View {
         let logs = (try? context.fetch(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.medicationID == id && $0.scheduledFor >= yesterday }))) ?? []
         func moved(_ time: Date) -> Date? {
             let day = cal.startOfDay(for: time)
-            // Counted from midnight as the schedule does, so it holds on days the clocks change.
-            func at(_ minutes: Int) -> Date? { cal.date(byAdding: .minute, value: minutes, to: day) }
+            func at(_ minutes: Int) -> Date? { cal.clock(minutes, on: day) }
             guard day == today || day == yesterday,
                   let new = times.first(where: { at($0.key) == time }).flatMap({ at($0.value) }) else { return nil }
             return day == today || !DoseWindow.isMissed(new, at: now) ? new : nil
@@ -306,7 +305,7 @@ struct MedEditView: View {
     }
 
     static func date(minutes: Int) -> Date {
-        Calendar.current.date(byAdding: .minute, value: minutes, to: Calendar.current.startOfDay(for: .now)) ?? .now
+        Calendar.current.clock(minutes, on: Calendar.current.startOfDay(for: .now)) ?? .now
     }
 
     static func minutes(of date: Date) -> Int {

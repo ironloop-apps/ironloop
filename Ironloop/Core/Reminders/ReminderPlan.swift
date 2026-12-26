@@ -163,7 +163,7 @@ enum ReminderPlan {
             guard let d = calendar.date(byAdding: .day, value: day, to: today) else { continue }
             for h in habits where HabitLogic.isScheduled(h.weekdays, on: d, calendar: calendar) {
                 if day == 0, doneToday.contains(h.id) { continue }
-                guard let at = calendar.date(byAdding: .minute, value: h.reminder, to: d), at > now else { continue }
+                guard let at = calendar.clock(h.reminder, on: d), at > now else { continue }
                 items.append(Item(id: "habit-\(h.id.uuidString)@\(Int(d.timeIntervalSince1970))", kind: .habit, fireAt: at, subject: h.id, slot: d))
             }
         }

@@ -600,14 +600,13 @@ class MedsArea: Area {
             let schedule = m.schedule
             for (day, on) in week10.enumerated() {
                 let doses = Self.doses(schedule, on: on)
-                // The day the clocks change has a rule of its own, below.
-                for t in doses where t > now && t < limit && t >= m.createdAt.addingTimeInterval(-60) && logged[DoseSlot(med: m.id, time: t)] == nil && Self.plainDose(t) {
+                for t in doses where t > now && t < limit && t >= m.createdAt.addingTimeInterval(-60) && logged[DoseSlot(med: m.id, time: t)] == nil {
                     wanted.insert(DoseSlot(med: m.id, time: t))
                 }
                 guard day < 4, !doses.isEmpty, !Self.plain(on) else { continue }
                 // The clock says what you set, unless it skips that time tonight.
                 let clock = doses.map { let c = World.calendar.dateComponents([.hour, .minute], from: $0); return c.hour! * 60 + c.minute! }
-                let real = Set(m.times).filter { World.calendar.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: on).map { d in World.calendar.component(.minute, from: d) } == $0 % 60 }.sorted()
+                let real = Set(m.times).filter { World.calendar.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: on).map(Stage.time) == ($0 < 600 ? "0" : "") + Stage.minutes($0) }.sorted()
                 stage.check("med.clock", Set(clock).isSuperset(of: real) || clock == m.times.sorted(), "A dose is due when the clock shows the time you set, also on the day the clocks change",
                             expected: "\(m.name) at \(real.map(Stage.minutes).joined(separator: ", ")) on \(Stage.day(on))", got: clock.map(Stage.minutes).joined(separator: ", "))
             }
@@ -616,7 +615,7 @@ class MedsArea: Area {
         if let last = pending.map(\.fireAt).max(), last < limit, d.watch.inFront == nil { wanted = wanted.filter { $0.time <= last } }
         else if pending.isEmpty, d.watch.inFront == nil { return }
         var have: Set<DoseSlot> = []
-        for r in pending where r.fireAt < limit && Self.plainDose(r.fireAt) { for id in Reminders.Tap.medIDs(r.content.userInfo) { have.insert(DoseSlot(med: id, time: r.fireAt)) } }
+        for r in pending where r.fireAt < limit { for id in Reminders.Tap.medIDs(r.content.userInfo) { have.insert(DoseSlot(med: id, time: r.fireAt)) } }
         let missing = wanted.subtracting(have).sorted { $0.time < $1.time }, extra = have.subtracting(wanted).sorted { $0.time < $1.time }
         stage.check("med.reminderMissing", missing.isEmpty, "Every dose still to come has a reminder", expected: missing.prefix(2).map(dose).joined(separator: ", "), got: "no reminder for it")
         stage.check("med.reminderExtra", extra.isEmpty, "There is no reminder for a dose that is logged or no longer due", expected: "none", got: "a reminder for " + extra.prefix(2).map(dose).joined(separator: ", "))
@@ -632,9 +631,6 @@ class MedsArea: Area {
         let day = World.calendar.startOfDay(for: t)
         return World.calendar.date(byAdding: .day, value: 1, to: day).map { $0.timeIntervalSince(day) == 86_400 } ?? true
     }
-
-    /// The last dose of such a day can be after midnight.
-    private static func plainDose(_ t: Date) -> Bool { plain(t) && plain(t.addingTimeInterval(-7200)) }
 
     func checkEnd() -> [String: String] {
         let phone = stage.phone, pad = stage.pad, a = states(phone), b = states(pad)

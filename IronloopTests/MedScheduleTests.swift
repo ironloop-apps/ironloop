@@ -38,6 +38,26 @@ final class MedScheduleTests: XCTestCase {
         XCTAssertEqual(doses, [day(2026, 3, 4, 9), day(2026, 3, 4, 21)])
     }
 
+    /// 9:00 was at 10:00 on the day the clocks go forward, and at 8:00 when they go back.
+    func testDosesGoByTheClockOnDaysItChanges() {
+        var london = Calendar(identifier: .gregorian)
+        london.timeZone = TimeZone(identifier: "Europe/London")!
+        func shown(_ times: [Int], _ m: Int, _ d: Int) -> [String] {
+            let day = london.date(from: DateComponents(year: 2027, month: m, day: d))!
+            return MedSchedule(times: times, weekdays: [], start: .distantPast, end: nil).doses(on: day, calendar: london).map {
+                let c = london.dateComponents([.day, .hour, .minute], from: $0)
+                return "\(c.day!) \(c.hour!):\(c.minute!)"
+            }
+        }
+        XCTAssertEqual(shown([30, 9 * 60, 23 * 60 + 50], 3, 28), ["28 0:30", "28 9:0", "28 23:50"])
+        XCTAssertEqual(shown([30, 90, 9 * 60, 23 * 60 + 50], 10, 31), ["31 0:30", "31 1:30", "31 9:0", "31 23:50"])
+        XCTAssertEqual(shown([90], 3, 28), ["28 2:30"], "1:30 doesn't exist that night")
+        XCTAssertEqual(shown([90, 150], 3, 28), ["28 2:30"], "one dose, not two at the same moment")
+        let soon = london.date(from: DateComponents(year: 2027, month: 3, day: 28, hour: 0, minute: 10))!
+        let habit = ReminderPlan.habits([.init(id: UUID(), weekdays: [], reminder: 9 * 60)], doneToday: [], now: soon, budget: 9, calendar: london)
+        XCTAssertEqual(habit.first.map { london.component(.hour, from: $0.fireAt) }, 9, "a habit's reminder too")
+    }
+
     func testNothingBeforeStartOrAfterEnd() {
         let s = MedSchedule(times: [480], weekdays: [], start: day(2026, 3, 10), end: day(2026, 3, 12))
         XCTAssertTrue(s.doses(on: day(2026, 3, 9), calendar: cal).isEmpty)

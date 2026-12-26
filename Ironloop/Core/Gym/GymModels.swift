@@ -319,6 +319,14 @@ extension StaleWorkout {
     private static let hereKey = "gym.openedHere"
     private static let initialKey = "gym.initialSessions"
     private static let tickedKey = "gym.tickedHere"
+    private static let closedKey = "gym.closedHere"
+
+    /// When a set you tick now was done. Corrected in an old workout, it was still done then; but one that is going on
+    /// here can have been closed by another device meanwhile, and then it lasts until this set.
+    @MainActor
+    static func tickTime(_ session: WorkoutSession, now: Date = .now) -> Date {
+        liveOnScreen && onScreen == session.id ? now : session.finishedAt ?? now
+    }
 
     /// You ticked or unticked a set on this device.
     @MainActor
@@ -376,8 +384,19 @@ extension StaleWorkout {
     static func opened(_ session: WorkoutSession, isLive: Bool = true) {
         onScreen = session.id
         liveOnScreen = isLive
-        guard !session.isFinished else { return }
+        // Opened to correct it: what is unticked from now on is yours to keep or throw away.
+        guard !session.isFinished else {
+            closedHere[session.id.uuidString] = nil
+            return
+        }
         openedHere.insert(session.id.uuidString)
+    }
+
+    /// Workouts that closed by themselves on this device, and when, with sets in them that nobody ticked yet.
+    @MainActor
+    private static var closedHere: [String: Double] {
+        get { UserDefaults.standard.dictionary(forKey: closedKey) as? [String: Double] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: closedKey) }
     }
 
     @MainActor
@@ -413,21 +432,14 @@ extension StaleWorkout {
     }
 
     /// A workout that was closed while another device was still at it: it lasts until the last set ticked there, and
-    /// what nobody ticked goes after half a day.
+    /// what nobody ticked goes after half a day. Only from one that closed by itself: in any other, unticked sets are
+    /// what you left there, also when all of them are.
     @MainActor
     private static func settleFinished(context: ModelContext, now: Date) {
-        let since = now.addingTimeInterval(-3 * 86_400), over = now.addingTimeInterval(-idleElsewhere)
+        let since = now.addingTimeInterval(-3 * 86_400)
         let lately = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt != nil && $0.startedAt >= since }))) ?? []
         var changed = false
         for session in lately where session.id != onScreen {
-            // Its last tick was taken back on the other device, and not only slow to get here.
-            if !session.sets.contains(where: \.done), let end = session.finishedAt, end < over, CloudSync.caughtUp {
-                session.finishedAt = nil
-                putAway(session, now: now, context: context)
-                changed = true
-                HealthWorkouts.remove(id: session.id)
-                continue
-            }
             // Later than that is no part of it: a set corrected in an old workout, when iOS closed the app over it.
             guard let end = session.finishedAt, let last = session.sets.filter(\.done).compactMap(\.loggedAt).max(),
                   last > end, last <= now, last < end.addingTimeInterval(idleElsewhere) else { continue }
@@ -437,9 +449,12 @@ extension StaleWorkout {
             if let item = HealthWorkouts.item(for: session, days: days, context: context) { HealthWorkouts.replace(item) }
         }
         if CloudSync.caughtUp {
-            for set in (try? context.fetch(FetchDescriptor<LoggedSet>(predicate: #Predicate { !$0.done }))) ?? [] {
-                guard let session = set.session, session.id != onScreen, let end = session.finishedAt, end < over else { continue }
-                context.delete(set)
+            for (key, at) in closedHere where now.timeIntervalSince1970 - at > idleElsewhere {
+                closedHere[key] = nil
+                let id = UUID(uuidString: key) ?? UUID()
+                let session = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.id == id })))?.first
+                guard let session, session.isFinished, session.sets.contains(where: \.done) else { continue }
+                for set in session.sets where !set.done { context.delete(set) }
                 changed = true
             }
         }
@@ -495,7 +510,9 @@ extension StaleWorkout {
                 if here.contains(session.id.uuidString) { closedHere = true }
                 settled(id: session.id)
                 // The other device may have ticked some of these: they go once it had time to say so.
-                if !CloudSync.mirrors { for set in session.sets where !set.done { context.delete(set) } }
+                if CloudSync.mirrors { Self.closedHere[session.id.uuidString] = now.timeIntervalSince1970 } else {
+                    for set in session.sets where !set.done { context.delete(set) }
+                }
                 session.startedAt = begin(startedAt: session.startedAt, doneAt: ticks)
                 session.finishedAt = at
                 finished.append(session)

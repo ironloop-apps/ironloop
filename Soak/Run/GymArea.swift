@@ -55,12 +55,9 @@ final class GymArea: Area {
     }
     private var stage: Stage!
 
-    /// One that is put away isn't shown anywhere, nor for long is one whose only tick was taken back elsewhere.
+    /// One that is put away isn't shown anywhere.
     private func sessions(_ d: Device) -> [WorkoutSession] {
-        d.context.rows(WorkoutSession.self).filter { s in
-            guard let end = s.finishedAt else { return s.isOpen }
-            return stage.now.timeIntervalSince(end) > StaleWorkout.idleElsewhere + 3600 || s.sets.contains(where: \.done)
-        }
+        d.context.rows(WorkoutSession.self).filter { $0.isFinished || $0.isOpen }
     }
     private func shown(_ d: Device) -> WorkoutSession? { d.context.rows(WorkoutSession.self).first { $0.id == StaleWorkout.onScreen } }
     private func ticked(_ s: WorkoutSession) -> [UUID: Tick] {
@@ -157,7 +154,7 @@ final class GymArea: Area {
             stage.say(d, "\(set.done ? "untick" : "tick") set \(set.index + 1) of \(id)")
             // As `SetRow`'s button.
             set.done.toggle()
-            set.loggedAt = set.done ? .now : nil
+            set.loggedAt = set.done ? StaleWorkout.tickTime(s) : nil
             StaleWorkout.ticked(s)
             touch(s)
             truth[s.id]!.ticked[set.id] = set.done ? Tick(weight: set.weight, reps: set.reps, at: .now) : nil
@@ -280,7 +277,8 @@ final class GymArea: Area {
             let done = s.sets.filter(\.done), t = truth[s.id]
             guard t?.unsure == false, !stage.devices.contains(where: { $0.halfway || $0.sentHalf || $0.gotHalf }) else { continue }
             if t?.byHand == true, t?.on.count != 2 { rule(s.id, "gym.open", done.count == s.sets.count, "A finished workout has no open sets", expected: "none", got: "\(s.sets.count - done.count) open") }
-            rule(s.id, "gym.empty", !done.isEmpty, "A finished workout has at least one ticked set", expected: "one or more", got: "none")
+            // Its only tick can have been taken back on the other device: it stays, for you to delete.
+            if t?.on.count != 2 { rule(s.id, "gym.empty", !done.isEmpty, "A finished workout has at least one ticked set", expected: "one or more", got: "none") }
             // Closed by one device while the other goes on: that is put right as they hear of each other, see `checkEnd`.
             if t?.on.count != 2 { ends(s, "gym.end") }
         }
@@ -312,15 +310,17 @@ final class GymArea: Area {
                 rule(id, "gym.ticksAfter", ticked(s) == t.ticked, "Ticked sets come through a sync as you ticked them", expected: "\(t.ticked.count) ticked", got: "\(ticked(s).count) ticked")
                 // A set ticked more than half a day later than it closed is kept, but the end stays.
                 if s.isFinished, s.sets.filter(\.done).compactMap(\.loggedAt).max().map({ $0 < s.finishedAt!.addingTimeInterval(StaleWorkout.idleElsewhere) }) ?? true { ends(s, "gym.endAfter") }
-                if let end = s.finishedAt, stage.now.timeIntervalSince(end) > StaleWorkout.idleElsewhere {
-                    rule(id, "gym.openAfter", s.sets.allSatisfy(\.done), "A workout that closed by itself has no open sets half a day later", expected: "none", got: "some")
+                // The device it closed on still waits for the other one, or for its next look.
+                let waits = stage.devices.contains { (($0.defaults.dictionary(forKey: "gym.closedHere") as? [String: Double]) ?? [:])[id.uuidString] != nil }
+                if s.isFinished, !waits {
+                    rule(id, "gym.openAfter", s.sets.allSatisfy(\.done) || !s.sets.contains(where: \.done), "A workout that closed by itself has no open sets half a day later", expected: "none", got: "some")
                 }
                 // Between two devices it can take half a day (`StaleWorkout.idleElsewhere`).
                 rule(id, "gym.stale", s.isFinished || t.on.count == 2, "A workout left open closes by itself", expected: "finished", got: "still open 5 hours later")
             } else {
                 rule(id, "gym.lostAfter", t.ticked.isEmpty, "A workout with ticked sets isn't lost in a sync", expected: "\(t.ticked.count) sets", got: "the workout is gone")
             }
-            out["workout \(id.uuidString.prefix(4))"] = a.first.map { t.on.count == 2 ? "\(ticked($0).count) ticked" : "\($0.sets.count) sets, ended \($0.finishedAt.map(Stage.clock) ?? "never")" } ?? "gone"
+            out["workout \(id.uuidString.prefix(4))"] = a.first.map { t.on.count == 2 ? ticked($0).isEmpty ? "gone" : "\(ticked($0).count) ticked" : "\($0.sets.count) sets, ended \($0.finishedAt.map(Stage.clock) ?? "never")" } ?? "gone"
         }
         return out
     }

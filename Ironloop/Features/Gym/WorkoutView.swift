@@ -1169,7 +1169,7 @@ private struct SetRow: View {
     private var doneButton: some View {
         Button {
             set.done.toggle()
-            set.loggedAt = set.done ? .now : nil
+            set.loggedAt = set.done ? set.session.map { StaleWorkout.tickTime($0) } ?? .now : nil
             if let session = set.session { StaleWorkout.ticked(session) }
             onToggle(set.done)
         } label: {

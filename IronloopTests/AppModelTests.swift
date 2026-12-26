@@ -110,6 +110,66 @@ final class PutAwayWorkoutTests: XCTestCase {
         XCTAssertEqual(session.sets.filter(\.done).count, 1)
     }
 
+    /// Finished yesterday, then opened to correct it, and iOS closed the app: whatever is unticked in it by then stays,
+    /// and so does the workout, also with nothing ticked at all.
+    func testACorrectedWorkoutStaysAsYouLeftIt() throws {
+        let schema = Schema(AppStore.models)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = container.mainContext, start = Date.now.addingTimeInterval(-26 * 3600)
+        for ticked in 0...1 {
+            let session = WorkoutSession(dayID: "A", startedAt: start)
+            session.finishedAt = start.addingTimeInterval(3600)
+            context.insert(session)
+            for i in 0..<3 {
+                let set = LoggedSet(exerciseID: "goblet-squat", index: i, weight: 10, reps: 10)
+                session.sets.append(set)
+                set.done = i < ticked
+                set.loggedAt = set.done ? start.addingTimeInterval(600) : nil
+            }
+            // Also one that closed by itself: opened since, it is yours.
+            UserDefaults.standard.set([session.id.uuidString: start.timeIntervalSince1970], forKey: "gym.closedHere")
+            StaleWorkout.opened(session, isLive: false)
+            StaleWorkout.onScreen = nil
+            try context.save()
+            StaleWorkout.tidy(context: context)
+            XCTAssertEqual(session.finishedAt, start.addingTimeInterval(3600))
+            XCTAssertNil(session.putAwayAt)
+            XCTAssertEqual(session.sets.count, 3)
+        }
+    }
+
+    /// The other device closed it while you were still at it here: the next set is done now. In one you correct it isn't.
+    func testASetTickedLaterIsDatedByWhatYouAreDoing() {
+        let end = Date.now.addingTimeInterval(-3600), now = Date.now
+        let session = WorkoutSession(dayID: "A", startedAt: end.addingTimeInterval(-3600))
+        defer { (StaleWorkout.onScreen, StaleWorkout.liveOnScreen) = (nil, false) }
+        StaleWorkout.opened(session)
+        XCTAssertEqual(StaleWorkout.tickTime(session, now: now), now)
+        session.finishedAt = end
+        XCTAssertEqual(StaleWorkout.tickTime(session, now: now), now)
+        StaleWorkout.opened(session, isLive: false)
+        XCTAssertEqual(StaleWorkout.tickTime(session, now: now), end)
+    }
+
+    /// Closed by itself, it loses the sets nobody ticked, but only half a day later.
+    func testOneThatClosedByItselfIsTidiedLater() throws {
+        let schema = Schema(AppStore.models)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let context = container.mainContext, start = Date.now.addingTimeInterval(-26 * 3600)
+        let session = WorkoutSession(dayID: "A", startedAt: start)
+        session.finishedAt = start.addingTimeInterval(600)
+        context.insert(session)
+        for i in 0..<3 { session.sets.append(LoggedSet(exerciseID: "goblet-squat", index: i, weight: 10, reps: 10)) }
+        session.sets[0].done = true
+        session.sets[0].loggedAt = start.addingTimeInterval(600)
+        try context.save()
+        for (hours, left) in [(1.0, 3), (13.0, 1)] {
+            UserDefaults.standard.set([session.id.uuidString: Date.now.timeIntervalSince1970 - hours * 3600], forKey: "gym.closedHere")
+            StaleWorkout.tidy(context: context)
+            XCTAssertEqual(session.sets.count, left)
+        }
+    }
+
     /// Closed here at its last set, and then a later one comes in from the other device.
     func testALateSetMovesTheEnd() throws {
         let schema = Schema(AppStore.models)

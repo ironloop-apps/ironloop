@@ -48,7 +48,8 @@ that never finishes, is a finding too.
 
 ## How it works
 
-`sources.txt` lists the app's files, or the parts of them between two texts, that are played against.
+`sources.txt` lists the app's files, or the parts of them between two texts, that are played against:
+a folder with a colon, then its files.
 `Gather` copies them in at every build, so it is always today's logic; it turns each `@Model` into a
 plain class and changes nothing else. When a listed text is gone from its file the build stops and says
 which one: point `sources.txt` at the new one.

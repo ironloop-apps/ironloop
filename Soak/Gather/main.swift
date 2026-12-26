@@ -30,10 +30,11 @@ guard args.count == 4 else { fail("usage: SoakGather <repo> <list> <output folde
 let repo = URL(fileURLWithPath: args[1]), out = URL(fileURLWithPath: args[3])
 guard let list = try? String(contentsOf: URL(fileURLWithPath: args[2]), encoding: .utf8) else { fail("can't read \(args[2])") }
 
-var pieces: [Piece] = []
+var pieces: [Piece] = [], folder = ""
 for line in list.split(separator: "\n") where !line.hasPrefix("#") {
+    if line.hasSuffix(":") { folder = line.dropLast() + "/"; continue }
     let f = line.components(separatedBy: " | ").map { $0.replacingOccurrences(of: "\\n", with: "\n") }
-    let path = f[0].trimmingCharacters(in: .whitespaces)
+    let path = folder + f[0]
     guard var text = try? String(contentsOf: repo.appendingPathComponent(path), encoding: .utf8) else { fail("\(path) is gone; fix Soak/sources.txt") }
     if f.count > 1 {
         guard let from = text.range(of: f[1]) else { fail("\"\(f[1])\" is no longer in \(path); fix Soak/sources.txt") }

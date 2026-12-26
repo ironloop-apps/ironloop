@@ -6,8 +6,10 @@ struct GatherPlugin: BuildToolPlugin {
     func createBuildCommands(context: PluginContext, target: Target) throws -> [Command] {
         let repo = context.package.directory, list = repo.appending(["Soak", "sources.txt"])
         let out = context.pluginWorkDirectory
-        let paths = try String(contentsOfFile: list.string, encoding: .utf8).split(separator: "\n").filter { !$0.hasPrefix("#") }
-            .map { $0.components(separatedBy: " | ")[0].trimmingCharacters(in: .whitespaces) }
+        var paths: [String] = [], folder = ""
+        for line in try String(contentsOfFile: list.string, encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
+            if line.hasSuffix(":") { folder = line.dropLast() + "/" } else { paths.append(folder + line.components(separatedBy: " | ")[0]) }
+        }
         return [.buildCommand(
             displayName: "Taking the app's logic as it is now",
             executable: try context.tool(named: "SoakGather").path,

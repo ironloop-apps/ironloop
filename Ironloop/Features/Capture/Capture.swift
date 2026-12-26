@@ -101,6 +101,14 @@ final class CaptureItem {
     /// Siri read `remindAt` back to you: it stands, whatever the server makes of the note, and
     /// whichever device sorts it.
     var timePromised: Bool = false
+    /// When it was checked off; nil on what was done before this was kept.
+    var doneAt: Date?
+
+    /// The one way to check it off or put it back.
+    func check(_ now: Bool = true) {
+        done = now
+        doneAt = now ? .now : nil
+    }
 
     init(text: String, list: String = CaptureBucket.inbox.rawValue) {
         self.text = text
@@ -117,6 +125,12 @@ final class CaptureViewState {
     var showDone = false
 
     private init() {}
+
+    /// What you typed and didn't send stays, with the list it is for.
+    func reset() {
+        showDone = false
+        if draft.isEmpty { selected = CaptureBucket.inbox.rawValue }
+    }
 }
 
 struct CaptureView: View {
@@ -141,7 +155,7 @@ struct CaptureView: View {
     @State private var editingLists = false
     @State private var justDone: CaptureItem?
     /// The module a card's row leads to, for things that are ticked rather than filled in.
-    @State private var opened: Module?
+    @Environment(\.pushPane) private var pushPane
     @State private var form: SayForm?
     @State private var workout: WorkoutSession?
     @State private var puttingAway = false
@@ -156,7 +170,7 @@ struct CaptureView: View {
     }
 
     private var partitioned: (open: [CaptureItem], done: [CaptureItem]) {
-        CaptureListPartition.split(items.filter { listKey(of: $0) == selected }, isDone: \.done)
+        CaptureListPartition.split(items.filter { listKey(of: $0) == selected }, isDone: \.done, doneAt: \.doneAt, now: DayClock.shared.now)
     }
 
     private var shown: [CaptureItem] { partitioned.open }
@@ -174,7 +188,6 @@ struct CaptureView: View {
         content
             .sheet(item: $form, onDismiss: { engine.check() }) { SayFormView(form: $0) }
             .fullScreenCover(item: $workout, onDismiss: { engine.check() }) { WorkoutView(session: $0, history: history) }
-            .navigationDestination(item: $opened) { ModuleScreen(module: $0) }
             .groceries(isPresented: $puttingAway)
             .sensoryFeedback(.success, trigger: engine.logged)
             .onAppear {
@@ -211,7 +224,7 @@ struct CaptureView: View {
                         Label("Done: \(item.text)", systemImage: "checkmark.circle.fill").lineLimit(1)
                         Spacer()
                         Button("Undo") {
-                            item.done = false
+                            item.check(false)
                             withAnimation { justDone = nil }
                         }
                         .fontWeight(.semibold)
@@ -407,16 +420,16 @@ struct CaptureView: View {
         case .refill(let id, _)?: form = SayDoer.med(id, context).map { SayForm(kind: .med($0)) }
         case .workout(let id, _, _)?:
             // One still going on opens where it is: in Gym.
-            if let session = SayDoer.session(id, context), session.isFinished { workout = session } else { opened = .gym }
+            if let session = SayDoer.session(id, context), session.isFinished { workout = session } else { pushPane(.module(.gym)) }
         case .item(let id)?:
             if let item = SayDoer.item(id, context) { selected = listKey(of: item) }
         case .gotIt?: selected = Shopping.listKey
-        case .dose?, .habit?, .bill?, nil: opened = Module(rawValue: row.area)
+        case .dose?, .habit?, .bill?, nil: if let module = Module(rawValue: row.area) { pushPane(.module(module)) }
         }
     }
 
     private func markDone(_ item: CaptureItem) {
-        item.done = true
+        item.check()
         withAnimation { justDone = item }
         let id = item.id
         Task {
@@ -427,7 +440,7 @@ struct CaptureView: View {
 
     private func reopen(_ item: CaptureItem) {
         withAnimation {
-            item.done = false
+            item.check(false)
             if justDone?.id == item.id { justDone = nil }
         }
     }

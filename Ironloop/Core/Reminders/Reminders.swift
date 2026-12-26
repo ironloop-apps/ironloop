@@ -225,7 +225,7 @@ enum Reminders {
             guard tap.action == "done" || tap.action == "later",
                   let item = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { $0.id == captureID })))?.first
             else { return }
-            if tap.action == "done" { item.done = true } else {
+            if tap.action == "done" { if !item.done { item.check() } } else {
                 item.unsorted = nil // your time stands
                 item.remindAt = Date().addingTimeInterval(3600)
             }

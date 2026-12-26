@@ -10,6 +10,8 @@ final class RecipesViewState {
     var search = ""
 
     private init() {}
+
+    func reset() { search = "" }
 }
 
 /// Named per-step cooking timers that stay alive with local notifications if cook mode is closed.
@@ -46,8 +48,18 @@ final class CookTimers {
         CookNotifier.schedule(all)
     }
 
-    func cancel(id: String) {
-        all = CookTimerLogic.remove(id: id, from: all)
+    func cancel(id: String) { keep { $0.id != id } }
+
+    /// Its recipe is gone.
+    func cancelAll(of recipeID: UUID) { keep { $0.recipeID != recipeID } }
+
+    /// Those that rang a while ago: nobody is waiting for them any more.
+    func tidy(now: Date = .now) { all = CookTimerLogic.current(all, now: now); persist() }
+
+    private func keep(_ stays: (CookStepTimer) -> Bool) {
+        let left = all.filter(stays)
+        guard left.count != all.count else { return }
+        all = left
         persist()
         CookNotifier.schedule(all)
     }
@@ -56,7 +68,7 @@ final class CookTimers {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting"),
               let data = UserDefaults.standard.data(forKey: Self.storageKey),
               let saved = try? JSONDecoder().decode([CookStepTimer].self, from: data) else { return }
-        all = saved.filter { $0.ends > .now }
+        all = CookTimerLogic.current(saved, now: .now)
         if all.count != saved.count { persist() }
     }
 
@@ -73,26 +85,25 @@ final class CookTimers {
 enum CookNotifier {
     static func schedule(_ timers: [CookStepTimer]) {
         guard !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
-        let now = Date()
-        let active = CookTimerLogic.pendingNotifications(in: timers, now: now)
-        guard !active.isEmpty else {
+        guard !CookTimerLogic.pendingNotifications(in: timers, now: .now).isEmpty else {
             PendingReminders.clear(prefixes: [CookTimerLogic.notificationPrefix])
             return
         }
-        let requests = active.compactMap { timer -> UNNotificationRequest? in
-            let delay = timer.ends.timeIntervalSince(now)
-            guard delay > 0 else { return nil }
-            let content = UNMutableNotificationContent()
-            content.title = timer.notificationTitle
-            content.body = timer.notificationBody
-            content.sound = .default
-            return UNNotificationRequest(
-                identifier: CookTimerLogic.notificationID(for: timer),
-                content: content,
-                trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false)
-            )
+        // Counted from when iOS takes them: the first one waits for your answer about notifications.
+        PendingReminders.replace(prefix: CookTimerLogic.notificationPrefix) { _ in
+            let now = Date()
+            return CookTimerLogic.pendingNotifications(in: timers, now: now).map { timer in
+                let content = UNMutableNotificationContent()
+                content.title = timer.notificationTitle
+                content.body = timer.notificationBody
+                content.sound = .default
+                return UNNotificationRequest(
+                    identifier: CookTimerLogic.notificationID(for: timer),
+                    content: content,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, timer.ends.timeIntervalSince(now)), repeats: false)
+                )
+            }
         }
-        PendingReminders.replace(prefix: CookTimerLogic.notificationPrefix, with: requests)
     }
 }
 
@@ -173,7 +184,7 @@ struct RecipesView: View {
             AddRecipeSheet { recipe in opened = recipe }
         }
         .navigationDestination(item: $opened) { r in RecipeView(recipe: r) }
-        .navigationDestination(for: Recipe.self) { r in RecipeView(recipe: r) }
+        .navigationDestination(for: Recipe.self) { StillThere(model: $0) { RecipeView(recipe: $0) } }
         .onAppear { isFront = true }
         .onDisappear { isFront = false }
         .focusedSceneValue(
@@ -379,6 +390,7 @@ struct RecipeView: View {
     /// Deleted only after this screen is gone: reading a deleted recipe crashes.
     private func close() {
         let context = self.context, recipe = self.recipe
+        CookTimers.shared.cancelAll(of: recipe.id)
         dismiss()
         Task {
             try? await Task.sleep(for: .milliseconds(700))
@@ -654,7 +666,10 @@ struct CookModeView: View {
         }
         .tint(tint)
         .sensoryFeedback(.warning, trigger: endedTick)
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            timers.tidy()
+        }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
@@ -734,7 +749,8 @@ struct CookModeView: View {
                     .onChange(of: left) { old, new in
                         if old > 0, new == 0, alertedTimerIDs.insert(timer.id).inserted {
                             endedTick += 1
-                            if !ProcessInfo.processInfo.arguments.contains("-uiTesting") {
+                            // The notification brings its own sound, in the app too.
+                            if Permissions.shared.notifications != .fine, !ProcessInfo.processInfo.arguments.contains("-uiTesting") {
                                 AudioServicesPlaySystemSound(1005)
                             }
                         }

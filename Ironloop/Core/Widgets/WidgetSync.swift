@@ -159,7 +159,7 @@ enum WidgetSync {
             HabitNotifier.reschedule(context: ctx)
         case let .itemDone(id):
             if let item = try? ctx.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { $0.id == id })).first {
-                item.done = true
+                if !item.done { item.check() }
                 try? ctx.save()
                 CaptureNotifier.reschedule(context: ctx)
             }

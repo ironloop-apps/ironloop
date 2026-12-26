@@ -8,6 +8,8 @@ final class CabinetViewState {
     var search: [CabinetKind: String] = [:]
 
     private init() {}
+
+    func reset() { search = [:] }
 }
 
 /// One cabinet (medical or home). Same layout, separate data and colour.

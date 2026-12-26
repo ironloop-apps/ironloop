@@ -22,11 +22,6 @@ final class AskViewState {
     private init() {}
 }
 
-private enum AskRoute: Hashable {
-    case module(Module)
-    case capture
-}
-
 /// One question over everything you've logged, answered by Claude through your server, with the
 /// entries it used. The Vault is never part of it.
 struct AskView: View {
@@ -149,12 +144,6 @@ struct AskView: View {
         }
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
-        .navigationDestination(for: AskRoute.self) { route in
-            switch route {
-            case .module(let m): ModuleScreen(module: m)
-            case .capture: CaptureView()
-            }
-        }
     }
 
     private func reply(_ r: AskViewState.Reply) -> some View {
@@ -175,7 +164,7 @@ struct AskView: View {
 
     private func source(_ e: AskEntry) -> some View {
         let module = Module(rawValue: e.area)
-        return NavigationLink(value: module.map(AskRoute.module) ?? .capture) {
+        return NavigationLink(value: module.map(Pane.module) ?? .capture) {
             HStack(spacing: 12) {
                 IconBadge(symbol: module?.symbol ?? "tray.full.fill", tint: module?.tint ?? .pink, size: 30)
                 VStack(alignment: .leading, spacing: 1) {

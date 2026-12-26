@@ -65,7 +65,7 @@ struct PlanView: View {
             }
         }
         .navigationTitle("Plan")
-        .navigationDestination(for: WorkoutDay.self) { DayEditView(day: $0) }
+        .navigationDestination(for: WorkoutDay.self) { StillThere(model: $0) { DayEditView(day: $0) } }
         .toolbar { if !days.isEmpty { EditButton() } }
         .tint(Module.gym.tint)
         .sheet(isPresented: $choosingTemplate) {

@@ -63,11 +63,15 @@ final class ShoppingLogicTests: XCTestCase {
 }
 
 final class CaptureListPartitionTests: XCTestCase {
-    func testSplitsOpenAndDonePreservingOrder() {
-        let items = [("Buy milk", false), ("Buy eggs", true), ("Buy rice", false), ("Buy dal", true)]
-        let parts = CaptureListPartition.split(items, isDone: \.1)
+    func testSplitsOpenAndDoneLately() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000), day = 86400.0
+        let items: [(String, Bool, Date?)] = [
+            ("Buy milk", false, nil), ("Buy eggs", true, now - 2 * day), ("Buy rice", false, now - day), ("Buy dal", true, now - 60),
+            ("Buy ghee", true, now - 31 * day), ("Done long before the date was kept", true, nil),
+        ]
+        let parts = CaptureListPartition.split(items, isDone: \.1, doneAt: \.2, now: now)
         XCTAssertEqual(parts.open.map(\.0), ["Buy milk", "Buy rice"])
-        XCTAssertEqual(parts.done.map(\.0), ["Buy eggs", "Buy dal"])
+        XCTAssertEqual(parts.done.map(\.0), ["Buy dal", "Buy eggs"], "the last one done first, nothing old")
     }
 
     func testEmptyMessageAdaptsWhenDoneItemsRemain() {

@@ -19,13 +19,19 @@ enum CaptureSorting {
 
 /// Splits a list into open and checked-off items so done items can stay folded at the bottom.
 enum CaptureListPartition {
-    static func split<T>(_ items: [T], isDone: (T) -> Bool) -> (open: [T], done: [T]) {
+    static let keptDays = 30
+
+    /// Only what was checked off lately, the last first. Older ones, and those from before the date was
+    /// kept, stay out of sight as they always were.
+    static func split<T>(_ items: [T], isDone: (T) -> Bool, doneAt: (T) -> Date?, now: Date) -> (open: [T], done: [T]) {
+        let since = now.addingTimeInterval(-Double(keptDays) * 86400)
         var open: [T] = []
-        var done: [T] = []
+        var done: [(item: T, at: Date)] = []
         for item in items {
-            if isDone(item) { done.append(item) } else { open.append(item) }
+            guard isDone(item) else { open.append(item); continue }
+            if let at = doneAt(item), at > since { done.append((item, at)) }
         }
-        return (open, done)
+        return (open, done.sorted { $0.at > $1.at }.map(\.item))
     }
 
     static func emptyMessage(isInbox: Bool, sayOn: Bool, hasDone: Bool) -> String {

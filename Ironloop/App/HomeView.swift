@@ -1,74 +1,100 @@
 import SwiftData
 import SwiftUI
 
+/// A screen of its own, on the home screen, in the iPad sidebar and on the navigation stack.
+enum Pane: Hashable {
+    case home, module(Module), ask, capture, settings
+}
+
+/// Everything but Home itself, which each device builds its own way. The only destination for a
+/// `Pane`, declared once at the root of the stack.
+struct PaneScreen: View {
+    let pane: Pane
+
+    var body: some View {
+        switch pane {
+        case .home: EmptyView()
+        case .module(let m): ModuleScreen(module: m)
+        case .ask: AskView()
+        case .capture: CaptureView()
+        case .settings: SettingsView()
+        }
+    }
+}
+
+private struct PushPaneKey: EnvironmentKey {
+    static let defaultValue: @MainActor @Sendable (Pane) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    /// Opens a screen on top of this one, for what isn't a plain link.
+    var pushPane: @MainActor @Sendable (Pane) -> Void {
+        get { self[PushPaneKey.self] }
+        set { self[PushPaneKey.self] = newValue }
+    }
+}
+
+/// A page the iPad kept open while you were elsewhere can be about something deleted since.
+struct StillThere<Model: PersistentModel, Content: View>: View {
+    let model: Model
+    @ViewBuilder let content: (Model) -> Content
+
+    var body: some View {
+        if model.isDeleted || model.modelContext == nil {
+            ContentUnavailableView("No longer here", systemImage: "trash", description: Text("It was deleted."))
+        } else {
+            content(model)
+        }
+    }
+}
+
 /// iPhone: the tile launcher, each module pushed as its own space.
 struct HomeView: View {
     @Environment(\.scenePhase) private var phase
     @State private var path = NavigationPath()
-    @State private var rootModule: Module?
-    /// Quick capture opened from a widget or control.
-    @State private var capturing = false
-    @State private var asking = false
+    /// The first screen on the stack.
+    @State private var root: Pane?
 
     var body: some View {
         NavigationStack(path: $path) {
-            HomeDashboard {
-                rootModule = $0
-                path.append($0)
-            }
+            HomeDashboard { open(.module($0)) }
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Button { asking = true } label: { Image(systemName: "sparkles") }
+                        Button { open(.ask) } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Ask")
                             .accessibilityIdentifier("home.ask")
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
+                        Button { open(.settings) } label: { Image(systemName: "gearshape") }
                             .accessibilityLabel("Settings")
                             .accessibilityIdentifier("home.settings")
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    NavigationLink { CaptureView() } label: { CaptureButton() }
+                    Button { open(.capture) } label: { CaptureButton() }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Quick capture")
                         .accessibilityIdentifier("home.capture")
                         .padding(.trailing, 22)
                         .padding(.bottom, 16)
                 }
-                .navigationDestination(for: Module.self) { ModuleScreen(module: $0) }
-                .navigationDestination(isPresented: $asking) { AskView() }
-                .navigationDestination(isPresented: $capturing) { CaptureView() }
+                .navigationDestination(for: Pane.self) { PaneScreen(pane: $0) }
         }
+        .environment(\.pushPane, { path.append($0) })
         .onChange(of: path.count) { _, count in
-            if count == 0 { rootModule = nil }
+            if count == 0 { root = nil }
         }
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
             guard let target else { return }
             DeepLink.shared.target = nil
-            let wouldLeave: Bool = switch target {
-            case .module(let m): capturing || asking || rootModule != m || (m == .dues && DeepLink.shared.dueImport != nil)
-            case .ask: !asking || capturing || !path.isEmpty
-            case .capture: !capturing || asking || !path.isEmpty
+            let wouldLeave = switch target {
+            case .module(let m): root != .module(m) || (m == .dues && DeepLink.shared.dueImport != nil)
+            case .ask, .capture: root != target.pane || path.count > 1
             }
             DeepLink.route(target, wouldLeave: wouldLeave) { dest in
                 switch dest {
-                case .module(let m):
-                    capturing = false
-                    asking = false
-                    if rootModule != m {
-                        rootModule = m
-                        path = NavigationPath([m])
-                    }
-                case .ask:
-                    capturing = false
-                    path = NavigationPath()
-                    rootModule = nil
-                    asking = true
-                case .capture:
-                    path = NavigationPath()
-                    rootModule = nil
-                    asking = false
-                    capturing = true
+                case .module: if root != dest.pane { open(dest.pane) }
+                case .ask, .capture: if root != dest.pane || path.count > 1 { open(dest.pane) }
                 }
             }
         }
@@ -76,11 +102,26 @@ struct HomeView: View {
             if new == .active { DeepLink.takeFromWidgets() }
         }
     }
+
+    /// Opened from Home or a link, a screen begins at its beginning.
+    private func open(_ pane: Pane) {
+        MealsViewState.shared.reset()
+        RecipesViewState.shared.reset()
+        CabinetViewState.shared.reset()
+        CaptureViewState.shared.reset()
+        root = pane
+        path = NavigationPath([pane])
+    }
 }
 
-/// What the iPad sidebar can show.
-enum Pane: Hashable {
-    case home, module(Module), ask, capture, settings
+extension DeepLink.Target {
+    var pane: Pane {
+        switch self {
+        case .module(let m): .module(m)
+        case .ask: .ask
+        case .capture: .capture
+        }
+    }
 }
 
 /// iPad: a sidebar of every module, like Apple's own iPad apps, with the tile grid as Home.
@@ -95,10 +136,11 @@ struct SplitHomeView: View {
     @Environment(\.horizontalSizeClass) private var size
 
     private var activePane: Pane { pane ?? .home }
-    private var pathBinding: Binding<NavigationPath> {
+    /// Each pane's own, whatever is picked by the time the stack writes back.
+    private func path(of pane: Pane) -> Binding<NavigationPath> {
         Binding(
-            get: { paths[activePane] ?? NavigationPath() },
-            set: { paths[activePane] = $0 }
+            get: { paths[pane] ?? NavigationPath() },
+            set: { paths[pane] = $0 }
         )
     }
 
@@ -137,32 +179,31 @@ struct SplitHomeView: View {
             }
             .navigationTitle("Ironloop")
         } detail: {
-            NavigationStack(path: pathBinding) {
-                switch activePane {
-                case .home:
-                    HomeDashboard { pane = .module($0) }
-                case .module(let m): ModuleScreen(module: m)
-                case .ask: AskView()
-                case .capture: CaptureView()
-                case .settings: SettingsView()
+            let shown = activePane
+            NavigationStack(path: path(of: shown)) {
+                Group {
+                    if shown == .home {
+                        HomeDashboard { pane = .module($0) }
+                    } else {
+                        PaneScreen(pane: shown)
+                    }
                 }
+                .navigationDestination(for: Pane.self) { PaneScreen(pane: $0) }
             }
+            .environment(\.pushPane, { paths[shown, default: NavigationPath()].append($0) })
+            // A stack of its own for each: pages opened in one never stay on top of the next.
+            .id(shown)
         }
         .navigationSplitViewStyle(.balanced)
         .onChange(of: DeepLink.shared.target, initial: true) { _, target in
             guard let target else { return }
             DeepLink.shared.target = nil
-            let destPane: Pane = switch target {
-            case .module(let m): .module(m)
-            case .ask: .ask
-            case .capture: .capture
-            }
-            let wouldLeave = pane != destPane || (target == .module(.dues) && DeepLink.shared.dueImport != nil)
+            let wouldLeave = pane != target.pane || (target == .module(.dues) && DeepLink.shared.dueImport != nil)
             DeepLink.route(target, wouldLeave: wouldLeave) { dest in
-                switch dest {
-                case .module(let m): if pane != .module(m) { pane = .module(m) }
-                case .ask: if pane != .ask { pane = .ask }
-                case .capture: if pane != .capture { pane = .capture }
+                if pane != dest.pane {
+                    // The link is about the screen itself, not a page you left open there.
+                    paths[dest.pane] = nil
+                    pane = dest.pane
                 }
                 compact = .detail
             }

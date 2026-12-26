@@ -72,7 +72,7 @@ enum GroceryDoer {
                 receipt.added.append(.init(id: item.id, looks: looks(item)))
             }
             let wanted = Set(row.entries.map(\.id))
-            for item in open where wanted.contains(item.id) && !item.done { item.done = true }
+            for item in open where wanted.contains(item.id) && !item.done { item.check() }
         }
         receipt.ticked = open.filter(\.done).map(\.id)
         try? context.save()
@@ -83,7 +83,7 @@ enum GroceryDoer {
 
     static func undo(_ receipt: GroceryReceipt, context: ModelContext) {
         // The list first, so an item that is low again finds its old entry there and adds no second one.
-        for id in receipt.ticked { SayDoer.item(id, context)?.done = false }
+        for id in receipt.ticked { SayDoer.item(id, context)?.check(false) }
         let before = Set(openEntries(context).map(\.id))
         for r in receipt.raised {
             guard let item = SayDoer.stock(r.id, context) else { continue }

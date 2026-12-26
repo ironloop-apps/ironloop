@@ -6,8 +6,12 @@ import SwiftUI
 final class MealsViewState {
     static let shared = MealsViewState()
     var day = Calendar.current.startOfDay(for: .now)
+    /// The day it was last on screen.
+    fileprivate var seen = Calendar.current.startOfDay(for: .now)
 
     private init() {}
+
+    func reset() { day = Calendar.current.startOfDay(for: .now) }
 }
 
 private enum MealsRoute: Hashable { case history }
@@ -75,11 +79,18 @@ struct MealsView: View {
         .onChange(of: DayClock.shared.now) { was, now in
             // Left open on today overnight: today has moved on, and so does the screen. A day
             // you picked yourself stays.
+            viewState.seen = cal.startOfDay(for: now)
             guard cal.isDate(day, inSameDayAs: was), !cal.isDate(was, inSameDayAs: now) else { return }
             day = cal.startOfDay(for: now)
         }
+        .onAppear {
+            // Not looked at since another day: begin on today.
+            guard !cal.isDateInToday(viewState.seen) else { return }
+            viewState.seen = cal.startOfDay(for: .now)
+            viewState.reset()
+        }
         .navigationDestination(item: $opened) { MealView(meal: $0) }
-        .navigationDestination(for: Meal.self) { MealView(meal: $0) }
+        .navigationDestination(for: Meal.self) { StillThere(model: $0) { MealView(meal: $0) } }
         .navigationDestination(for: MealsRoute.self) { _ in MealHistoryView() }
         .sheet(item: $adding) { MealAddSheet(place: $0) }
         .sheet(item: $tool) { t in

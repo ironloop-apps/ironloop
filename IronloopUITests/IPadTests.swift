@@ -91,6 +91,20 @@ final class IPadTests: XCTestCase {
         }
     }
 
+    /// Each module keeps the page you had open, and never shows it over another one.
+    func testModulesKeepTheirPage() {
+        sidebar("sidebar.week")
+        element("week.line.gym", timeout: 8)?.tap()
+        XCTAssertTrue(app.buttons["gym.start"].waitForExistence(timeout: 5), "the link in Check-in did not open Gym")
+        element("gym.plan")?.tap()
+        XCTAssertTrue(app.buttons["gym.start"].waitForNonExistence(timeout: 5), "the plan did not open")
+        sidebar("sidebar.meals")
+        XCTAssertTrue(app.buttons["meals.profile"].waitForExistence(timeout: 5), "another module's page is on top of Meals")
+        sidebar("sidebar.week")
+        XCTAssertNil(element("week.line.gym", timeout: 2), "the page left open in Check-in is gone")
+        snap("ipad-35-page-kept")
+    }
+
     func testCheckIn() {
         sidebar("sidebar.week")
         XCTAssertNotNil(element("week.line.gym", timeout: 8), "no numbers for the week")

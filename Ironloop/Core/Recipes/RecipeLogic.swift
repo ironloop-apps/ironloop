@@ -243,6 +243,11 @@ enum CookTimerLogic {
         max(0, Int(ends.timeIntervalSince(now).rounded(.up)))
     }
 
+    /// Without those that rang more than a quarter of an hour ago.
+    static func current(_ list: [CookStepTimer], now: Date) -> [CookStepTimer] {
+        list.filter { $0.ends > now.addingTimeInterval(-15 * 60) }
+    }
+
     static func pendingNotifications(in list: [CookStepTimer], now: Date) -> [CookStepTimer] {
         list.filter { $0.ends > now }
     }

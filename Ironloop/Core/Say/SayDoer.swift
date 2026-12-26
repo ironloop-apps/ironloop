@@ -93,7 +93,7 @@ enum SayDoer {
         case let .gotIt(ids):
             let items = ids.compactMap { item($0, context) }.filter { !$0.done }
             guard !items.isEmpty else { return .already("Already off the list") }
-            for i in items { i.done = true }
+            for i in items { i.check() }
             guard save(context) else { return .failed }
             CaptureNotifier.reschedule(context: context)
             return .done(.gotIt(items.map(\.id)))
@@ -177,7 +177,7 @@ enum SayDoer {
             CaptureNotifier.reschedule(context: context)
             return true
         case let .gotIt(ids):
-            for i in ids.compactMap({ item($0, context) }) { i.done = false }
+            for i in ids.compactMap({ item($0, context) }) { i.check(false) }
             guard save(context) else { return false }
             CaptureNotifier.reschedule(context: context)
             return true

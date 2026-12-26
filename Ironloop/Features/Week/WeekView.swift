@@ -201,7 +201,7 @@ private struct WeekLineRow: View {
 
     var body: some View {
         if let module {
-            NavigationLink { ModuleScreen(module: module) } label: { row(module.symbol, module.tint, opens: true) }
+            NavigationLink(value: Pane.module(module)) { row(module.symbol, module.tint, opens: true) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("week.line.\(line.area)")
         } else {
@@ -233,7 +233,7 @@ private struct WeekStepRow: View {
 
     var body: some View {
         if let module = Module(rawValue: step.area) {
-            NavigationLink { ModuleScreen(module: module) } label: {
+            NavigationLink(value: Pane.module(module)) {
                 HStack(spacing: 14) {
                     IconBadge(symbol: module.symbol, tint: module.tint, size: 40)
                     VStack(alignment: .leading, spacing: 2) {

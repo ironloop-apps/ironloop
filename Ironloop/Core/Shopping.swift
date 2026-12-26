@@ -37,7 +37,7 @@ enum Shopping {
         let open = (try? context.fetch(FetchDescriptor<CaptureItem>(predicate: #Predicate { !$0.done }))) ?? []
         var changed = false
         for item in open where ShoppingLogic.isEntry(item.text, for: n, onShoppingList: item.bucketRaw == listKey) {
-            item.done = true
+            item.check()
             changed = true
         }
         if changed { try? context.save() }

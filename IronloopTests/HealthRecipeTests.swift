@@ -170,6 +170,10 @@ final class CookTimerLogicTests: XCTestCase {
         XCTAssertEqual(afterCancel.map(\.stepIndex), [3, 0])
         XCTAssertEqual(CookTimerLogic.remainingSeconds(until: t1.ends, now: now), 720)
         XCTAssertEqual(CookTimerLogic.remainingSeconds(until: expired.ends, now: now), 0)
+        // One that just rang is still shown when you open the app from its notification, not for ever.
+        XCTAssertEqual(CookTimerLogic.current(list, now: now).map(\.stepIndex), [3, 2, 0])
+        XCTAssertEqual(CookTimerLogic.current(list, now: now + 6 * 60).map(\.stepIndex), [3, 2, 0])
+        XCTAssertEqual(CookTimerLogic.current(list, now: now + 15 * 60).map(\.stepIndex), [2, 0])
     }
 }
 

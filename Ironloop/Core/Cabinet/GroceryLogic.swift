@@ -25,6 +25,14 @@ struct GroceryFind: Codable, Equatable {
     var listed: String
 }
 
+/// What was put away last, to notice the same receipt a second time.
+struct GroceryShop: Codable, Equatable {
+    var at: Date
+    /// Everything on it, and what of that was put away.
+    var things: Set<String>
+    var put: Set<String>
+}
+
 struct GroceryRead: Codable, Equatable {
     var items: [GroceryFind]
     var unreadable: Bool
@@ -137,15 +145,32 @@ enum GroceryLogic {
         return core.contains { has($0, in: what + name) } ? .shares : .none
     }
 
-    /// Your thing that this restocks, and whether that is plain. The server's pick counts when a word
-    /// agrees; without one only the very same name does. A pick no word speaks for is asked about.
+    /// Words that don't make it another thing: toned milk is milk. Butter with "peanut" in front isn't butter.
+    private static let plain: Set<String> = [
+        "liquid", "toned", "double", "skimmed", "skim", "full", "cream", "fat", "salted", "unsalted", "organic", "natural", "pure", "refined", "raw", "whole", "sliced", "farm",
+        "free", "range", "ripe", "red", "white", "brown", "basmati", "hybrid", "desi", "local", "premium", "original", "classic", "regular", "family", "value",
+    ]
+
+    /// Whether the server's pick can be taken as it is: nothing else is in either name that could make
+    /// it another thing.
+    static func agrees(_ mine: String, _ f: GroceryFind) -> Bool {
+        let fit = fit(mine, f)
+        guard fit == .shares else { return fit == .whole }
+        let core = words(mine), thing = words(f.what.isEmpty ? f.name : f.what), all = words(f.what) + words(f.name)
+        func isPlain(_ w: Set<String>) -> Bool { !w.isDisjoint(with: plain) }
+        return thing.contains { !isPlain($0) && has($0, in: core) }
+            && thing.allSatisfy { isPlain($0) || has($0, in: core) } && core.allSatisfy { has($0, in: all) }
+    }
+
+    /// Your thing that this restocks, and whether that is plain. The server's pick counts when
+    /// the words agree; without one only the very same name does. Any other pick is asked about.
     static func stock(for f: GroceryFind, in all: [GroceryStock]) -> (item: GroceryStock, sure: Bool)? {
         // Of two alike the emptier one is the one that was bought for.
         let sorted = all.sorted { ($0.quantity, $0.name) < ($1.quantity, $1.name) }
         if let same = sorted.first(where: { fit($0.name, f) == .whole }) { return (same, true) }
         guard !f.stock.isEmpty, let pick = sorted.first(where: { String($0.name.prefix(longestName)) == f.stock }),
               !differ(words(pick.name), words(f.what + " " + f.name)) else { return nil }
-        return (pick, fit(pick.name, f) != .none)
+        return (pick, agrees(pick.name, f))
     }
 
     /// The things in "milk, eggs and bread".
@@ -159,9 +184,9 @@ enum GroceryLogic {
     static func ticks(_ e: GroceryEntry, _ f: GroceryFind, all: [GroceryFind]) -> Bool {
         let parts = parts(e.text)
         let picked = !f.listed.isEmpty && String(e.text.prefix(longestName)) == f.listed
-        guard parts.count > 1 else { return fit(e.text, f) == .whole || (picked && fit(e.text, f) != .none) }
+        guard parts.count > 1 else { return fit(e.text, f) == .whole || (picked && agrees(e.text, f)) }
         guard picked || parts.contains(where: { fit($0, f) == .whole }) else { return false }
-        return parts.allSatisfy { p in all.contains { fit(p, $0) == .whole || ($0.listed == f.listed && picked && fit(p, $0) != .none) } }
+        return parts.allSatisfy { p in all.contains { fit(p, $0) == .whole || ($0.listed == f.listed && picked && agrees(p, $0)) } }
     }
 
     // MARK: How much more
@@ -225,9 +250,42 @@ enum GroceryLogic {
         return min(old, new)
     }
 
+    /// The same medicine in the same strength.
+    static func medicine(_ f: GroceryFind, in medical: [GroceryStock]) -> (item: GroceryStock, sure: Bool)? {
+        guard f.kind == "medicine" else { return nil }
+        func strength(_ s: String) -> Set<Substring> { Set(s.split { !$0.isNumber }) }
+        let printed = strength(f.name + " " + f.what)
+        return medical.first { fit($0.name, f) == .whole && strength($0.name) == printed }.map { ($0, false) }
+    }
+
+    // MARK: The same receipt again
+
+    static func things(_ rows: [GroceryRow]) -> Set<String> { Set(rows.flatMap(\.finds).map(key)) }
+
+    /// By the words alone: a second photo of a receipt is never read quite the same.
+    private static func key(_ f: GroceryFind) -> String {
+        let w = words(f.what.isEmpty ? f.name : f.what).compactMap { $0.min() }.sorted().joined(separator: " ")
+        return w.isEmpty ? f.name.lowercased() : w
+    }
+
+    /// Takes the ticks off what was put away from the same shopping a short while ago. False when this is
+    /// another one.
+    static func untick(_ rows: inout [GroceryRow], after shop: GroceryShop?, now: Date = .now) -> Bool {
+        let new = things(rows)
+        guard let shop, !new.isEmpty, abs(now.timeIntervalSince(shop.at)) < 86400,
+              Double(new.intersection(shop.things).count) >= 0.6 * Double(new.union(shop.things).count) else { return false }
+        var found = false
+        for i in rows.indices where !rows[i].finds.map(key).allSatisfy({ !shop.put.contains($0) }) {
+            rows[i].on = false
+            found = true
+        }
+        return found
+    }
+
     // MARK: The list to confirm
 
-    static func plan(_ finds: [GroceryFind], stock: [GroceryStock], entries: [GroceryEntry], categories: [String],
+    /// `medical`: what the medicine cabinet has. Its things are shown, but never ticked by themselves.
+    static func plan(_ finds: [GroceryFind], stock: [GroceryStock], medical: [GroceryStock] = [], entries: [GroceryEntry], categories: [String],
                      now: Date = .now, calendar: Calendar = .current) -> [GroceryRow] {
         var rows: [GroceryRow] = []
         var taken: Set<UUID> = []
@@ -238,7 +296,7 @@ enum GroceryLogic {
             taken.formUnion(done.map(\.id))
             let date = expiry(f.expiry, now: now, calendar: calendar)
 
-            if let (item, sure) = Self.stock(for: f, in: stock) {
+            if let (item, sure) = Self.stock(for: f, in: stock) ?? medicine(f, in: medical) {
                 let by = more(f, for: item)
                 // Two brands of the same thing are one line.
                 if let i = rows.firstIndex(where: { $0.stock?.id == item.id }) {

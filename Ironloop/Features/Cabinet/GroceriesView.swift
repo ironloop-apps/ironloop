@@ -118,6 +118,8 @@ struct GroceriesView: View {
     @State private var loaded = false
     @State private var done: GroceryReceipt?
     @State private var showRest = false
+    /// When the same shopping was put away already.
+    @State private var before: Date?
 
     private let tint = Module.homeCabinet.tint
 
@@ -144,6 +146,8 @@ struct GroceriesView: View {
             guard !loaded else { return }
             loaded = true
             rows = GroceryDoer.plan(read, context: context)
+            let shop = GroceryShelf.shared.shop
+            if GroceryLogic.untick(&rows, after: shop) { before = shop?.at }
         }
     }
 
@@ -166,9 +170,16 @@ struct GroceriesView: View {
 
     private var confirm: some View {
         List {
+            if let before {
+                Section {
+                    Label("This looks like the shopping you put away at \(before.formatted(date: .omitted, time: .shortened)). What was put away then isn't ticked.", systemImage: "exclamationmark.circle")
+                        .font(.subheadline)
+                        .accessibilityIdentifier("groceries.before")
+                }
+            }
             if has(.known) {
                 Section { list(.known) } footer: {
-                    if rows.contains(where: { $0.place == .known && !$0.on && $0.stock != nil }) { Text("Not ticked: check that it is the same thing.") }
+                    if before == nil, rows.contains(where: { $0.place == .known && !$0.on && $0.stock != nil }) { Text("Not ticked: check that it is the same thing.") }
                 }
             }
             if has(.offer) { offers }

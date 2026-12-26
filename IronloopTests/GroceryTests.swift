@@ -55,6 +55,48 @@ final class GroceryTests: XCTestCase {
         XCTAssertNil(GroceryLogic.stock(for: find("Vim bar", "vim bar", stock: "Something else"), in: [have("Dish soap")]))
     }
 
+    func testThePickOfAnotherThingIsNotTicked() {
+        for (mine, name, what) in [("Butter", "Pintola peanut butter", "peanut butter"), ("Milk", "Cadbury milk chocolate", "milk chocolate"), ("Peanut butter", "Amul butter", "butter"),
+                                   ("Milk", "Milk powder", "milk powder"), ("Butter", "Pintola peanut butter", ""), ("Red wine", "Sula wine", "white wine")] {
+            XCTAssertNotEqual(GroceryLogic.stock(for: find(name, what, stock: mine), in: [have(mine)])?.sure, true, "\(name) for \(mine)")
+            let entry = GroceryEntry(id: UUID(), text: "Buy \(mine)")
+            var f = find(name, what)
+            f.listed = entry.text
+            XCTAssertFalse(GroceryLogic.ticks(entry, f, all: [f]), "\(name) for \(mine)")
+        }
+        for (mine, name, what) in [("Milk", "Amul Taaza", "toned milk"), ("Amul butter", "Amul salted butter", "salted butter")] {
+            XCTAssertEqual(GroceryLogic.stock(for: find(name, what, stock: mine), in: [have(mine)])?.sure, true, "\(name) for \(mine)")
+        }
+    }
+
+    func testTheSameReceiptAgain() {
+        let milk = have("Milk"), finds = [find("Amul milk", "milk"), find("Tata salt", "salt"), find("Toor dal", "toor dal"), find("Lux soap", "soap")]
+        func rows(_ finds: [GroceryFind]) -> [GroceryRow] { GroceryLogic.plan(finds, stock: [milk, have("Salt"), have("Toor dal"), have("Soap")], entries: [], categories: []) }
+        let now = Date(), first = rows(finds)
+        XCTAssertTrue(first.allSatisfy(\.on))
+        let shop = GroceryShop(at: now.addingTimeInterval(-7200), things: GroceryLogic.things(first), put: GroceryLogic.things(first.filter { $0.title != "Soap" }))
+        // Read a little differently, and one thing was left out the first time.
+        var again = rows([find("AMUL TAAZA", "milk"), find("Salt", "salt"), find("Toor dal 1 kg", "toor dal"), find("Lux soap", "soap")])
+        XCTAssertTrue(GroceryLogic.untick(&again, after: shop, now: now))
+        XCTAssertEqual(again.filter(\.on).map(\.title), ["Soap"])
+        var other = rows([find("Amul milk", "milk"), find("Bread", "bread"), find("Eggs", "eggs")])
+        XCTAssertFalse(GroceryLogic.untick(&other, after: shop, now: now), "another shop that also had milk")
+        var later = first
+        XCTAssertFalse(GroceryLogic.untick(&later, after: shop, now: now.addingTimeInterval(2 * 86400)))
+        XCTAssertFalse(GroceryLogic.untick(&later, after: nil, now: now))
+        XCTAssertEqual(later, first)
+    }
+
+    func testAMedicineFindsItsPlaceButIsNotTicked() {
+        var f = find("Dolo 650", "dolo 650")
+        f.kind = "medicine"
+        let dolo = have("Dolo 650")
+        let row = GroceryLogic.plan([f], stock: [], medical: [have("Dolo 500"), dolo], entries: [], categories: []).first
+        XCTAssertEqual(row?.stock, dolo)
+        XCTAssertEqual(row?.on, false)
+        XCTAssertNil(GroceryLogic.plan([f], stock: [], medical: [have("Dolo 500")], entries: [], categories: []).first?.stock, "another strength")
+    }
+
     func testTheClosestNameWinsOverTheServersPick() {
         let rice = have("Rice"), basmati = have("Basmati rice 5 kg")
         XCTAssertEqual(GroceryLogic.stock(for: find("Basmati rice", "basmati rice", stock: "Rice"), in: [rice, basmati])?.item, basmati)

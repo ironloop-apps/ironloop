@@ -60,6 +60,21 @@ final class GroceryDoerTests: XCTestCase {
     }
 
     /// Low, and taken off the list by hand: Undo must not put it back on.
+    /// The second photo of a receipt is noticed, until the first is taken back.
+    func testRemembersTheLastShopUntilUndone() throws {
+        let c = try makeContext()
+        let find = GroceryFind(name: "Tata salt", what: "salt", count: 1, kind: "staple", stock: "", listed: "")
+        var rows = GroceryDoer.plan(GroceryRead(items: [find], unreadable: false), context: c)
+        for i in rows.indices { rows[i].on = true }
+        let receipt = GroceryDoer.putAway(rows, context: c)
+        var again = GroceryDoer.plan(GroceryRead(items: [find], unreadable: false), context: c)
+        XCTAssertEqual(again.map(\.on), [true])
+        XCTAssertTrue(GroceryLogic.untick(&again, after: GroceryShelf.shared.shop))
+        XCTAssertEqual(again.map(\.on), [false])
+        GroceryDoer.undo(receipt, context: c)
+        XCTAssertNil(GroceryShelf.shared.shop)
+    }
+
     func testUndoAddsNothingToTheList() throws {
         let c = try makeContext()
         let soap = CabinetItem(kind: .home, name: "Dish soap", quantity: 1)

@@ -33,6 +33,27 @@ final class GroceryShelf {
     static let shared = GroceryShelf()
     var last: GroceryReceipt?
 
+    private static let key = "groceries.shop"
+    @ObservationIgnored private var testShop: GroceryShop?
+
+    /// On file, on this device: the second photo may come after the app was closed.
+    var shop: GroceryShop? {
+        get {
+            guard !Self.isTesting else { return testShop }
+            return UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(GroceryShop.self, from: $0) }
+        }
+        set {
+            guard !Self.isTesting else { return testShop = newValue }
+            if let data = newValue.flatMap({ try? JSONEncoder().encode($0) }) {
+                UserDefaults.standard.set(data, forKey: Self.key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.key)
+            }
+        }
+    }
+
+    private static let isTesting = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+
     /// Half an hour later the kitchen has moved on.
     func recent(now: Date = .now) -> GroceryReceipt? { last.flatMap { now.timeIntervalSince($0.at) < 1800 ? $0 : nil } }
 }
@@ -43,7 +64,8 @@ enum GroceryDoer {
     static func plan(_ read: GroceryRead, context: ModelContext) -> [GroceryRow] {
         let stock = homeStock(context).map { GroceryStock(id: $0.id, name: $0.name, quantity: $0.quantity, unit: $0.unit, expiry: $0.expiry) }
         let entries = openEntries(context).map { GroceryEntry(id: $0.id, text: $0.text) }
-        return GroceryLogic.plan(read.items, stock: stock, entries: entries, categories: categories(context))
+        let medical = homeStock(context, .medical).map { GroceryStock(id: $0.id, name: $0.name, quantity: $0.quantity, unit: $0.unit, expiry: $0.expiry) }
+        return GroceryLogic.plan(read.items, stock: stock, medical: medical, entries: entries, categories: categories(context))
     }
 
     /// The names that go along with the photos.
@@ -77,7 +99,10 @@ enum GroceryDoer {
         receipt.ticked = open.filter(\.done).map(\.id)
         try? context.save()
         CabinetNotifier.reschedule(context: context)
-        if !receipt.isEmpty { GroceryShelf.shared.last = receipt }
+        if !receipt.isEmpty {
+            GroceryShelf.shared.last = receipt
+            GroceryShelf.shared.shop = GroceryShop(at: receipt.at, things: GroceryLogic.things(rows), put: GroceryLogic.things(rows.filter(\.on)))
+        }
         return receipt
     }
 
@@ -99,6 +124,7 @@ enum GroceryDoer {
         try? context.save()
         CabinetNotifier.reschedule(context: context)
         if GroceryShelf.shared.last == receipt { GroceryShelf.shared.last = nil }
+        if GroceryShelf.shared.shop?.at == receipt.at { GroceryShelf.shared.shop = nil }
     }
 
     // MARK: Dinner
@@ -144,8 +170,8 @@ enum GroceryDoer {
         [i.name, i.category, "\(i.quantity)", i.unit, i.lowAt.map(String.init) ?? "", i.expiry.map { "\($0.timeIntervalSince1970)" } ?? "", i.location, i.usedFor, i.notes, i.kindRaw]
     }
 
-    private static func homeStock(_ context: ModelContext) -> [CabinetItem] {
-        ((try? context.fetch(FetchDescriptor<CabinetItem>(sortBy: [SortDescriptor(\.name)]))) ?? []).filter { $0.kind == .home }
+    private static func homeStock(_ context: ModelContext, _ kind: CabinetKind = .home) -> [CabinetItem] {
+        ((try? context.fetch(FetchDescriptor<CabinetItem>(sortBy: [SortDescriptor(\.name)]))) ?? []).filter { $0.kind == kind }
     }
 
     private static func openEntries(_ context: ModelContext) -> [CaptureItem] {

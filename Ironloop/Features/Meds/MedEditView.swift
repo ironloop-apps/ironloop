@@ -281,6 +281,7 @@ struct MedEditView: View {
                   let new = times.first(where: { at($0.key) == time }).flatMap({ at($0.value) }) else { return nil }
             return day == today || !DoseWindow.isMissed(new, at: now) ? new : nil
         }
+        target.stockDoses = target.doseStock.retimed(moved).saved
         for log in logs {
             guard let new = moved(log.scheduledFor) else { continue }
             log.scheduledFor = new

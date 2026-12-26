@@ -152,6 +152,13 @@ struct DoseStock: Equatable {
         return DoseStock(left: left, counted: done.filter { $0.key >= oldest })
     }
 
+    /// After doses were moved to another time: what each took off goes with it. `moved` gives the new time of one that was.
+    func retimed(_ moved: (Date) -> Date?) -> DoseStock {
+        DoseStock(left: left, counted: counted.map { all in
+            Dictionary(all.map { slot, used in (moved(Date(timeIntervalSince1970: TimeInterval(slot))).map(Self.slot) ?? slot, used) }, uniquingKeysWith: +)
+        })
+    }
+
     /// `settled`, for what happens by itself after a sync: nil unless the number changes. Saving a
     /// medicine sends all of it, over what another device changed on it, so never for the notes alone.
     func corrected(_ doses: [Date: DoseRecords], units: Int, since: Date) -> DoseStock? {

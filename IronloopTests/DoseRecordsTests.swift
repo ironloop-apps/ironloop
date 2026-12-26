@@ -13,6 +13,21 @@ final class DoseRecordsTests: XCTestCase {
         XCTAssertEqual(back(0, 10), 10)
     }
 
+    /// None left, taken anyway, its time changed, undone: there is still none, as nothing came off.
+    func testAMovedDoseKeepsWhatItTookOff() {
+        let later = Self.slot.addingTimeInterval(3600), none = DoseRecords()
+        for (left, after) in [(0, 0), (1, 0), (2, 0), (3, 1)] {
+            let taken = none.after(.take, when: Self.slot, now: Self.slot)!
+            var stock = DoseStock(left: left, counted: [:]).moved(at: Self.slot, from: none, to: taken, others: [:], units: 2, since: Self.since)
+            XCTAssertEqual(stock.left, after)
+            stock = stock.retimed { $0 == Self.slot ? later : nil }
+            XCTAssertEqual(stock.settled([later: taken], units: 2, since: Self.since).left, after, "not taken off again")
+            let undone = taken.after(.undo, when: later, now: later)!
+            XCTAssertEqual(stock.moved(at: later, from: taken, to: undone, others: [:], units: 2, since: Self.since).left, left)
+        }
+        XCTAssertNil(DoseStock(left: 4).retimed { _ in later }.saved)
+    }
+
     private static let slot = Date(timeIntervalSince1970: 1_800_000_000)
     private static let since = slot.addingTimeInterval(-14 * 86_400)
     private static func at(_ minute: Double) -> Date { slot.addingTimeInterval(minute * 60) }

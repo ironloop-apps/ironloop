@@ -569,7 +569,7 @@ struct CookModeView: View {
     var body: some View {
         let steps = recipe.steps
         let step = steps.indices.contains(index) ? steps[index] : nil
-        let stepIngredients = step.map { RecipeLogic.ingredients(for: $0.text, in: recipe.ingredients) } ?? []
+        let stepIngredients = RecipeLogic.ingredients(forStep: index, of: steps.map(\.text), in: recipe.ingredients)
         let activeTimers = recipeTimers
         let stepHasTimer = timers.timer(for: recipe.id, stepIndex: index) != nil
 

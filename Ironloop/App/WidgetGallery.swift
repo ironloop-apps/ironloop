@@ -88,6 +88,7 @@ struct WidgetGallery: View {
                         .background(LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom),
                                     in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     }
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("gallery.lock")
                 }
                 .padding(.horizontal, 16)

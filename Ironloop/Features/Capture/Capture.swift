@@ -348,15 +348,6 @@ struct CaptureView: View {
                 if !parts.done.isEmpty {
                     Section {
                         DisclosureGroup(isExpanded: $viewState.showDone) {
-                            if selected == Shopping.listKey {
-                                Button {
-                                    Keyboard.close()
-                                    puttingAway = true
-                                } label: {
-                                    Label("Put away with a receipt", systemImage: "camera.viewfinder")
-                                }
-                                .accessibilityIdentifier("capture.putAway")
-                            }
                             ForEach(parts.done) { item in
                                 CaptureRow(item: item, tint: tint, onDone: { markDone(item) }, onReopen: { reopen(item) })
                                     .swipeActions(edge: .trailing) {
@@ -374,8 +365,9 @@ struct CaptureView: View {
                             Text("Done (\(parts.done.count))")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
+                                // On the words: on the group it would also rename everything inside.
+                                .accessibilityIdentifier("capture.doneSection")
                         }
-                        .accessibilityIdentifier("capture.doneSection")
                     }
                 }
             }

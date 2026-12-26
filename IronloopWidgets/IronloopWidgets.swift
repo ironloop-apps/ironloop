@@ -213,7 +213,7 @@ struct RestActivityWidget: Widget {
                         Spacer(minLength: 4)
                         if !ctx.isStale {
                             Button(intent: RestAddTimeIntent(seconds: 15)) {
-                                Text("+15s").font(.caption.weight(.semibold).monospacedDigit())
+                                Text("+15").font(.caption.weight(.semibold).monospacedDigit())
                             }
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)

@@ -127,6 +127,10 @@ final class RecipeLogicTests: XCTestCase {
             ["ghee", "cumin seeds"]
         )
         XCTAssertEqual(RecipeLogic.ingredients(for: "Stir and serve hot.", in: dal), [])
+        let steps = ["Pressure cook the dal with water and salt.", "Heat ghee and add the cumin seeds.", "Pour the tadka over the dal."]
+        XCTAssertEqual(RecipeLogic.ingredients(forStep: 0, of: steps, in: dal).map(\.name), ["toor dal", "water", "salt"])
+        XCTAssertEqual(RecipeLogic.ingredients(forStep: 2, of: steps, in: dal), [], "the dal is in the pot already")
+        XCTAssertEqual(RecipeLogic.ingredients(forStep: 3, of: steps, in: dal), [])
 
         let rice = [
             RecipeIngredient(name: "basmati rice", quantity: 1, unit: "cup", note: ""),

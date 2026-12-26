@@ -260,6 +260,13 @@ extension RecipeLogic {
         "fine", "finely", "large", "small", "medium", "black", "white", "red", "green", "yellow", "brown",
     ]
 
+    /// A step's own ingredients: what an earlier step already put in is not measured out again.
+    static func ingredients(forStep index: Int, of steps: [String], in ingredients: [RecipeIngredient]) -> [RecipeIngredient] {
+        guard steps.indices.contains(index) else { return [] }
+        let used = Set(steps[..<index].flatMap { self.ingredients(for: $0, in: ingredients) }.map(\.name))
+        return self.ingredients(for: steps[index], in: ingredients).filter { !used.contains($0.name) }
+    }
+
     /// Picks the ingredients mentioned in a single method step so cook mode can show them scaled right on the step.
     static func ingredients(for stepText: String, in ingredients: [RecipeIngredient]) -> [RecipeIngredient] {
         let stepTokens = stepText.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count >= 2 }

@@ -852,7 +852,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["workout.finish"].waitForExistence(timeout: 5))
         tap("workout.finish")
         XCTAssertFalse(app.buttons["Discard workout"].waitForExistence(timeout: 1), "Finish dialog must not offer Discard")
-        press("Keep going")
+        tapOutside()
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'done.'")).firstMatch.tap()
         press("Pause")
         XCTAssertTrue(app.buttons["gym.resume"].waitForExistence(timeout: 5), "Paused workout did not stay running")
@@ -861,7 +861,7 @@ final class ScreenshotTests: XCTestCase {
         tap("workout.discard")
         XCTAssertTrue(app.buttons["Discard workout"].waitForExistence(timeout: 3), "Discard did not ask first")
         snap("99r5-workout-discard-confirm")
-        press("Keep going")
+        tapOutside()
     }
 
     /// Item 6: put-off exercise stays as a short line at the top with Back and Swap.
@@ -882,7 +882,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["putOff.back.\(id)"].waitForNonExistence(timeout: 3), "Put-off line stayed after bringing back")
     }
 
-    /// Item 9: checked-off items stay in a folded Done section with Clear and Put Away link.
+    /// Item 9: checked-off items stay in a folded Done section with Clear.
     func testCaptureDoneSectionTour() {
         app.open(URL(string: "ironloop://capture/shopping")!)
         let row = app.buttons.matching(NSPredicate(format: "label == 'Mark Buy Milk done'")).firstMatch
@@ -892,8 +892,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(doneSection.waitForExistence(timeout: 3), "Folded Done section missing")
         XCTAssertFalse(app.buttons["capture.clearDone"].exists, "Done section should start folded")
         doneSection.tap()
-        XCTAssertTrue(app.buttons["capture.putAway"].waitForExistence(timeout: 3), "Put Away link missing in Shopping Done section")
-        XCTAssertTrue(app.buttons["capture.clearDone"].exists, "Clear button missing in Done section")
+        XCTAssertTrue(app.buttons["capture.clearDone"].waitForExistence(timeout: 3), "Clear button missing in Done section")
         snap("99r9-capture-done-section")
         tap("capture.clearDone")
         XCTAssertTrue(doneSection.waitForNonExistence(timeout: 3), "Done section stayed after Clear")
@@ -926,6 +925,12 @@ final class ScreenshotTests: XCTestCase {
     /// Taps a button by identifier or label, ignoring case, trying each name in turn (iOS
     /// versions rename things: "Cancel" vs "close"). With duplicates (a sheet over a screen,
     /// a dialog listed twice) it taps the top-most visible one.
+    /// iOS shows no Cancel in a question that hangs from a button: a tap beside it is the way back.
+    private func tapOutside() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93)).tap()
+        sleep(1)
+    }
+
     private func press(_ names: String..., file: StaticString = #filePath, line: UInt = #line) {
         let deadline = Date().addingTimeInterval(4)
         repeat {

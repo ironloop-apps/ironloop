@@ -50,8 +50,9 @@ struct RestLockScreenView: View {
             HStack(spacing: 6) {
                 if !over {
                     Button(intent: RestAddTimeIntent(seconds: 15)) {
-                        Text("+15s")
+                        Text("+15")
                             .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .fixedSize()
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
@@ -62,6 +63,7 @@ struct RestLockScreenView: View {
                 Button(intent: RestSkipIntent()) {
                     Text(over ? "Done" : "Skip")
                         .font(.subheadline.weight(.semibold))
+                        .fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)

@@ -118,9 +118,9 @@ struct DueRule: Hashable {
         guard let step = repeatRule.months else { return calendar.isDate(paid, inSameDayAs: due) }
         // Up to 3 days before: payments saved when the 31st slipped to the 28th after February.
         guard let from = calendar.date(byAdding: .day, value: -3, to: due),
-              let next = calendar.date(byAdding: .month, value: step, to: due),
-              // The next one can be later than a month after this: 30 April, then 31 May.
-              let to = calendar.date(byAdding: .day, value: 3, to: next) else { return false }
+              // You can have paid the next one, and then have moved the date or chosen a shorter repeat: a year ahead,
+              // and what that shifts. Further than that is a date typed wrong, which must not keep a bill quiet for years.
+              let to = calendar.date(byAdding: .month, value: step + 14, to: due) else { return false }
         return paid >= from && paid <= to
     }
 

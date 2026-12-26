@@ -181,6 +181,25 @@ final class DuesTests: XCTestCase {
         XCTAssertNil(moved.carried(nil, to: next, calendar: cal))
     }
 
+    /// Paid for next year too, and then moved by some days: it read as overdue for last year, and became paid by itself.
+    func testPaidAheadStaysPaidWhenTheDateOrTheRepeatChanges() {
+        func rule(_ date: Date, _ r: Repeat) -> DueRule { DueRule(kind: .renewal, dueDay: 1, date: date, repeatRule: r) }
+        let moved = rule(d(2027, 1, 31), .yearly)
+        let paid = rule(d(2027, 1, 11), .yearly).carried(d(2029, 1, 11), to: moved, calendar: cal)
+        for day in [d(2028, 1, 16), d(2028, 2, 12), d(2029, 1, 2)] {
+            let now = moved.current(now: day, paidFor: paid, calendar: cal)
+            XCTAssertTrue(now.status == .paid || now.due > d(2029, 1, 31), "\(now)")
+        }
+        // Quarterly, paid on 11 April, and monthly from then on.
+        let monthly = rule(d(2027, 1, 11), .monthly), april = rule(d(2027, 1, 11), .quarterly).carried(d(2027, 4, 11), to: monthly, calendar: cal)
+        for day in [d(2027, 1, 12), d(2027, 2, 12), d(2027, 3, 11), d(2027, 4, 11)] {
+            XCTAssertEqual(monthly.current(now: day, paidFor: april, calendar: cal).status, .paid)
+        }
+        XCTAssertEqual(monthly.current(now: d(2027, 5, 1), paidFor: april, calendar: cal).status, .later(days: 10))
+        // Paid with the year typed wrong, and then put right: it isn't quiet until 2037.
+        XCTAssertNotEqual(monthly.current(now: d(2027, 2, 12), paidFor: d(2037, 2, 11), calendar: cal).status, .paid)
+    }
+
     func testRenewalsFromALink() {
         func link(_ json: String) -> String {
             Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")

@@ -310,7 +310,8 @@ final class GymArea: Area {
             guard !t.unsure else { continue }
             if let s = a.first {
                 rule(id, "gym.ticksAfter", ticked(s) == t.ticked, "Ticked sets come through a sync as you ticked them", expected: "\(t.ticked.count) ticked", got: "\(ticked(s).count) ticked")
-                if s.isFinished { ends(s, "gym.endAfter") }
+                // A set ticked more than half a day later than it closed is kept, but the end stays.
+                if s.isFinished, s.sets.filter(\.done).compactMap(\.loggedAt).max().map({ $0 < s.finishedAt!.addingTimeInterval(StaleWorkout.idleElsewhere) }) ?? true { ends(s, "gym.endAfter") }
                 if let end = s.finishedAt, stage.now.timeIntervalSince(end) > StaleWorkout.idleElsewhere {
                     rule(id, "gym.openAfter", s.sets.allSatisfy(\.done), "A workout that closed by itself has no open sets half a day later", expected: "none", got: "some")
                 }

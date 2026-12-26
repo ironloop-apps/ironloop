@@ -428,7 +428,9 @@ extension StaleWorkout {
                 HealthWorkouts.remove(id: session.id)
                 continue
             }
-            guard let end = session.finishedAt, let last = session.sets.filter(\.done).compactMap(\.loggedAt).max(), last > end, last <= now else { continue }
+            // Later than that is no part of it: a set corrected in an old workout, when iOS closed the app over it.
+            guard let end = session.finishedAt, let last = session.sets.filter(\.done).compactMap(\.loggedAt).max(),
+                  last > end, last <= now, last < end.addingTimeInterval(idleElsewhere) else { continue }
             session.finishedAt = last
             changed = true
             let days = ((try? context.fetch(FetchDescriptor<WorkoutDay>())) ?? []).map(\.program)

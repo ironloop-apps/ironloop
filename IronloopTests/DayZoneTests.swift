@@ -132,6 +132,23 @@ final class DayZoneTests: XCTestCase {
         XCTAssertNil(DoseStock(left: 3).renamed { $0 }.saved)
     }
 
+    /// The medicine is London's, and 1:30 wasn't there that night: noted as 2:30, the dose came off the stock once more
+    /// every time the app looked.
+    func testANoteOfATimeTheClockSkipped() {
+        for (id, m, d, minutes) in [("Europe/London", 3, 28, 90), ("Europe/London", 3, 28, 60), ("Australia/Lord_Howe", 10, 3, 120), ("America/New_York", 3, 14, 150), ("America/Santiago", 9, 5, 0), ("Europe/London", 3, 28, 150), ("Europe/London", 10, 31, 90), ("Europe/London", 1, 11, 90)] {
+            let slot = at(india, m, d, minutes / 60, minutes % 60), zone = TimeZone(identifier: id)!
+            let note = DayZone.noted(slot, in: id, from: india)
+            XCTAssertEqual(DayZone.readNote(note, zone: id, made: nil, to: india), slot, "\(id) \(m)-\(d) \(minutes)")
+            // There it is the time the dose has there.
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = zone
+            XCTAssertEqual(DayZone.readNote(note, zone: id, made: nil, to: zone), DayZone.here(slot, from: india.identifier, to: zone), "\(id) \(m)-\(d) \(minutes)")
+        }
+        // Another dose at the time it became is still another one.
+        let half = DayZone.noted(at(india, 3, 28, 1, 30), in: london.identifier, from: india), later = DayZone.noted(at(india, 3, 28, 2, 30), in: london.identifier, from: india)
+        XCTAssertNotEqual(half, later)
+    }
+
     func testAWidgetFromBeforeTheTrip() throws {
         var s = WidgetSnapshot(made: at(india, 1, 11, 10))
         s.doses = [.init(medID: UUID(), name: "A", amount: "", time: at(india, 1, 11, 9), taken: true), .init(medID: UUID(), name: "B", amount: "", time: at(india, 1, 11, 21))]

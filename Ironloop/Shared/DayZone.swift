@@ -37,6 +37,23 @@ enum DayZone {
         return at.addingTimeInterval(TimeInterval(second) + part - part.rounded(.down))
     }
 
+    /// `there`, for what has to be found again under exactly this time, as the stock's notes do. One the clock skipped
+    /// that night in `zone` can't be written there. It is written as the time it was instead, and the seconds, which no
+    /// dose has, say how many half hours that is off.
+    static func noted(_ slot: Date, in zone: String?, from here: TimeZone = Calendar.current.timeZone) -> Date {
+        let there = there(slot, in: zone, from: here), off = self.here(there, from: zone, to: here).timeIntervalSince(slot) / 1800
+        return (1...9).contains(off) && off == off.rounded() ? there.addingTimeInterval(off) : there
+    }
+
+    /// Reads what `noted` wrote, on any phone.
+    static func readNote(_ date: Date, zone: String?, made: Date?, to here: TimeZone = Calendar.current.timeZone) -> Date {
+        let seconds = Int(date.timeIntervalSince1970.rounded()) % 60
+        guard zone != nil, (1...9).contains(seconds) else { return slot(date, zone: zone, made: made, to: here) }
+        let cal = calendar(here), at = self.here(date.addingTimeInterval(-TimeInterval(seconds)), from: zone, to: here)
+        let c = cal.dateComponents([.hour, .minute], from: at)
+        return cal.clock(max(0, (c.hour ?? 0) * 60 + (c.minute ?? 0) - seconds * 30), on: cal.startOfDay(for: at)) ?? at
+    }
+
     /// The time a dose was planned for. Versions of the app that kept no zone counted the minutes from midnight, which on
     /// the day the clocks change isn't what the clock shows.
     /// - Parameter made: when it was logged.

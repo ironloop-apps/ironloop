@@ -59,13 +59,13 @@ final class Medication {
     /// The number left with the doses taken off it, by their times here.
     /// - Parameter old: see `DoseLog.old`.
     func doseStock(old: [Int: Date]) -> DoseStock {
-        DoseStock(left: stock, saved: stockDoses).renamed { old[DoseStock.slot($0)] ?? DayZone.slot($0, zone: zone, made: createdAt) }
+        DoseStock(left: stock, saved: stockDoses).renamed { old[DoseStock.slot($0)] ?? DayZone.readNote($0, zone: zone, made: createdAt) }
     }
 
     func save(_ new: DoseStock) {
         zone = datesIn ?? DayZone.current
         stock = new.left
-        stockDoses = new.renamed { DayZone.there($0, in: zone) }.saved
+        stockDoses = new.renamed { DayZone.noted($0, in: zone) }.saved
     }
 }
 

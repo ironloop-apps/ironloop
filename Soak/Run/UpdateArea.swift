@@ -200,7 +200,9 @@ final class UpdateArea: Area {
         case .travel:
             guard World.calendar.timeZone != Stage.zones[s.a] else { return }
             stage.travel(to: s.a)
+            // Each reads the old records by what it knows itself.
             for d in stage.devices where !knows(d) {
+                d.enter()
                 if d.context.rows(DoseLog.self).contains(where: { $0.zone == nil && truth.marked.contains(Label($0.slot)) }) { truth.mixed = true }
             }
             await stage.open(d)

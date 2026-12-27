@@ -71,6 +71,10 @@ enum AskLogic {
             let time = raw.count > 10 ? ", \(raw.suffix(5))" : ""
             out.replaceSubrange(r, with: day.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated).year()) + time)
         }
+        // Grouped only for reading: a search for 18450 has to find it.
+        while let r = out.range(of: #"₹\d{4,12}\b"#, options: .regularExpression), let amount = Double(out[r].dropFirst()) {
+            out.replaceSubrange(r, with: WeekLogic.rupees(amount))
+        }
         return out
     }
 

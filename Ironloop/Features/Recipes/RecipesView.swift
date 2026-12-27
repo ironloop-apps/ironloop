@@ -140,22 +140,8 @@ struct RecipesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Button { adding = true } label: {
-                    Label("Add a recipe", systemImage: "plus")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(tint, in: Capsule())
-                        .foregroundStyle(.white)
-                }
-                .accessibilityIdentifier("recipes.add")
-                .padding(.top, 4)
-
                 if recipes.isEmpty {
-                    Card {
-                        Text("Paste a link, or photograph a cookbook page or a handwritten recipe. Ingredients and steps are pulled out for you, and what you're missing can go straight to the shopping list.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
+                    emptyState
                 } else if shown.isEmpty {
                     ContentUnavailableView.search(text: search)
                 } else {
@@ -180,6 +166,13 @@ struct RecipesView: View {
         .navigationTitle("Recipes")
         .navigationBarTitleDisplayMode(.large)
         .tint(tint)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { adding = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add recipe")
+                    .accessibilityIdentifier("recipes.add")
+            }
+        }
         .sheet(isPresented: $adding) {
             AddRecipeSheet { recipe in opened = recipe }
         }
@@ -199,6 +192,23 @@ struct RecipesView: View {
                 ? CommandAction(title: "Search recipes") { SearchFocus.focus(isPresented: $searching) }
                 : nil
         )
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            IconBadge(symbol: Module.recipes.symbol, tint: tint, size: 72)
+            Text("No recipes yet").font(.title2.bold())
+            Text("Paste a link, or photograph a cookbook page or a handwritten recipe. Ingredients and steps are pulled out for you, and what you're missing can go straight to the shopping list.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button { adding = true } label: {
+                Text("Add a recipe").font(.headline).padding(.horizontal, 24).padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
     }
 
     private func list(_ title: String, _ rows: [Recipe]) -> some View {

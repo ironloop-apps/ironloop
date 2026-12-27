@@ -186,6 +186,7 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(AskLogic.shown("Bill A, next due 2026-12-25, monthly", locale: en), "Bill A, next due 25 Dec 2026, monthly")
         XCTAssertEqual(AskLogic.shown("Took X (due 2026-12-20T09:00)", locale: en), "Took X (due 20 Dec 2026, 09:00)")
         XCTAssertEqual(AskLogic.shown("Room 2026-99-99", locale: en), "Room 2026-99-99")
+        XCTAssertEqual(AskLogic.shown("Paid ₹118450, usually ₹950", locale: en), "Paid ₹1,18,450, usually ₹950")
     }
 
     func testSearchMatchesWordStartsAndSkipsQuestionWords() {

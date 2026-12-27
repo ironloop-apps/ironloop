@@ -336,15 +336,18 @@ private struct GoalCard: View {
     var onAdd: (() -> Void)?
 
     private var tint: Color { Module.goals.tint }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = DayClock.shared.now
+        let big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
+            layout {
                 IconBadge(symbol: goal.kind.symbol, tint: fraction >= 1 ? .green : .orange, size: 44)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(goal.shownTitle).font(.headline).foregroundStyle(.primary)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                    Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(big ? 3 : 1).minimumScaleFactor(0.85)
                     if let deadline = goal.deadline, fraction < 1 {
                         let days = CountdownLogic.days(to: deadline)
                         Text(days >= 0 ? (days == 0 ? "Due today" : "\(DueText.span(days: days)) left") : "Past deadline")
@@ -352,7 +355,7 @@ private struct GoalCard: View {
                             .foregroundStyle(days >= 0 ? Color.secondary : Color.red)
                     }
                 }
-                Spacer()
+                if !big { Spacer() }
                 if let breakdown {
                     BreakdownButton(make: breakdown, tint: tint, id: "goal.breakdown.\(goal.title)") {
                         HStack(spacing: 5) {

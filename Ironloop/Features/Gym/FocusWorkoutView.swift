@@ -4,6 +4,7 @@ import SwiftUI
 /// reshuffle, tweak one exercise at a time, then start or keep as a plan day.
 struct FocusWorkoutSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let history: GymHistory
     /// From the Plan screen: the only action is saving the day.
     var saveOnly = false
@@ -47,11 +48,12 @@ struct FocusWorkoutSheet: View {
         NavigationStack {
             List {
                 Section {
-                    let areas = FocusArea.allCases
+                    // Three beside each other would cut the names at the largest text sizes.
+                    let areas = FocusArea.allCases, across = typeSize >= .accessibility3 ? 1 : typeSize.isAccessibilitySize ? 2 : 3
                     Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                        ForEach(Array(stride(from: 0, to: areas.count, by: 3)), id: \.self) { start in
+                        ForEach(Array(stride(from: 0, to: areas.count, by: across)), id: \.self) { start in
                             GridRow {
-                                ForEach(Array(areas[start..<min(start + 3, areas.count)])) { area in
+                                ForEach(Array(areas[start..<min(start + across, areas.count)])) { area in
                                     areaChip(area)
                                 }
                             }

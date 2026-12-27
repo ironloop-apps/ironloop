@@ -47,7 +47,7 @@ struct DuesView: View {
     var body: some View {
         page
             .safeAreaInset(edge: .bottom) {
-                if let paid { paidBar(paid).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if let paid { paidBar(paid).tint(tint).transition(.move(edge: .bottom).combined(with: .opacity)) }
             }
             .sensoryFeedback(.success, trigger: paid?.at) { _, now in now != nil }
             .task(id: "\(paid?.at.timeIntervalSince1970 ?? 0) \(askAmount)") {
@@ -264,7 +264,7 @@ struct DuesView: View {
             }
             .padding(.top, 6)
         } label: {
-            Text("Finished (\(list.count))").font(.headline).foregroundStyle(.secondary)
+            Text("Finished (\(list.count))").font(.headline).foregroundStyle(Color.secondary)
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))

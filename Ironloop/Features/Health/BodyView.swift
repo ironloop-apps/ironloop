@@ -125,22 +125,24 @@ struct BodyView: View {
 private struct BodyCard: View {
     let kind: BodyKind
     let readings: [BodyReading]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = DayClock.shared.now
-        let last = readings.first
+        let last = readings.first, big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
         Card {
-            HStack(spacing: 14) {
+            layout {
                 IconBadge(symbol: kind.symbol, tint: Module.body.tint, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(kind.title).font(.headline).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(kind.title).font(.headline).foregroundStyle(.primary).lineLimit(big ? 2 : 1).minimumScaleFactor(0.8)
                     if let last {
                         Text(last.date, format: .relative(presentation: .named)).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 8)
+                if !big { Spacer(minLength: 8) }
                 let pts = Array(readings.prefix(20))
-                if pts.count >= 2 {
+                if pts.count >= 2, !big {
                     Chart(pts) { r in
                         LineMark(x: .value("Date", r.date), y: .value("Value", r.value)).interpolationMethod(.monotone)
                     }
@@ -150,7 +152,7 @@ private struct BodyCard: View {
                     .frame(width: 60, height: 28)
                 }
                 if let last {
-                    VStack(alignment: .trailing, spacing: 0) {
+                    VStack(alignment: big ? .leading : .trailing, spacing: 0) {
                         Text(BodyLogic.display(kind, value: last.value, value2: last.value2))
                             .font(.title3.bold().monospacedDigit())
                             .foregroundStyle(LabColors.color(BodyLogic.status(kind, value: last.value, value2: last.value2)))

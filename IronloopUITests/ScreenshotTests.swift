@@ -414,8 +414,9 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["dues.paidAmount"].tap()
         let amount = app.alerts.textFields.firstMatch
         XCTAssertTrue(amount.waitForExistence(timeout: 3), "no question about the amount")
-        amount.tap()
-        amount.typeText("5")
+        // It has the keyboard already, with the usual amount selected: typing replaces it.
+        app.typeText("7150")
+        XCTAssertEqual((amount.value as? String)?.filter(\.isNumber), "7150", "typing was added to the old amount")
         snap("40c-dues-paid-amount")
         app.alerts.buttons["Save"].tap()
         XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "the bar left with the question")

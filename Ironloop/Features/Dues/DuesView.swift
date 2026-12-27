@@ -56,6 +56,11 @@ struct DuesView: View {
                 guard !Task.isCancelled else { return }
                 withAnimation { paid = nil }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                // Typing replaces the usual amount, instead of adding digits to it.
+                guard askAmount, let field = note.object as? UITextField else { return }
+                DispatchQueue.main.async { field.selectAll(nil) }
+            }
             .alert(paid.map { "How much was \($0.name)?" } ?? "", isPresented: $askAmount) {
                 TextField("Amount in ₹", text: $amountText).keyboardType(.decimalPad)
                 Button("Save") {

@@ -154,6 +154,9 @@ struct ExerciseMotion: View {
                 .padding(10)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // As wide as a phone at most: across an iPad it would push the sets off the screen.
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity)
         .task(id: "\(exercise.id)#\(animates)") {
             frame = 0
             guard animates else { return }

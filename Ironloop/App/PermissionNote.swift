@@ -98,14 +98,19 @@ struct PermissionNote: View {
 /// Shown in Meds, Habits and Capture when reminders are turned off on this device.
 struct RemindersOffNote: View {
     var plain = false
+    /// Where a reminder is being set it can't be put away: that one wouldn't come here.
+    var stays = false
 
     @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
+    /// Read once is enough: the switch is in Settings.
+    @AppStorage("device.remindersNoteRead") private var read = false
     @Environment(\.modelContext) private var context
 
     var body: some View {
-        if !remindersHere {
+        if !remindersHere, stays || !read {
             if plain {
-                row
+                // Of its own, or in a list it takes the first row's round corners.
+                Section { row }
             } else {
                 row
                     .padding(16)
@@ -130,6 +135,18 @@ struct RemindersOffNote: View {
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.borderless)
             .accessibilityIdentifier("reminders.turnOn")
+            if !stays {
+                Button { withAnimation { read = true } } label: {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Hide this note")
+                .accessibilityIdentifier("reminders.hideNote")
+            }
         }
     }
 }

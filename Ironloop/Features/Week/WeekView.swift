@@ -313,7 +313,7 @@ private struct WeekReminderSheet: View {
                 if DeviceSettings.remindersHere {
                     PermissionNote(kind: .notifications, plain: true)
                 } else {
-                    RemindersOffNote(plain: true)
+                    RemindersOffNote(plain: true, stays: true)
                 }
             }
             .navigationTitle("Reminder")

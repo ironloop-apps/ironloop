@@ -219,7 +219,9 @@ struct SplitHomeView: View {
                         Section(section.title) {
                             ForEach(modules) { module in
                                 Label { Text(module.title) } icon: {
-                                    Image(systemName: module.symbol).foregroundStyle(module.tint)
+                                    // On the blue of the one that is open its own colour can't be seen: there it goes with the words.
+                                    Image(systemName: module.symbol)
+                                        .foregroundStyle(pane == .module(module) && size == .regular ? AnyShapeStyle(.primary) : AnyShapeStyle(module.tint))
                                 }
                                 .tag(Pane.module(module))
                                 .accessibilityIdentifier("sidebar.\(module.rawValue)")

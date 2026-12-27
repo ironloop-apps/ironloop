@@ -216,6 +216,7 @@ struct CaptureView: View {
             listPicker
             entries
         }
+        .readableColumn()
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
                 if let item = justDone {
@@ -234,6 +235,7 @@ struct CaptureView: View {
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .background(.regularMaterial, in: Capsule())
                     .padding(.horizontal, 16)
+                    .readableColumn()
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 composer
@@ -308,7 +310,9 @@ struct CaptureView: View {
                 }
                 afterShop
                 RemindersOffNote(plain: true)
-                if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) { PermissionNote(kind: .notifications, plain: true) }
+                if items.contains(where: { !$0.done && ($0.remindAt ?? .distantPast) > .now }) {
+                    Section { PermissionNote(kind: .notifications, plain: true) }
+                }
                 if parts.open.isEmpty {
                     Text(CaptureListPartition.emptyMessage(isInbox: selected == CaptureBucket.inbox.rawValue, sayOn: SayEngine.isOn, hasDone: !parts.done.isEmpty))
                         .foregroundStyle(.secondary)
@@ -491,6 +495,7 @@ struct CaptureView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
+            .readableColumn()
             .background(.bar)
         }
     }

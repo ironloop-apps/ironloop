@@ -65,10 +65,8 @@ struct RewriteRecipeButton: View {
                 context.insert(target)
             }
             target.servings = max(1, r.servings ?? people)
-            target.minutes = r.minutes
-            target.ingredients = r.ingredients
-            target.steps = r.steps
-            target.notes = "Written by Claude for \"\(dish)\". Check it reads right before you cook."
+            MealActions.fill(target, from: r)
+            target.notes = RecipeLogic.notes("Written by Claude for \"\(dish)\". Check it reads right before you cook.", tips: r.tips)
             try? context.save()
             onDone(target)
         } catch {

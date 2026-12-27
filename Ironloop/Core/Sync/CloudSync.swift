@@ -217,8 +217,8 @@ enum SyncTidy {
 
         let eating = (try? context.fetch(FetchDescriptor<MealProfile>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
         let otherEating = !CloudSync.caughtUp ? [] : SyncLogic.extras(eating, key: { _ in "profile" }) { p in
-            SyncLogic.filledCount([p.diet, p.dislikes], extra: (p.kcalTarget == nil ? 0 : 1) + (p.proteinTarget == nil ? 0 : 1)
-                + (p.people == 1 ? 0 : 1) + (p.planSlotsRaw.isEmpty ? 0 : 1))
+            SyncLogic.filledCount([p.diet, p.dislikes, p.kitchenNotes], extra: (p.kcalTarget == nil ? 0 : 1) + (p.proteinTarget == nil ? 0 : 1)
+                + (p.people == 1 ? 0 : 1) + (p.planSlotsRaw.isEmpty ? 0 : 1) + (p.kitchenRaw.isEmpty ? 0 : 1))
         }
         if let profile = eating.first(where: { p in !otherEating.contains { $0 === p } }) { otherEating.forEach(profile.absorb) }
         drop(otherEating)

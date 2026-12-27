@@ -30,12 +30,17 @@ struct MealView: View {
                 DatePicker("When", selection: $meal.date)
                 Stepper("Cooking for \(meal.servings)", value: Binding(get: { max(1, meal.servings) }, set: cookFor), in: 1...40)
                     .accessibilityIdentifier("meal.servings")
+                let time = RecipeLogic.duration(recipes.first { $0.id == meal.recipeID }?.minutes ?? meal.minutes)
+                if !meal.eaten, !time.isEmpty {
+                    LabeledContent("Takes", value: time).accessibilityIdentifier("meal.time")
+                }
                 if let r = recipes.first(where: { $0.id == meal.recipeID }) {
                     NavigationLink { RecipeView(recipe: r, cookingFor: max(1, meal.servings)) } label: { Label("Open the recipe", systemImage: "book.closed") }
                         .accessibilityIdentifier("meal.recipe")
                     RewriteRecipeButton(recipe: r, dish: meal.title, people: max(1, meal.servings)) { new in
                         guard meal.modelContext != nil, !meal.isDeleted else { return }
                         meal.recipeID = new.id
+                        meal.minutes = new.minutes
                         try? context.save()
                         written = new
                     }
@@ -176,12 +181,11 @@ struct MealView: View {
             guard !r.unreadable, !r.ingredients.isEmpty else { recipeError = "Couldn't write a recipe for that."; return }
             let recipe = Recipe(title: r.title.isEmpty ? dish : r.title)
             recipe.servings = max(1, r.servings ?? meal.servings)
-            recipe.minutes = r.minutes
-            recipe.ingredients = r.ingredients
-            recipe.steps = r.steps
-            recipe.notes = "Written by Claude for \"\(dish)\". Check it reads right before you cook."
+            MealActions.fill(recipe, from: r)
+            recipe.notes = RecipeLogic.notes("Written by Claude for \"\(dish)\". Check it reads right before you cook.", tips: r.tips)
             context.insert(recipe)
             meal.recipeID = recipe.id
+            meal.minutes = recipe.minutes
             try? context.save()
             written = recipe
         } catch {
@@ -230,6 +234,8 @@ struct MealProfileSheet: View {
     @State private var people = 1
     @State private var kcal: Int?
     @State private var protein: Int?
+    @State private var kitchen: Set<String> = []
+    @State private var kitchenNotes = ""
     @State private var confirmDiscard = false
     @State private var saving = false
     @State private var loaded = false
@@ -241,10 +247,12 @@ struct MealProfileSheet: View {
         let people: Int
         let kcal: Int?
         let protein: Int?
+        let kitchen: Set<String>
+        let kitchenNotes: String
     }
 
     private var currentSnapshot: Snapshot {
-        Snapshot(diet: diet, dislikes: dislikes, people: people, kcal: kcal, protein: protein)
+        Snapshot(diet: diet, dislikes: dislikes, people: people, kcal: kcal, protein: protein, kitchen: kitchen, kitchenNotes: kitchenNotes)
     }
 
     private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
@@ -252,6 +260,16 @@ struct MealProfileSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    WrapLayout(spacing: 8) {
+                        ForEach(Kitchen.choices, id: \.name) { c in chip(c.name, c.symbol) }
+                    }
+                    .padding(.vertical, 4)
+                    TextField("Cast iron tawa, half an hour at most on weekdays…", text: $kitchenNotes, axis: .vertical)
+                        .accessibilityIdentifier("profile.kitchenNotes")
+                } header: { Text("Your kitchen") } footer: {
+                    Text("Ideas, plans and recipes use only what you have, with its own settings and times.")
+                }
                 Section {
                     TextField("Vegetarian, no eggs on Tuesdays…", text: $diet, axis: .vertical).accessibilityIdentifier("profile.diet")
                 } header: { Text("How you eat") }
@@ -271,7 +289,7 @@ struct MealProfileSheet: View {
                     Text("From your Emergency card. Claude avoids these and warns about likely sources, but always check labels and ask yourself.")
                 }
             }
-            .navigationTitle("How you eat")
+            .navigationTitle("Kitchen and diet")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(hasChanges)
             .toolbar {
@@ -289,12 +307,29 @@ struct MealProfileSheet: View {
                 loaded = true
                 if let p = profiles.first {
                     diet = p.diet; dislikes = p.dislikes; people = p.people; kcal = p.kcalTarget; protein = p.proteinTarget
+                    kitchen = Set(p.kitchenRaw); kitchenNotes = p.kitchenNotes
                 }
                 initial = currentSnapshot
             }
         }
         .unsavedFormGuard(hasChanges, canAsk: !confirmDiscard) { dismiss() }
         .tint(Module.meals.tint)
+    }
+
+    private func chip(_ name: String, _ symbol: String) -> some View {
+        let on = kitchen.contains(name)
+        return Button { if on { kitchen.remove(name) } else { kitchen.insert(name) } } label: {
+            Label(name, systemImage: on ? "checkmark" : symbol)
+                .font(.subheadline.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Color.white : Color.primary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(on ? AnyShapeStyle(Module.meals.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("profile.kitchen.\(name)")
     }
 
     private func target(_ title: String, _ value: Binding<Int?>, _ unit: String) -> some View {
@@ -318,6 +353,8 @@ struct MealProfileSheet: View {
         if edits.changed(\.people) { p.people = people }
         if edits.changed(\.kcal) { p.kcalTarget = kcal.flatMap { $0 > 0 ? $0 : nil } }
         if edits.changed(\.protein) { p.proteinTarget = protein.flatMap { $0 > 0 ? $0 : nil } }
+        if edits.changed(\.kitchen) { p.kitchenRaw = Kitchen.sorted(kitchen) }
+        if edits.changed(\.kitchenNotes) { p.kitchenNotes = kitchenNotes.trimmingCharacters(in: .whitespacesAndNewlines) }
         p.updatedAt = .now
         try? context.save()
         dismiss()

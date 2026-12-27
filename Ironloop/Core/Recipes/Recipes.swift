@@ -8,7 +8,12 @@ final class Recipe {
     var id: UUID = UUID()
     var title: String = ""
     var servings: Int = 2
+    /// From starting to eating, without what happens hours before (`ahead`).
     var minutes: Int?
+    /// How much of `minutes` you are busy.
+    var activeMinutes: Int?
+    /// "Soak the chickpeas 8 hours"
+    var ahead: String = ""
     var source: String = ""
     var ingredientsData: Data = Data()
     var stepsData: Data = Data()

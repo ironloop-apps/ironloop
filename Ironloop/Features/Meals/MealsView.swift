@@ -72,7 +72,7 @@ struct MealsView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { tool = .profile } label: { Image(systemName: "slider.horizontal.3") }
-                    .accessibilityLabel("How you eat")
+                    .accessibilityLabel("Kitchen and diet")
                     .accessibilityIdentifier("meals.profile")
             }
         }
@@ -281,6 +281,8 @@ struct MealsView: View {
                     Divider().padding(.leading, 62)
                     toolRow("Shopping for the plan", "What planned meals still need", "cart.fill", "meals.shopping") { tool = .shopping }
                     Divider().padding(.leading, 62)
+                    toolRow("Kitchen and diet", Kitchen.line(profiles.first?.kitchenRaw ?? [], notes: profiles.first?.kitchenNotes ?? ""), "frying.pan.fill", "meals.kitchen") { tool = .profile }
+                    Divider().padding(.leading, 62)
                     NavigationLink(value: MealsRoute.history) { toolLabel("History", "Search, trends, most eaten", "clock.arrow.circlepath") }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("meals.history")
@@ -373,7 +375,7 @@ struct MealRow: View {
         var parts: [String] = []
         if showsDay { parts.append(meal.slot.title) }
         if !meal.eaten { parts.append("Planned") }
-        let n = MealLogic.line(meal.nutrition)
+        let n = MealLogic.line(minutes: meal.eaten ? nil : meal.minutes, meal.nutrition)
         if !n.isEmpty { parts.append(n) }
         return parts.joined(separator: " · ")
     }

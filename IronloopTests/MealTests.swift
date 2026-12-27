@@ -173,6 +173,34 @@ final class MealTests: XCTestCase {
         XCTAssertEqual(lines.first?.amount, "3 bunches")
     }
 
+    func testTimesReadAsPeopleSayThem() {
+        XCTAssertEqual(RecipeLogic.duration(35), "35 min")
+        XCTAssertEqual(RecipeLogic.duration(60), "1 h")
+        XCTAssertEqual(RecipeLogic.duration(95), "1 h 35 min")
+        XCTAssertEqual(RecipeLogic.duration(nil), "")
+        XCTAssertEqual(RecipeLogic.duration(0), "")
+        XCTAssertEqual(RecipeLogic.active(40, of: 95), "40 min of it hands-on")
+        XCTAssertEqual(RecipeLogic.active(95, of: 95), "", "all of it says nothing")
+        XCTAssertEqual(MealLogic.line(minutes: 30, MealNutrition(kcal: 480)), "30 min · about 480 kcal")
+        XCTAssertEqual(MealLogic.line(minutes: nil, MealNutrition()), "")
+    }
+
+    func testTheKitchenKeepsItsOrderAndWhatALaterVersionAdds() {
+        XCTAssertEqual(Kitchen.sorted(["Instant Pot", "Gas stove", "Solar cooker"]), ["Gas stove", "Instant Pot", "Solar cooker"])
+        XCTAssertEqual(Set(Kitchen.choices.map(\.name)).count, Kitchen.choices.count)
+        XCTAssertEqual(Kitchen.line(["Gas stove", "Instant Pot"], notes: "small oven"), "Gas stove, Instant Pot")
+        XCTAssertEqual(Kitchen.line([], notes: "small oven"), "small oven")
+    }
+
+    func testAnAnswerWithoutTimesIsStillRead() throws {
+        let old = #"{"summary":"s","picks":[{"title":"Dosa","why":"w","kcal":null,"protein_g":null,"recipe_id":"","caution":""}],"unreadable":false}"#
+        XCTAssertNil(try JSONDecoder().decode(ServerAPI.MealChoice.self, from: Data(old.utf8)).picks[0].minutes)
+        let new = #"{"title":"Dal","servings":2,"minutes":95,"active_minutes":40,"ahead":"Soak it.","ingredients":[],"steps":[],"tips":["Salt last."],"unreadable":false}"#
+        let r = try JSONDecoder().decode(ServerAPI.RecipeScan.self, from: Data(new.utf8))
+        XCTAssertEqual(r.active_minutes, 40)
+        XCTAssertEqual(RecipeLogic.notes("By Claude.", tips: r.tips), "By Claude.\n• Salt last.")
+    }
+
     func testTile() {
         XCTAssertEqual(MealLogic.tile([], now: at(22, 10), calendar: cal), "Log what you eat")
         XCTAssertEqual(MealLogic.tile([meal("Poha", 22, .breakfast, kcal: 310.4)], now: at(22, 10), calendar: cal), "1 meal today · 310 kcal")

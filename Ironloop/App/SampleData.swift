@@ -197,6 +197,8 @@ enum SampleData {
         let dal = Recipe(title: "Dal tadka")
         dal.servings = 3
         dal.minutes = 35
+        dal.activeMinutes = 15
+        dal.ahead = "Soak the dal 1 hour."
         dal.favourite = true
         dal.ingredients = [
             RecipeIngredient(name: "toor dal", quantity: 1, unit: "cup", note: "washed"),
@@ -265,6 +267,7 @@ enum SampleData {
         p.people = 2
         p.kcalTarget = 2100
         p.proteinTarget = 100
+        p.kitchenRaw = ["Gas stove", "Instant Pot"]
         context.insert(p)
     }
 

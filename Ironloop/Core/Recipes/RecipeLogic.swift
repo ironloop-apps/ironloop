@@ -14,6 +14,24 @@ struct RecipeStep: Codable, Hashable {
 }
 
 enum RecipeLogic {
+    /// 35 → "35 min", 60 → "1 h", 95 → "1 h 35 min". Nothing for a time nobody knows.
+    static func duration(_ minutes: Int?) -> String {
+        guard let minutes, minutes > 0 else { return "" }
+        let h = minutes / 60, m = minutes % 60
+        return [h > 0 ? "\(h) h" : "", m > 0 ? "\(m) min" : ""].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// The part you are busy, when that is worth saying.
+    static func active(_ active: Int?, of total: Int?) -> String {
+        guard let active, let total, active > 0, active < total else { return "" }
+        return "\(duration(active)) of it hands-on"
+    }
+
+    /// Under a recipe Claude wrote: where it is from, then what is worth knowing.
+    static func notes(_ first: String, tips: [String]?) -> String {
+        ([first] + (tips ?? []).map { "• " + $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { $0.count > 2 }).joined(separator: "\n")
+    }
+
     /// Quantity for a different number of servings, shown the way a cook would write it.
     static func scaled(_ q: Double?, from base: Int, to servings: Int) -> Double? {
         guard let q, base > 0 else { return q }
@@ -173,7 +191,7 @@ enum Alteration {
 
     static func pickPrompt(title: String, why: String, question: String, request: String) -> String {
         "You suggested \"\(title.prefix(120))\" (\(why.prefix(200))) when I asked: \(question.prefix(300)). I want that dish with this change: \(request.prefix(500)). "
-            + "Return exactly one pick: the changed dish, titled so the change is clear, with new estimates. "
+            + "Return exactly one pick: the changed dish, titled so the change is clear, with new estimates and the time it takes now. "
             + "In \"why\", say what is different and how to ask for it or make it. If the change isn't possible, say so there and give the closest version."
     }
 

@@ -115,6 +115,11 @@ struct AlterRecipeSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(r.title.isEmpty ? recipe.title : r.title).font(.headline)
                 Text(applied).font(.subheadline).foregroundStyle(.secondary)
+                let time = RecipeLogic.duration(r.minutes), was = RecipeLogic.duration(recipe.minutes)
+                if !time.isEmpty {
+                    Label(was.isEmpty || was == time ? time : "\(time), was \(was)", systemImage: "clock").font(.subheadline)
+                        .accessibilityIdentifier("alter.time")
+                }
             }
         }
         Section {
@@ -207,9 +212,9 @@ struct AlterRecipeSheet: View {
 
     private func fill(_ target: Recipe, with r: ServerAPI.RecipeScan) {
         target.servings = max(1, r.servings ?? servings)
-        target.minutes = r.minutes ?? recipe.minutes
-        target.ingredients = r.ingredients
-        target.steps = r.steps
+        let before = recipe.minutes
+        MealActions.fill(target, from: r)
+        target.minutes = r.minutes ?? before
     }
 
     private func saveNew(_ r: ServerAPI.RecipeScan) {

@@ -46,6 +46,8 @@ enum MealContext {
             out["diet"] = p.diet
             out["dislikes"] = p.dislikes
             out["people"] = p.people
+            out["kitchen"] = p.kitchenRaw
+            out["kitchen_notes"] = p.kitchenNotes
             var t: [String: Any] = [:]
             if let k = p.kcalTarget { t["kcal"] = k }
             if let g = p.proteinTarget { t["protein_g"] = g }
@@ -105,11 +107,21 @@ enum MealActions {
               places.contains(where: { $0.slot == slot && Calendar.current.isDate($0.day, inSameDayAs: day) }) else { return nil }
         let m = Meal(title: p.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: false)
         m.nutrition = .read(kcal: p.kcal, protein: p.protein_g)
-        m.notes = [p.note, p.caution].filter { !$0.isEmpty }.joined(separator: "\n")
+        m.minutes = p.minutes
+        m.notes = [p.ahead ?? "", p.note, p.caution].filter { !$0.isEmpty }.joined(separator: "\n")
         m.servings = max(1, people)
         m.recipeID = recipes.first { $0.id.uuidString.caseInsensitiveCompare(p.recipe_id) == .orderedSame }?.id
         m.ingredients = p.ingredients.map { MealIngredient(name: $0.name, quantity: $0.quantity, unit: $0.unit) }
         return m
+    }
+
+    /// What Claude wrote or read, put into a recipe.
+    static func fill(_ recipe: Recipe, from r: ServerAPI.RecipeScan) {
+        recipe.minutes = r.minutes
+        recipe.activeMinutes = r.active_minutes
+        recipe.ahead = r.ahead ?? ""
+        recipe.ingredients = r.ingredients
+        recipe.steps = r.steps
     }
 
     static func shopping(for meals: [Meal], context: ModelContext) -> [MealLogic.ShopLine] {

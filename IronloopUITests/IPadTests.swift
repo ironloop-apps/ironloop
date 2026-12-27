@@ -155,6 +155,26 @@ final class IPadTests: XCTestCase {
         snap("ipad-29-cabinet-after")
     }
 
+    /// What there is to cook with, an idea with its time, and the recipe page, in the wide window.
+    func testKitchenAndTimes() {
+        sidebar("sidebar.meals")
+        element("meals.profile", timeout: 5)?.tap()
+        XCTAssertTrue(app.buttons["profile.kitchen.Instant Pot"].waitForExistence(timeout: 5), "no kitchen")
+        app.buttons["profile.kitchen.Induction hob"].tap()
+        snap("ipad-30-kitchen")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-31-kitchen-portrait")
+        app.buttons["Save"].firstMatch.tap()
+        sidebar("sidebar.recipes")
+        let dal = element("recipes.item.Dal tadka", timeout: 5)
+        XCTAssertNotNil(dal, "no recipe")
+        dal?.tap()
+        XCTAssertNotNil(element("recipe.time", timeout: 5), "how long the recipe takes isn't said")
+        snap("ipad-32-recipe-time-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        snap("ipad-33-recipe-time")
+    }
+
     /// A bill marked paid, a scan from the vault and a lab page, in the wide window.
     func testPaidBarAndPages() {
         sidebar("sidebar.dues")

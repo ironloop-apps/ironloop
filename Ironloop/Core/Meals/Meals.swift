@@ -22,6 +22,8 @@ final class Meal {
     var servings: Int = 1
     /// What to buy, for planned meals without a recipe.
     var ingredientsData: Data = Data()
+    /// Until it is on the table, as Claude reckons. A linked recipe knows better.
+    var minutes: Int?
     var createdAt: Date = Date()
 
     init(title: String, slot: MealSlot, date: Date, eaten: Bool = true) {
@@ -65,6 +67,7 @@ final class Meal {
         m.recipeID = recipeID
         m.servings = servings
         m.ingredientsData = ingredientsData
+        m.minutes = minutes
         return m
     }
 }
@@ -81,6 +84,10 @@ final class MealProfile {
     var proteinTarget: Int?
     /// Slots to plan for; empty = lunch and dinner.
     var planSlotsRaw: [String] = []
+    /// What there is to cook with, by its name in `Kitchen.choices`.
+    var kitchenRaw: [String] = []
+    /// "A small oven, half an hour at most on weekdays"
+    var kitchenNotes: String = ""
     var updatedAt: Date = Date()
 
     init() {}
@@ -101,6 +108,8 @@ final class MealProfile {
         kcalTarget = kcalTarget ?? other.kcalTarget
         proteinTarget = proteinTarget ?? other.proteinTarget
         if planSlotsRaw.isEmpty { planSlotsRaw = other.planSlotsRaw }
+        if kitchenRaw.isEmpty { kitchenRaw = other.kitchenRaw }
+        kitchenNotes = SyncLogic.filled(kitchenNotes, other.kitchenNotes)
     }
 
     var planSlots: [MealSlot] {

@@ -108,7 +108,7 @@ struct MealAddSheet: View {
                 if !matches.isEmpty {
                     Section("Recipes") {
                         ForEach(matches) { r in
-                            Button { use(r) } label: { row(r.title, r.minutes.map { "\($0) min" } ?? "", "book.closed") }
+                            Button { use(r) } label: { row(r.title, RecipeLogic.duration(r.minutes), "book.closed") }
                                 .accessibilityIdentifier("meal.recipe.\(r.title)")
                         }
                     }
@@ -178,6 +178,7 @@ struct MealAddSheet: View {
         let last = recent.first { $0.recipeID == r.id && $0.kcal != nil }
         let m = Meal(title: r.title, slot: slot, date: date, eaten: !planning)
         m.recipeID = r.id
+        m.minutes = r.minutes
         m.servings = max(1, profiles.first?.people ?? 1)
         if let last {
             m.nutrition = last.nutrition
@@ -253,6 +254,7 @@ struct PlanRecipeSheet: View {
         saving = true
         let m = Meal(title: recipe.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: false)
         m.recipeID = recipe.id
+        m.minutes = recipe.minutes
         m.servings = servings
         context.insert(m)
         try? context.save()

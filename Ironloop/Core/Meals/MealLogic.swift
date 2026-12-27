@@ -105,7 +105,32 @@ struct MealFacts: Equatable, Identifiable {
     var ingredients: [MealIngredient] = []
 }
 
+/// What you cook with. Suggestions, plans and recipes use only that.
+enum Kitchen {
+    static let choices: [(name: String, symbol: String)] = [
+        ("Gas stove", "flame"), ("Induction hob", "bolt"), ("Pressure cooker", "gauge.with.dots.needle.67percent"),
+        ("Instant Pot", "timer"), ("Air fryer", "fan"), ("Oven or OTG", "oven"), ("Microwave", "microwave"),
+        ("Rice cooker", "cooktop"), ("Mixer grinder", "tornado"), ("Grill or tandoor", "flame.circle"), ("Sandwich maker", "square.split.diagonal"),
+    ]
+
+    /// In the order they are shown, whatever order they were tapped in.
+    static func sorted(_ picked: Set<String>) -> [String] {
+        let known = choices.map(\.name)
+        return known.filter(picked.contains) + picked.subtracting(known).sorted()
+    }
+
+    static func line(_ picked: [String], notes: String) -> String {
+        let all = picked + (picked.isEmpty && !notes.isEmpty ? [notes] : [])
+        return all.isEmpty ? "Gas, induction, Instant Pot: say what you have" : all.joined(separator: ", ")
+    }
+}
+
 enum MealLogic {
+    /// "35 min · about 480 kcal · 23 g protein"
+    static func line(minutes: Int?, _ n: MealNutrition) -> String {
+        [RecipeLogic.duration(minutes), line(n)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     // MARK: Days
 
     static func day(_ date: Date, calendar: Calendar = .current) -> Date { calendar.startOfDay(for: date) }

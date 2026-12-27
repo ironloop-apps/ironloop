@@ -375,14 +375,14 @@ private struct PutAwayView: View {
                 .font(.subheadline)
             }
             ForEach(own) { d in
-                DinnerRow(title: d.title, line: ownLine(d), isPlanned: planned[d.title] != nil, open: opener(d.id)) {
-                    toggle(d.title, recipe: d.id)
+                DinnerRow(title: d.title, line: line(minutes(of: d.id), ownLine(d)), isPlanned: planned[d.title] != nil, open: opener(d.id)) {
+                    toggle(d.title, recipe: d.id, minutes: minutes(of: d.id))
                 }
             }
             ForEach(Array(ideas.enumerated()), id: \.offset) { _, p in
                 let id = UUID(uuidString: p.recipe_id)
-                DinnerRow(title: p.title, line: p.why, caution: p.caution, isPlanned: planned[p.title] != nil, open: opener(id)) {
-                    toggle(p.title, recipe: id, kcal: p.kcal, protein: p.protein_g)
+                DinnerRow(title: p.title, line: line(p.minutes, p.why), caution: p.caution, isPlanned: planned[p.title] != nil, open: opener(id)) {
+                    toggle(p.title, recipe: id, kcal: p.kcal, protein: p.protein_g, minutes: p.minutes)
                 }
             }
         }
@@ -394,15 +394,21 @@ private struct PutAwayView: View {
         return { opened = recipe }
     }
 
+    private func minutes(of id: UUID) -> Int? { recipes.first { $0.id == id }?.minutes }
+
+    private func line(_ minutes: Int?, _ rest: String) -> String {
+        [RecipeLogic.duration(minutes), rest].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private func ownLine(_ d: GroceryLogic.Dinner) -> String {
         d.missing.isEmpty ? "Everything is there" : "Check you have \(d.missing.formatted(.list(type: .and)))"
     }
 
-    private func toggle(_ title: String, recipe: UUID?, kcal: Double? = nil, protein: Double? = nil) {
+    private func toggle(_ title: String, recipe: UUID?, kcal: Double? = nil, protein: Double? = nil, minutes: Int? = nil) {
         if let id = planned.removeValue(forKey: title) {
             GroceryDoer.unplan(id, context: context)
         } else {
-            planned[title] = GroceryDoer.planTonight(title, recipe: recipe, kcal: kcal, protein: protein, context: context)
+            planned[title] = GroceryDoer.planTonight(title, recipe: recipe, kcal: kcal, protein: protein, minutes: minutes, context: context)
         }
     }
 

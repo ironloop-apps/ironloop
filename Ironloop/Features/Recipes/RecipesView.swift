@@ -242,7 +242,7 @@ struct RecipesView: View {
 
     private func line(_ r: Recipe) -> String {
         var parts: [String] = []
-        if let m = r.minutes { parts.append("\(m) min") }
+        if r.minutes != nil { parts.append(RecipeLogic.duration(r.minutes)) }
         let missing = RecipeLogic.missing(r.ingredients, have: stock).count
         if !r.ingredients.isEmpty { parts.append(missing == 0 ? "You have everything" : "\(missing) to buy") }
         if r.timesCooked > 0 { parts.append("cooked \(r.timesCooked)×") }
@@ -360,10 +360,8 @@ struct AddRecipeSheet: View {
     private func finish(_ r: ServerAPI.RecipeScan, source: String) {
         let recipe = Recipe(title: r.title)
         recipe.servings = max(1, r.servings ?? 1)
-        recipe.minutes = r.minutes
+        MealActions.fill(recipe, from: r)
         recipe.source = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        recipe.ingredients = r.ingredients
-        recipe.steps = r.steps
         context.insert(recipe)
         try? context.save()
         dismiss()
@@ -412,7 +410,26 @@ struct RecipeView: View {
     var body: some View {
         let ingredients = recipe.ingredients
         let missing = RecipeLogic.missing(ingredients, have: stock)
+        let time = RecipeLogic.duration(recipe.minutes)
         List {
+            if !time.isEmpty || !recipe.ahead.isEmpty {
+                Section {
+                    if !time.isEmpty {
+                        let active = RecipeLogic.active(recipe.activeMinutes, of: recipe.minutes)
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(time, systemImage: "clock").font(.headline)
+                            Spacer()
+                            Text(active).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("recipe.time")
+                    }
+                    if !recipe.ahead.isEmpty {
+                        Label(recipe.ahead, systemImage: "hourglass").font(.subheadline)
+                            .accessibilityIdentifier("recipe.ahead")
+                    }
+                }
+            }
             Section {
                 Button { cooking = true } label: {
                     CenteredLabel(title: "Start cooking", symbol: "frying.pan.fill")

@@ -55,7 +55,7 @@ struct MealChooseSheet: View {
                         Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange).padding(.horizontal, 4)
                     }
                     if let choice { result(choice) }
-                    Text("Claude sees your recent meals, targets, recipes, kitchen stock, medicines, allergies and conditions. With an allergy, always check the label or ask the kitchen.")
+                    Text("Claude sees your recent meals, targets, recipes, kitchen, medicines, allergies and conditions. With an allergy, always check the label or ask the kitchen.")
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
                 }
                 .padding(20)
@@ -113,9 +113,15 @@ struct MealChooseSheet: View {
             Card {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(p.title).font(.headline)
+                    let time = RecipeLogic.duration(p.minutes)
+                    if !time.isEmpty {
+                        Label(time, systemImage: "clock").font(.subheadline.weight(.semibold))
+                            .accessibilityIdentifier("choose.time.\(n)")
+                    }
                     let numbers = MealLogic.line(MealNutrition(kcal: p.kcal, protein: p.protein_g))
                     if !numbers.isEmpty { Text(numbers).font(.footnote).foregroundStyle(.secondary) }
                     Text(p.why).font(.subheadline)
+                    if let ahead = p.ahead, !ahead.isEmpty { Label(ahead, systemImage: "hourglass").font(.footnote).foregroundStyle(.secondary) }
                     if !p.caution.isEmpty {
                         Label(p.caution, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
                     }
@@ -161,6 +167,7 @@ struct MealChooseSheet: View {
         let m = Meal(title: p.title, slot: .at(.now), date: .now)
         m.nutrition = .read(kcal: p.kcal, protein: p.protein_g)
         m.recipeID = UUID(uuidString: p.recipe_id)
+        m.minutes = p.minutes
         m.servings = max(1, (try? context.fetch(FetchDescriptor<MealProfile>()))?.first?.people ?? 1)
         context.insert(m)
         try? context.save()

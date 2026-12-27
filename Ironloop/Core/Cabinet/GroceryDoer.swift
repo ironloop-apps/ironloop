@@ -147,10 +147,11 @@ enum GroceryDoer {
     }
 
     /// Tonight's dinner in Meals, planned rather than eaten.
-    static func planTonight(_ title: String, recipe: UUID?, kcal: Double? = nil, protein: Double? = nil, context: ModelContext, now: Date = .now) -> UUID {
+    static func planTonight(_ title: String, recipe: UUID?, kcal: Double? = nil, protein: Double? = nil, minutes: Int? = nil, context: ModelContext, now: Date = .now) -> UUID {
         let m = Meal(title: title, slot: .dinner, date: MealLogic.time(slot: .dinner, day: now, now: now), eaten: false)
         m.nutrition = .read(kcal: kcal, protein: protein)
         m.recipeID = recipe
+        m.minutes = minutes
         m.servings = max(1, (try? context.fetch(FetchDescriptor<MealProfile>()))?.first?.people ?? 1)
         context.insert(m)
         try? context.save()

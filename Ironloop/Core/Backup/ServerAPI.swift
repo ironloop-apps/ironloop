@@ -224,6 +224,10 @@ enum ServerAPI {
         var ingredients: [RecipeIngredient]
         var steps: [RecipeStep]
         var unreadable: Bool
+        // Only from a recipe Claude writes, not from one it reads.
+        var active_minutes: Int?
+        var ahead: String?
+        var tips: [String]?
     }
 
     static func recipe(url: String) async throws -> RecipeScan {
@@ -268,6 +272,10 @@ enum ServerAPI {
         var protein_g: Double?
         var recipe_id: String
         var caution: String
+        /// Nil from an older server, and for food that is ordered.
+        var minutes: Int?
+        /// "Soak the chickpeas 8 hours"
+        var ahead: String?
     }
 
     struct MealChoice: Decodable, Equatable {
@@ -297,6 +305,8 @@ enum ServerAPI {
         var recipe_id: String
         var caution: String
         var ingredients: [Ingredient]
+        var minutes: Int?
+        var ahead: String?
     }
 
     struct MealPlanDraft: Decodable, Equatable {

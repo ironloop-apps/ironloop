@@ -85,18 +85,22 @@ enum AppStore {
         }
         // Synced through your private iCloud database when the app is signed with an iCloud
         // container; otherwise, or if iCloud can't open the store, it stays on this device.
-        let container: ModelContainer
-        var cloud = CloudSync.isAvailable
-        do {
-            container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .automatic))
-        } catch {
-            cloud = false
+        func open() throws -> (ModelContainer, cloud: Bool) {
             do {
-                container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none))
+                return (try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .automatic)), CloudSync.isAvailable)
             } catch {
-                fatalError("Could not open the data store: \(error)")
+                return (try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none)), false)
             }
         }
+        let container: ModelContainer, cloud: Bool
+        do {
+            (container, cloud) = try open()
+        } catch {
+            // A backup this version can't read: this phone's own data comes back.
+            guard BackupManager.putOldDataBack(), let old = try? open() else { fatalError("Could not open the data store: \(error)") }
+            (container, cloud) = old
+        }
+        BackupManager.databaseOpened()
         let context = container.mainContext
         // With iCloud, a new device waits for your own plan to arrive (CloudSync seeds after
         // the first import if there's still none); without it, the starter plan goes in now.

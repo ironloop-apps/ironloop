@@ -17,7 +17,7 @@ final class FilesArea: Area {
     static let ops: [Op] = Do.allCases.map { d in
         switch d {
         case .download: Op(name: "download", weight: 30, a: 4, b: 2, kind: "download")
-        case .launch: Op(name: "launch", weight: 45, a: 4, b: 8, kind: "launch")
+        case .launch: Op(name: "launch", weight: 45, a: 6, b: 8, kind: "launch")
         case .save: Op(name: "save", weight: 15, kind: "save")
         case .cancel: Op(name: "cancel", weight: 8, kind: "cancel")
         }
@@ -123,9 +123,10 @@ final class FilesArea: Area {
     }
 
     /// As `BackupManager.applyPendingRestore`, without the keys. `how`: 0 nothing in the way, 1 a move
-    /// fails once, 2 the app is closed after a move, 3 it is closed while tidying up.
+    /// fails once, 2 the app is closed after a move, 3 it is closed while tidying up, 4 the backup's database doesn't
+    /// open, 5 nor that and the app is closed while the old one is put back.
     private func launch(_ how: Int, _ after: Int) {
-        var moves = 0, dead = false, refused = false
+        var moves = 0, dead = false, refused = false, unopened = false
         let left = { [fm, pending] in ["db/default.store", "external", "vault"].contains { fm.fileExists(atPath: pending.appendingPathComponent($0).path) } }
         if fm.fileExists(atPath: pending.path) { BackupSettings.setAside(from: pending, in: support) }
         let done = RestoreSwap.apply(in: support, store: store) { from, to in
@@ -149,15 +150,38 @@ final class FilesArea: Area {
             }
             return
         }
+        // As `AppStore.makeContainer`: only an opened database ends it.
+        if RestoreSwap.waitsForOpening(in: support) {
+            if how >= 4 {
+                for l in Self.logs { write("log of trying", home(l)) }
+                var moved = 0
+                let back = RestoreSwap.takeBack(in: support, store: store) { from, to in
+                    if how == 5, moved == after { throw Killed() }
+                    try self.fm.moveItem(at: from, to: to)
+                    moved += 1
+                }
+                stage.say(nil, "the app starts, but the backup's database doesn't open\(back ? "" : ", and it is closed while the old one is put back")")
+                let everywhere = texts()
+                for text in have.values.sorted() + (waiting?.values.sorted() ?? []) { stage.check("files.lost", everywhere.contains(text), "Closing the app halfway loses nothing", expected: "\"\(text)\" is still there", got: "it is gone") }
+                running = back
+                guard back else { return }
+                unopened = true
+            } else {
+                for l in Self.logs where read(home(l)) == "log of trying" { try? fm.removeItem(at: home(l)) }
+                RestoreSwap.opened(in: support)
+            }
+        }
         let stuck = fm.fileExists(atPath: pending.path)
         if !stuck { BackupSettings.applyAside(in: support, to: defaults) }
         running = true
         stage.say(nil, refused ? "the app starts; moving file \(after + 1) fails" : "the app starts")
-        if refused {
-            stage.check("files.saysDone", !done, "A restore that failed doesn't say it is done", expected: "failed", got: "done")
+        // One that got over it and says it is done has to be done, as checked below.
+        if refused, !done {
             stage.check("files.stays", waiting == nil || stuck, "After a failed restore the backup waits for another try", expected: "still there", got: "gone")
+        } else if unopened {
+            stage.check("files.stays", stuck, "After a failed restore the backup waits for another try", expected: "still there", got: "gone")
         } else if let new = waiting {
-            stage.check("files.finishes", !stuck && !fm.fileExists(atPath: aside.path), "Started with nothing in the way, the restore is finished", expected: "nothing left over", got: "files are still waiting")
+            stage.check("files.finishes", !stuck && !fm.fileExists(atPath: aside.path) && !RestoreSwap.waitsForOpening(in: support), "Started with nothing in the way, the restore is finished", expected: "nothing left over", got: "files are still waiting")
             for l in Self.logs { have[l] = nil }
             have.merge(new) { _, n in n }
             if let s = waitingSettings { settings = s }

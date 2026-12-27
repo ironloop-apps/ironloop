@@ -474,15 +474,37 @@ final class BackupManager: ObservableObject {
         } else {
             undoKeyOnly()
         }
-        if ready, RestoreSwap.apply(in: support, store: AppStore.storeURL.deletingLastPathComponent()) {
+        let done = ready && RestoreSwap.apply(in: support, store: AppStore.storeURL.deletingLastPathComponent())
+        // still there after a try: it failed, and every backup waits behind it
+        let stuck = FileManager.default.fileExists(atPath: pending.path)
+        UserDefaults.standard.set(stuck, forKey: "restore.failed")
+        // Otherwise once the database has opened. Also when the app was closed right after the swap last time.
+        if !stuck, !RestoreSwap.waitsForOpening(in: support) { settleRestore(in: support, done: done) }
+    }
+
+    private static func settleRestore(in support: URL, done: Bool) {
+        if done {
             forgetOwnKey()
             // also when the app was closed before it noted which key the backup was made with
             if let d = PlainKeychain.get("backup.key") { UserDefaults.standard.set(keyID(SymmetricKey(data: d)), forKey: "backup.keyID") }
         }
-        // still there after a try: it failed, and every backup waits behind it
-        let stuck = FileManager.default.fileExists(atPath: pending.path)
-        // also when the app was closed right after the swap last time
-        if !stuck { BackupSettings.applyAside(in: support, to: .standard) }
-        UserDefaults.standard.set(stuck, forKey: "restore.failed")
+        BackupSettings.applyAside(in: support, to: .standard)
+    }
+
+    /// The database opened. After a restore, only now is this phone's old data let go.
+    static func databaseOpened() {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        guard RestoreSwap.waitsForOpening(in: support) else { return }
+        settleRestore(in: support, done: true)
+        RestoreSwap.opened(in: support)
+    }
+
+    /// The database didn't open. True when that was a restored one and the old data is back: try again with that. The
+    /// restore waits, as after any that failed.
+    static func putOldDataBack() -> Bool {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        guard RestoreSwap.takeBack(in: support, store: AppStore.storeURL.deletingLastPathComponent()) else { return false }
+        UserDefaults.standard.set(true, forKey: "restore.failed")
+        return true
     }
 }

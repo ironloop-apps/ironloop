@@ -1,13 +1,15 @@
 import Foundation
 
 /// Puts a downloaded backup in place of what is on the phone, before the database opens.
-/// Nothing is deleted until everything is in place: an interrupted swap carries on at the
+/// Nothing is deleted until the database has opened with it: an interrupted swap carries on at the
 /// next launch, a failed one puts the old data back and keeps the download for another try.
 enum RestoreSwap {
     /// SwiftData keeps large photos (marked external storage) in this folder beside the store.
     static let externalDataPath = ".default_SUPPORT/_EXTERNAL_DATA"
     static let pendingName = "PendingRestore"
     static let asideName = "BeforeRestore"
+    /// The old data once the swap is done, until the new database has opened, with what is left of the download.
+    static let keptName = "UntilOpened", restName = "download"
 
     /// In the download: the name (never the key itself) of the key that opens it.
     static let keyIDPath = "key.id"
@@ -60,6 +62,8 @@ enum RestoreSwap {
             try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
             try moveItem(from, to)
         }
+        // Closed while that was put back, or while this was finished: from the start again.
+        if exists(pending), waitsForOpening(in: support), !takeBack(in: support, store: store, moveItem: moveItem) { return false }
         guard exists(pending) else {
             // finished last time, but not tidied up
             try? fm.removeItem(at: aside)
@@ -85,16 +89,63 @@ enum RestoreSwap {
                 if exists(aside.appendingPathComponent(place.to)) || exists(wasEmpty(place.from)), exists(live), !exists(new) { try? move(live, new) }
                 // What you put there from now on is yours.
                 if !exists(live) { try? fm.removeItem(at: wasEmpty(place.from)) }
-                // the logs may be aside even when the database itself couldn't be
+                // the logs may be aside even when the database itself couldn't be, but never go beside the new one
                 for path in [place.to] + place.alongside {
                     let kept = aside.appendingPathComponent(path)
                     if exists(kept) { try? move(kept, home(place.inStore).appendingPathComponent(path)) }
+                    if path == place.to, exists(kept) || exists(wasEmpty(place.from)) { break }
                 }
             }
             return false
         }
+        // The old data under its new name first: from then on it is known to be the old.
+        let kept = support.appendingPathComponent(keptName, isDirectory: true)
+        if exists(aside) { try? fm.moveItem(at: aside, to: kept) }
+        try? fm.moveItem(at: pending, to: kept.appendingPathComponent(restName, isDirectory: true))
         try? fm.removeItem(at: pending)
-        try? fm.removeItem(at: aside)
+        return true
+    }
+
+    static func waitsForOpening(in support: URL) -> Bool {
+        FileManager.default.fileExists(atPath: support.appendingPathComponent(keptName).path)
+    }
+
+    /// The new database opened: the old data can go.
+    static func opened(in support: URL) { try? FileManager.default.removeItem(at: support.appendingPathComponent(keptName)) }
+
+    /// It didn't open: the old data comes back, and the download waits again, for a newer version of the app maybe.
+    /// Closed in the middle, it goes on where it was. False when that couldn't be done.
+    static func takeBack(in support: URL, store: URL? = nil,
+                         moveItem: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }) -> Bool {
+        let fm = FileManager.default
+        let pending = support.appendingPathComponent(pendingName, isDirectory: true), kept = support.appendingPathComponent(keptName, isDirectory: true)
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
+        func move(_ from: URL, _ to: URL) throws {
+            try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try moveItem(from, to)
+        }
+        guard exists(kept) else { return false }
+        func putBack() throws {
+            let rest = kept.appendingPathComponent(restName, isDirectory: true)
+            if exists(rest), !exists(pending) { try move(rest, pending) }
+            for place in places {
+                let home = place.inStore ? store ?? support : support, live = home.appendingPathComponent(place.to)
+                let old = kept.appendingPathComponent(place.to), empty = kept.appendingPathComponent("empty/\(place.from)", isDirectory: true)
+                guard exists(old) || exists(empty) else { continue }
+                let new = pending.appendingPathComponent(place.from)
+                if exists(live), !exists(new) {
+                    // Its logs, made while trying to open it. First, as later on they are the old one's.
+                    for path in place.alongside where exists(home.appendingPathComponent(path)) { try fm.removeItem(at: home.appendingPathComponent(path)) }
+                    try move(live, new)
+                }
+                // The database last: with it back, this place is done.
+                for path in place.alongside + [place.to] where exists(kept.appendingPathComponent(path)) { try move(kept.appendingPathComponent(path), home.appendingPathComponent(path)) }
+                if exists(empty) { try fm.removeItem(at: empty) }
+            }
+            try fm.removeItem(at: kept)
+        }
+        // Halfway there is no database at all, and the app would go on with an empty one. It goes on where it was, so once more.
+        do { try putBack() } catch { do { try putBack() } catch { return false } }
         return true
     }
 }

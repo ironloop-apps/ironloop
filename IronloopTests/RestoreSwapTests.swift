@@ -54,6 +54,47 @@ final class RestoreSwapTests: XCTestCase {
         checkRestored()
     }
 
+    /// The database in the backup is from a newer version of the app, or damaged: all the old data is back, whenever the
+    /// app is closed in between, and the download can be put in place by a later version.
+    func testADatabaseThatDoesntOpenBringsTheOldOneBack() throws {
+        struct Closed: Error {}
+        for logs in [true, false] {
+            for after in 0...12 {
+                try? FileManager.default.removeItem(at: support)
+                try putOldPhone()
+                if !logs { try FileManager.default.removeItem(at: support.appendingPathComponent("default.store-wal")) }
+                try putDownload()
+                try put("PendingRestore/key.id", "k")
+                XCTAssertTrue(RestoreSwap.apply(in: support))
+                XCTAssertTrue(RestoreSwap.waitsForOpening(in: support))
+                try put("default.store-wal", "log of trying")
+                var moves = 0
+                let done = RestoreSwap.takeBack(in: support) { from, to in
+                    guard moves < after else { throw Closed() }
+                    moves += 1
+                    try FileManager.default.moveItem(at: from, to: to)
+                }
+                // The next launch puts it in place once more, which doesn't open either.
+                if !done {
+                    _ = RestoreSwap.apply(in: support)
+                    XCTAssertTrue(RestoreSwap.takeBack(in: support), "\(after)")
+                }
+                XCTAssertEqual(read("default.store"), "old", "\(after)")
+                XCTAssertEqual(read("default.store-wal"), logs ? "old log" : nil, "\(after)")
+                XCTAssertEqual(read("Vault/normal/index.enc"), "old vault")
+                XCTAssertEqual(read(RestoreSwap.externalDataPath + "/A"), "old photo")
+                XCTAssertNil(read(RestoreSwap.externalDataPath + "/B"))
+                XCTAssertEqual(read("PendingRestore/db/default.store"), "new")
+                XCTAssertEqual(read("PendingRestore/key.id"), "k")
+                XCTAssertFalse(RestoreSwap.waitsForOpening(in: support))
+                XCTAssertTrue(RestoreSwap.apply(in: support))
+                RestoreSwap.opened(in: support)
+                checkRestored()
+                XCTAssertFalse(RestoreSwap.takeBack(in: support), "nothing to put back")
+            }
+        }
+    }
+
     func testRestoreOnANewPhone() throws {
         try putDownload()
         XCTAssertTrue(RestoreSwap.apply(in: support))

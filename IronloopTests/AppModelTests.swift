@@ -296,19 +296,107 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertEqual(item.date, india(20))
     }
 
-    /// Updated while away: an old bill isn't pinned to days that aren't days here, and one that fits is.
+    /// An old bill is pinned to home when it is written to there and its days are days there. Nowhere else, and not
+    /// while it isn't known where home is.
     func testAnOldBillGetsItsZoneOnlyWhenItFits() throws {
         let box = try container(), context = box.mainContext
-        for (paid, zone) in [(here(5), DayZone.current as String?), (here(5, 7, 15), nil)] {
+        let elsewhere = DayZone.current == india.identifier ? "Europe/London" : india.identifier
+        for (home, paid, zone) in [(DayZone.current, here(5), DayZone.current), (DayZone.current, here(5, 7, 15), nil), (elsewhere, here(5), nil), (nil, here(5), nil)] as [(String?, Date, String?)] {
+            forget()
+            // The bill came from a device that still had the version before.
+            if let home { DayZone.remember(home, now: here(1)) }
             let item = DueItem(kind: .renewal, name: "Domain")
-            item.zone = nil
-            item.paidCycle = paid
+            (item.zone, item.createdAt, item.paidCycle) = (nil, here(3), paid)
             context.insert(item)
             item.dueDate = here(20)
             XCTAssertEqual(item.zone, zone)
-            XCTAssertEqual(item.date, here(20))
+            XCTAssertTrue(Calendar.current.isDate(item.dueDate, inSameDayAs: here(20)))
             XCTAssertEqual(item.paidCycle, paid)
         }
+    }
+
+    /// Paid for the first time on a trip, taken back, paid again: at home it is due on its own day, and paid.
+    func testAnOldBillPaidOnATripKeepsItsDay() throws {
+        for rule in [Repeat.yearly, .none] {
+            forget()
+            let box = try container(), context = box.mainContext
+            let item = DueItem(kind: .renewal, name: "Domain")
+            item.repeatRule = rule
+            (item.zone, item.date, item.createdAt) = (nil, india(5), india(1))
+            context.insert(item)
+            let due = item.current(now: here(4, 12)).due
+            XCTAssertTrue(DueActions.undo(DueActions.markPaid(item, due: due, at: here(4, 12), context: context), context: context))
+            DueActions.markPaid(item, due: due, at: here(4, 12), context: context)
+            DueActions.markPaid(item, due: due, at: here(4, 13), context: context)
+            XCTAssertNil(item.zone)
+            XCTAssertEqual(item.date, india(5))
+            DayZone.remember(india.identifier, now: india(6))
+            XCTAssertEqual(item.current(now: here(5, 1)).due, here(5))
+            XCTAssertEqual(item.current(now: here(5, 1)).status, .paid, "\(rule)")
+        }
+    }
+
+    /// A device with the version before writes its own midnight into a bill that has a zone: January stays January.
+    func testAPaymentFromTheVersionBeforeIsReadWhereItWasWritten() throws {
+        let item = DueItem(kind: .bill, name: "Card")
+        item.repeatRule = .monthly
+        (item.zone, item.createdAt, item.paidCycle) = ("Pacific/Honolulu", here(1), here(1))
+        XCTAssertEqual(item.paidFor, here(1))
+        item.zone = "Pacific/Auckland"
+        XCTAssertEqual(item.paidFor, here(1))
+    }
+
+    /// Both doses of the day the clocks changed were taken in the version before, an hour apart: the moment in the later
+    /// one's record is the time of the earlier one now. The stock fell by one more with every sync and every tap.
+    func testTheStockStaysAfterAClockChangeDay() throws {
+        let berlin = TimeZone(identifier: "Europe/Berlin")!
+        func at(_ day: Int, _ hour: Int, _ zone: TimeZone) -> Date {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = zone
+            return c.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour))!
+        }
+        let box = try container(), context = box.mainContext, zone = Calendar.current.timeZone
+        DayZone.remember(berlin.identifier, now: at(26, 6, berlin))
+        let med = Medication(name: "Aspirin", times: [480, 540])
+        (med.zone, med.startDate, med.createdAt, med.stock) = (nil, at(1, 0, berlin), at(1, 0, berlin), 20)
+        // Minutes counted from midnight: an hour early on the clock.
+        let taken = [8, 9].map { at(25, 0, berlin).addingTimeInterval(Double($0) * 3600) }
+        med.stockDoses = taken.map { "\(DoseStock.slot($0)):1" }.joined(separator: ",")
+        context.insert(med)
+        for t in taken {
+            let log = DoseLog(medicationID: med.id, scheduledFor: t, takenAt: t, loggedAt: t)
+            log.zone = nil
+            context.insert(log)
+        }
+        try context.save()
+        for (hour, left) in [(8, 19), (9, 18)] {
+            XCTAssertTrue(MedActions.apply(.take, med: med, scheduled: at(26, hour, zone), when: at(26, hour, zone), context: context))
+            for _ in 0..<3 { DoseSync.settle(context: context, imported: true, now: at(26, 20, zone)) }
+            XCTAssertEqual(med.stock, left)
+        }
+        DoseSync.refill(med, by: 10, now: at(26, 21, zone), context: context)
+        XCTAssertEqual(med.stock, 28)
+        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: at(25, 9, zone), when: at(26, 21, zone), context: context))
+        for _ in 0..<3 { DoseSync.settle(context: context, imported: true, now: at(26, 22, zone)) }
+        XCTAssertEqual(med.stock, 29)
+        XCTAssertEqual(DoseLog.standing(context: context).map(\.slot), [at(26, 9, zone), at(26, 8, zone), at(25, 8, zone)])
+        XCTAssertNil(med.zone, "the stock says nothing about its days")
+    }
+
+    /// A dose taken away from home is written as the time it is at home: an iPad there with the version before looks for
+    /// exactly that moment, in the record and in the stock.
+    func testADoseTakenAwayIsWrittenAsAtHome() throws {
+        let box = try container(), context = box.mainContext
+        let med = Medication(name: "Aspirin")
+        (med.zone, med.startDate, med.createdAt, med.stock, med.stockDoses) = (india.identifier, india(1), india(1), 10, "")
+        context.insert(med)
+        XCTAssertTrue(MedActions.apply(.take, med: med, scheduled: here(11, 9), when: here(11, 9), context: context))
+        let log = try XCTUnwrap(context.fetch(FetchDescriptor<DoseLog>()).first)
+        XCTAssertEqual(log.scheduledFor, india(11, 9))
+        XCTAssertEqual(log.slot, here(11, 9))
+        XCTAssertEqual(med.stock, 9)
+        // As the version before reads it.
+        XCTAssertEqual(DoseStock(left: 9, saved: med.stockDoses).counted, [DoseStock.slot(india(11, 9)): 1])
     }
 
     /// Updated while away: where an old medicine was made isn't known, and changing it here doesn't say it was here. Its

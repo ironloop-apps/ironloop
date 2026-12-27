@@ -133,21 +133,29 @@ final class CloudSync: ObservableObject {
 enum SyncTidy {
     /// Which time zone records from before they kept one were made in: this one, while you are at home. See `DayZone`.
     private static func learnZone(_ context: ModelContext) {
-        guard UserDefaults.standard.string(forKey: DayZone.zoneKey) == nil else { return }
-        var logs = FetchDescriptor<DoseLog>(predicate: #Predicate { $0.zone == nil }, sortBy: [SortDescriptor(\.scheduledFor, order: .reverse)])
-        logs.fetchLimit = 300
-        let old = (try? context.fetch(logs)) ?? []
-        let bills = ((try? context.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.zone == nil }
+        // Learnt from less than all of them, before iCloud had brought the rest, it can still turn out to be this one.
+        guard DayZone.home != DayZone.current else { return }
+        func rows<T: PersistentModel>(_ filter: Predicate<T>, by key: SortDescriptor<T>, _ limit: Int) -> [T] {
+            var d = FetchDescriptor<T>(predicate: filter, sortBy: [key])
+            d.fetchLimit = limit
+            return (try? context.fetch(d)) ?? []
+        }
+        func doses(_ order: SortOrder, _ limit: Int) -> [DoseLog] { rows(#Predicate { $0.zone == nil }, by: SortDescriptor(\.scheduledFor, order: order), limit) }
+        let old = doses(.reverse, 300), bills = ((try? context.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.zone == nil }
         // Ticks keep no zone either, so those of a trip after the update look the same: only up to the last old record.
         // Not up to when a bill was paid: that can be on the trip too, and its zone is still open then.
         guard let last = (old.map { $0.loggedAt ?? $0.takenAt ?? $0.scheduledFor } + bills.map(\.createdAt)).max() else { return }
-        var ticks = FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day <= last }, sortBy: [SortDescriptor(\.day, order: .reverse)])
-        ticks.fetchLimit = 300
+        func ticks(_ order: SortOrder, _ limit: Int) -> [Date] { rows(#Predicate<HabitCheck> { $0.day <= last }, by: SortDescriptor(\.day, order: order), limit).map(\.day) }
         let times = Dictionary(((try? context.fetch(FetchDescriptor<Medication>())) ?? []).map { ($0.id, $0.times) }, uniquingKeysWith: { a, _ in a })
-        if DayZone.fits(doses: old.compactMap { l in times[l.medicationID].map { (l.scheduledFor, $0) } },
-                        days: ((try? context.fetch(ticks)) ?? []).map(\.day) + bills.compactMap(\.paidCycle)) {
-            DayZone.remember(DayZone.current)
-        }
+        func timed(_ logs: [DoseLog]) -> [(at: Date, times: [Int])] { logs.compactMap { l in times[l.medicationID].map { (l.scheduledFor, $0) } } }
+        // Without those paid while it was open, see `DayZone.day`.
+        let paid = bills.compactMap(\.paidCycle).filter { $0.timeIntervalSince1970.truncatingRemainder(dividingBy: 60) == 0 }
+        let days = ticks(.reverse, 300) + paid
+        guard DayZone.fits(doses: timed(old), days: days) else { return }
+        // The first ones too: the last hundreds can all be from one long trip.
+        let first = ticks(.forward, 30)
+        guard first.isEmpty || DayZone.fits(doses: [], days: first), !days.isEmpty || DayZone.fits(doses: timed(doses(.forward, 30)), days: []) else { return }
+        DayZone.remember(DayZone.current)
     }
 
     static func run(context: ModelContext) {

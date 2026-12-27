@@ -57,11 +57,11 @@ final class DueItem {
 
     private var datesIn: String? { zone ?? DayZone.remembered(before: createdAt) }
 
-    /// An old bill gets its zone when it is written to: the one it was made in, or this one if its days begin at
-    /// midnight here. Otherwise it is left as it is until that is known.
+    /// An old bill gets its zone when it is written to: the one it was made in, or home if you are there and its days
+    /// begin at midnight. Otherwise it is left open until that is known: this can be a trip, and what was paid on it.
     private func settleZone() {
         guard zone == nil else { return }
-        zone = datesIn ?? (paidCycle.map { Calendar.current.startOfDay(for: $0) == $0 } ?? true ? DayZone.current : nil)
+        zone = datesIn ?? (DayZone.home == DayZone.current && paidCycle.map { DayZone.isMidnight($0, in: DayZone.current) } == true ? DayZone.current : nil)
     }
 
     /// The day in `date`, wherever you are now.
@@ -70,17 +70,17 @@ final class DueItem {
         set {
             guard newValue != dueDate else { return }
             settleZone()
-            date = DayZone.there(newValue, in: zone)
+            date = DayZone.day(newValue, in: zone)
         }
     }
 
     /// The day in `paidCycle`, wherever you are now.
     var paidFor: Date? {
-        get { paidCycle.map { DayZone.here($0, from: datesIn) } }
+        get { paidCycle.map { DayZone.here($0, from: DayZone.zone(ofMidnight: $0, in: datesIn)) } }
         set {
             guard newValue != paidFor else { return }
             settleZone()
-            paidCycle = newValue.map { DayZone.there($0, in: zone) }
+            paidCycle = newValue.map { DayZone.day($0, in: zone) }
         }
     }
 }

@@ -115,7 +115,10 @@ struct DueRule: Hashable {
     func isPaid(_ due: Date, by paid: Date?, calendar: Calendar = .current) -> Bool {
         guard let paid else { return false }
         if isMonthlyBill { return calendar.compare(paid, to: due, toGranularity: .month) != .orderedAscending }
-        guard let step = repeatRule.months else { return calendar.isDate(paid, inSameDayAs: due) }
+        guard let step = repeatRule.months else {
+            // Or the day next to it: paid on a trip, before it was known where its date was written.
+            return abs(Self.daysUntil(due, from: paid, calendar: calendar)) <= 1
+        }
         // Up to 3 days before: payments saved when the 31st slipped to the 28th after February.
         guard let from = calendar.date(byAdding: .day, value: -3, to: due),
               // You can have paid the next one, and then have moved the date or chosen a shorter repeat: a year ahead,

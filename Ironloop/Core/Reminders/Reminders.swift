@@ -157,9 +157,10 @@ enum Reminders {
             }
         }
 
-        /// The dose or day it is about, as that is here: planned at home, it rings by the clock wherever you are.
+        /// The dose or day it is about, as that is here: planned at home, it rings by the clock wherever you are. One
+        /// from an older version has no zone, like its records.
         static func slot(_ info: [AnyHashable: Any]) -> Date? {
-            (info["slot"] as? Double).map { DayZone.here(Date(timeIntervalSince1970: $0), from: info["zone"] as? String) }
+            (info["slot"] as? Double).map { DayZone.slot(Date(timeIntervalSince1970: $0), zone: info["zone"] as? String, made: nil) }
         }
 
         static func medIDs(_ info: [AnyHashable: Any]) -> [UUID] {

@@ -505,6 +505,9 @@ final class DoseRecordsTests: XCTestCase {
         XCTAssertEqual(DoseStock(left: 3, saved: "5:0,20:1"), DoseStock(left: 3, counted: [5: 0, 20: 1]))
         XCTAssertEqual(DoseStock(left: 3, saved: ""), DoseStock(left: 3, counted: [:]))
         XCTAssertNil(DoseStock(left: 3).saved)
+        // The version before reads the notes of this one, and skips what it doesn't know.
+        XCTAssertEqual(DoseStock(left: 3, saved: "5:0,20:1,o5,zEurope/Berlin"), DoseStock(left: 3, counted: [5: 0, 20: 1]))
+        XCTAssertEqual(DoseStock(left: 3, saved: "zEurope/Berlin"), DoseStock(left: 3, counted: [:]))
     }
 
     /// With none left a dose takes nothing off, so undoing it gives nothing back.

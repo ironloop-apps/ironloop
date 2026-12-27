@@ -126,6 +126,45 @@ struct DoseStock: Equatable {
         counted.map { $0.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",") }
     }
 
+    // What is stored: "moment:used" for each dose, and entries older versions of the app skip: "o" and the moment for
+    // those that are the moment a record without a zone has, and at the end "z" and the zone the others are written in.
+    // Without that an older version wrote it, and each is the moment of its record.
+
+    /// - Parameters:
+    ///   - old: the doses whose records have no zone, by the moment in those. `all`: every dose, likewise.
+    ///   - zone: the medicine's own, and when it was made.
+    static func read(_ left: Int?, _ text: String?, old: [Int: Date], all: [Int: Date], zone: String?, made: Date?) -> DoseStock {
+        guard let text else { return DoseStock(left: left) }
+        let entries = text.split(separator: ","), mark = entries.last { $0.hasPrefix("z") }.map { String($0.dropFirst()) }
+        let raw = Set(entries.filter { $0.hasPrefix("o") }.compactMap { Int($0.dropFirst()) })
+        var rest = raw, counted: [Int: Int] = [:]
+        for entry in entries {
+            let parts = entry.split(separator: ":").compactMap { Int($0) }
+            guard parts.count == 2 else { continue }
+            let at = Date(timeIntervalSince1970: TimeInterval(parts[0])), slot: Date
+            if mark == nil {
+                slot = all[parts[0]] ?? DayZone.readNote(at, zone: zone, made: made)
+            } else if rest.remove(parts[0]) != nil {
+                slot = old[parts[0]] ?? DayZone.slot(at, zone: nil, made: made)
+            } else {
+                slot = DayZone.readNote(at, zone: mark, made: made)
+            }
+            counted[Self.slot(slot)] = max(counted[Self.slot(slot)] ?? 0, parts[1])
+        }
+        return DoseStock(left: left, counted: counted)
+    }
+
+    /// - Parameter old: the moments in the records that have no zone, by the time of the dose. Where they were made may
+    ///   only be known later, and then they are at another time here.
+    func written(in zone: String, old: [Int: Int]) -> String? {
+        counted.map { all in
+            // An old moment first: `read` takes it for that.
+            let raw = all.compactMap { slot, used in old[slot].map { ($0, used) } }.sorted { $0.0 < $1.0 }
+            let rest = all.filter { old[$0.key] == nil }.map { (Self.slot(DayZone.noted(Date(timeIntervalSince1970: TimeInterval($0)), in: zone)), $1) }.sorted { $0.0 < $1.0 }
+            return ((raw + rest).map { "\($0.0):\($0.1)" } + raw.map { "o\($0.0)" } + ["z" + zone]).joined(separator: ",")
+        }
+    }
+
     /// With every dose under the time `name` gives it.
     func renamed(_ name: (Date) -> Date) -> DoseStock {
         DoseStock(left: left, counted: counted.map { all in

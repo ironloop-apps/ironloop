@@ -81,6 +81,45 @@ final class DayZoneTests: XCTestCase {
         XCTAssertFalse(DayZone.fits(doses: oldDoses, days: (1...14).map { at(london, 2, $0) }, in: india), "half of it was elsewhere")
     }
 
+    /// Two doses an hour apart on the day the clocks change, taken in the version before: the moment in the later one's
+    /// record is the time of the earlier one now. Read and written any number of times, each keeps its own.
+    func testStockNotesOfAClockChangeDayStayTheirOwn() {
+        let berlin = TimeZone(identifier: "Europe/Berlin")!
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = berlin
+        for day in [DateComponents(year: 2026, month: 10, day: 25), DateComponents(year: 2026, month: 3, day: 29)] {
+            let midnight = cal.date(from: day)!
+            let raw = [480, 540].map { midnight.addingTimeInterval(Double($0) * 60) }
+            let slots = raw.map { DayZone.slot($0, zone: nil, made: nil, to: berlin) }
+            XCTAssertEqual(slots, [480, 540].map { cal.clock($0, on: midnight)! })
+            XCTAssertNotEqual(raw, slots)
+            let old = Dictionary(uniqueKeysWithValues: zip(raw.map(DoseStock.slot), slots))
+            let back = Dictionary(uniqueKeysWithValues: zip(slots.map(DoseStock.slot), raw.map(DoseStock.slot)))
+            var text: String? = "\(DoseStock.slot(raw[0])):1,\(DoseStock.slot(raw[1])):2"
+            for _ in 0..<4 {
+                let s = DoseStock.read(9, text, old: old, all: old, zone: nil, made: nil)
+                XCTAssertEqual(s.counted, [DoseStock.slot(slots[0]): 1, DoseStock.slot(slots[1]): 2])
+                text = s.written(in: DayZone.current, old: back)
+            }
+        }
+    }
+
+    func testADayWrittenWithoutAZoneIsThatDayElsewhere() {
+        let day = DayZone.day(Calendar.current.startOfDay(for: at(london, 1, 11, 12)), in: nil)
+        for zone in ["America/Los_Angeles", "Asia/Tokyo", "Asia/Kolkata", "Europe/London", "America/New_York"] {
+            XCTAssertFalse(DayZone.isMidnight(day, in: zone))
+        }
+        for zone in ["Pacific/Honolulu", "America/New_York", "Europe/London", "Asia/Kolkata", "Australia/Lord_Howe", "Pacific/Auckland"] {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: zone)!
+            XCTAssertEqual(cal.component(.day, from: day), 11, zone)
+        }
+        // A dose in the medicine's zone, but not at a time the clock skips there.
+        let slot = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 9))!
+        XCTAssertEqual(DayZone.here(DayZone.written(slot, in: "Europe/Berlin").date, from: "Europe/Berlin"), slot)
+        XCTAssertEqual(DayZone.written(slot, in: nil).zone, DayZone.current)
+    }
+
     func testHomeIsLearntFromMidnightsBeforeDoses() {
         // The medicine moved from 9:00 to 10:00 since.
         let doses = (0..<300).map { (at: at(india, 1, 1, 9).addingTimeInterval(Double($0) * -86_400), times: [600]) }

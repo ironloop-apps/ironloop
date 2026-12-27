@@ -25,7 +25,7 @@ final class Medication {
     var refillWarnDays: Int = 5
     var isActive: Bool = true
     var createdAt: Date = Date()
-    /// Where `startDate`, `endDate` and `stockDoses` were written, see `DayZone`. Nil from older versions.
+    /// Where `startDate` and `endDate` were written, see `DayZone`. Nil from older versions.
     var zone: String?
 
     init(name: String, dose: String = "", form: MedForm = .tablet, times: [Int] = [9 * 60]) {
@@ -51,35 +51,28 @@ final class Medication {
     var lastDay: Date? {
         get { endDate.map { DayZone.here($0, from: datesIn) } }
         set {
-            // Where an old medicine was made may not be known yet. This zone isn't it, or its first day would move for
-            // good, and at noon this day is the same one nearly everywhere.
+            // Where an old medicine was made may not be known yet. This zone isn't it, or its first day would move for good.
             zone = datesIn
-            endDate = newValue.map { zone == nil ? Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: $0) ?? $0 : DayZone.there($0, in: zone) }
+            endDate = newValue.map { DayZone.day($0, in: zone) }
         }
     }
 
+    /// Where a new record of one of its doses is written.
+    var writesIn: String { datesIn ?? DayZone.current }
+
     /// The number left with the doses taken off it, by their times here.
     func doseStock(_ logs: [DoseLog], _ undos: [DoseUndo]) -> DoseStock {
-        let moments = moments(logs, undos)
-        return DoseStock(left: stock, saved: stockDoses).renamed { moments[DoseStock.slot($0)] ?? DayZone.readNote($0, zone: zone, made: createdAt) }
+        func moments(_ l: [DoseLog], _ u: [DoseUndo]) -> [Int: Date] {
+            Dictionary(l.map { (DoseStock.slot($0.scheduledFor), $0.slot) } + u.map { (DoseStock.slot($0.scheduledFor), $0.slot) }, uniquingKeysWith: { a, _ in a })
+        }
+        let old = moments(logs.filter { $0.zone == nil }, undos.filter { $0.zone == nil })
+        return DoseStock.read(stock, stockDoses, old: old, all: old.merging(moments(logs, undos)) { a, _ in a }, zone: zone, made: createdAt)
     }
 
     /// - Parameter logs: the records of its doses as they stay, without one that is about to be replaced.
     func save(_ new: DoseStock, _ logs: [DoseLog]) {
-        zone = datesIn
-        // Not known where it was made: each dose under the moment its own record has.
-        let moments = zone != nil ? [:] : Dictionary(logs.map { (DoseStock.slot($0.slot), $0.scheduledFor) }, uniquingKeysWith: min)
         stock = new.left
-        stockDoses = new.renamed { slot in
-            moments[DoseStock.slot(slot)] ?? DayZone.noted(slot, in: zone)
-        }.saved
-    }
-
-    /// Doses by the moment that was written. From before their zone was kept the stock notes that same moment, and the
-    /// medicine may have a zone by now, so there they are looked up. While it has none that goes for all of them.
-    private func moments(_ logs: [DoseLog], _ undos: [DoseUndo]) -> [Int: Date] {
-        Dictionary(logs.filter { zone == nil || $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }
-            + undos.filter { zone == nil || $0.zone == nil }.map { (DoseStock.slot($0.scheduledFor), $0.slot) }, uniquingKeysWith: { a, _ in a })
+        stockDoses = new.written(in: writesIn, old: Dictionary(logs.filter { $0.zone == nil }.map { (DoseStock.slot($0.slot), DoseStock.slot($0.scheduledFor)) }, uniquingKeysWith: min))
     }
 }
 
@@ -108,10 +101,10 @@ final class DoseLog {
 
     /// The day and time the dose was planned for, as they are here. Never `scheduledFor` itself, which is only the
     /// moment that was in the time zone it was logged in.
-    var slot: Date {
-        get { DayZone.slot(scheduledFor, zone: zone, made: loggedAt ?? takenAt) }
-        set { (scheduledFor, zone) = (newValue, DayZone.current) }
-    }
+    var slot: Date { DayZone.slot(scheduledFor, zone: zone, made: loggedAt ?? takenAt) }
+
+    /// - Parameter zone: see `Medication.writesIn`.
+    func move(to slot: Date, in zone: String?) { (scheduledFor, self.zone) = DayZone.written(slot, in: zone) }
 
     /// How far a dose can be from its moment in another time zone, for reading enough of them.
     static let zones: TimeInterval = 2 * 86_400
@@ -173,10 +166,8 @@ final class DoseUndo {
     }
 
     /// As `DoseLog.slot`.
-    var slot: Date {
-        get { DayZone.slot(scheduledFor, zone: zone, made: at) }
-        set { (scheduledFor, zone) = (newValue, DayZone.current) }
-    }
+    var slot: Date { DayZone.slot(scheduledFor, zone: zone, made: at) }
+    func move(to slot: Date, in zone: String?) { (scheduledFor, self.zone) = DayZone.written(slot, in: zone) }
 }
 
 /// Puts `DoseRecords` and `DoseStock` to work on the stored records.
@@ -254,11 +245,19 @@ enum DoseSync {
         let marks = SyncLogic.difference(logs, \.mark, to: new.marks), times = SyncLogic.difference(undos, \.at, to: new.undos)
         for l in marks.drop { context.delete(l) }
         for u in times.drop { context.delete(u) }
+        guard !marks.add.isEmpty || !times.add.isEmpty else { return !(marks.drop.isEmpty && times.drop.isEmpty) }
+        let id = slot.med, med = (try? context.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == id })))?.first
         for m in marks.add {
-            context.insert(DoseLog(medicationID: slot.med, scheduledFor: slot.time, takenAt: m.takenAt, skipped: m.skipped, loggedAt: m.loggedAt))
+            let log = DoseLog(medicationID: id, scheduledFor: slot.time, takenAt: m.takenAt, skipped: m.skipped, loggedAt: m.loggedAt)
+            log.move(to: slot.time, in: med?.writesIn)
+            context.insert(log)
         }
-        for at in times.add { context.insert(DoseUndo(medicationID: slot.med, scheduledFor: slot.time, at: at)) }
-        return !(marks.drop.isEmpty && marks.add.isEmpty && times.drop.isEmpty && times.add.isEmpty)
+        for at in times.add {
+            let undo = DoseUndo(medicationID: id, scheduledFor: slot.time, at: at)
+            undo.move(to: slot.time, in: med?.writesIn)
+            context.insert(undo)
+        }
+        return true
     }
 
     /// The stock, and every dose of a medicine it may still follow.

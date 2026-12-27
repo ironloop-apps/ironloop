@@ -285,12 +285,12 @@ struct MedEditView: View {
         target.save(target.doseStock(logs, undos).retimed(moved), logs)
         for log in logs {
             guard let new = moved(log.slot) else { continue }
-            log.slot = new
+            log.move(to: new, in: target.writesIn)
             // It came off the stock under its old time; under the new one it must not again.
             if log.takenAt != nil { log.loggedAt = nil }
         }
         for undo in undos {
-            if let new = moved(undo.slot) { undo.slot = new }
+            if let new = moved(undo.slot) { undo.move(to: new, in: target.writesIn) }
         }
     }
 

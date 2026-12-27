@@ -45,6 +45,34 @@ enum DayZone {
         return (1...9).contains(off) && off == off.rounded() ? there.addingTimeInterval(off) : there
     }
 
+    /// How a record of the dose at `slot` is written: in the zone its medicine is in, so an older version of the app at
+    /// home finds the time it expects. Not when the clock skips that time there.
+    static func written(_ slot: Date, in zone: String?) -> (date: Date, zone: String) {
+        let date = there(slot, in: zone)
+        guard let zone, here(date, from: zone) == slot else { return (slot, current) }
+        return (date, zone)
+    }
+
+    /// A day here, for a record written in `zone`. Not known which: at 10:30 in Greenwich, when it is that same day from
+    /// Hawaii to New Zealand. The second tells it from a midnight elsewhere.
+    static func day(_ date: Date, in zone: String?) -> Date {
+        guard zone == nil else { return there(date, in: zone) }
+        var c = calendar(Calendar.current.timeZone).dateComponents([.year, .month, .day], from: date)
+        (c.hour, c.minute, c.second) = (10, 30, 1)
+        return calendar(.gmt).date(from: c) ?? date
+    }
+
+    static func isMidnight(_ date: Date, in zone: String) -> Bool {
+        TimeZone(identifier: zone).map { calendar($0).startOfDay(for: date) == date } ?? false
+    }
+
+    /// Where the start of a day was written, for a record in `zone`. An older version on another device writes its own
+    /// midnight into it.
+    static func zone(ofMidnight date: Date, in zone: String?) -> String? {
+        guard let zone, !isMidnight(date, in: zone) else { return zone }
+        return [current, home].compactMap { $0 }.first { isMidnight(date, in: $0) } ?? zone
+    }
+
     /// Reads what `noted` wrote, on any phone.
     static func readNote(_ date: Date, zone: String?, made: Date?, to here: TimeZone = Calendar.current.timeZone) -> Date {
         let seconds = Int(date.timeIntervalSince1970.rounded()) % 60
@@ -79,6 +107,8 @@ enum DayZone {
         if let made, made.timeIntervalSince1970 > UserDefaults.standard.double(forKey: sinceKey) { return nil }
         return zone
     }
+
+    static var home: String? { remembered(before: nil) }
 
     static func remember(_ zone: String, now: Date = .now) {
         UserDefaults.standard.set(zone, forKey: zoneKey)

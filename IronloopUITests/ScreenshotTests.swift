@@ -370,6 +370,14 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         snap("21-meds-scrolled")
         app.swipeDown()
+        // The time of one that is taken can be set right.
+        let time = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'dose.time.'")).firstMatch
+        if time.waitForExistence(timeout: 2), time.isHittable {
+            time.tap()
+            XCTAssertTrue(app.buttons["dose.time.save"].waitForExistence(timeout: 3), "no way to set the time")
+            snap("21b-meds-time")
+            tap("dose.time.save")
+        }
         tap("meds.add")
         snap("22-med-new")
         let name = app.textFields["med.name"]

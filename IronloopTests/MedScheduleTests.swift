@@ -161,4 +161,38 @@ final class MedCourseTests: XCTestCase {
         XCTAssertTrue(MedLogic.canClose(end: last, now: cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 2, minute: 1))!, calendar: cal))
         XCTAssertFalse(MedLogic.canClose(end: nil, now: .now, calendar: cal))
     }
+
+    func testATakenTimeIsOnTheDayItWasTaken() {
+        let cal = Calendar.current
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            cal.date(from: DateComponents(year: 2026, month: 1, day: day, hour: hour, minute: minute))!
+        }
+        func taken(_ hour: Int, _ minute: Int, dose: Date, now: Date) -> Date {
+            // The picker's day says nothing.
+            MedLogic.takenTime(like: at(20, hour, minute), dose: dose, now: now)
+        }
+        XCTAssertEqual(taken(9, 10, dose: at(11, 9), now: at(11, 14)), at(11, 9, 10))
+        XCTAssertEqual(taken(0, 20, dose: at(10, 22), now: at(11, 0, 30)), at(11, 0, 20), "after midnight")
+        XCTAssertEqual(taken(23, 50, dose: at(10, 22), now: at(11, 0, 30)), at(10, 23, 50))
+        XCTAssertEqual(taken(10, 0, dose: at(10, 9), now: at(11, 14)), at(10, 10), "yesterday's, not today at that time")
+        XCTAssertEqual(taken(18, 0, dose: at(11, 9), now: at(11, 14)), at(11, 14), "never later than now")
+        XCTAssertEqual(taken(22, 5, dose: at(11, 9), now: at(11, 23)), at(11, 22, 5), "very late, not the evening before")
+        XCTAssertEqual(taken(23, 0, dose: at(11, 6), now: at(11, 23, 30)), at(11, 23))
+        XCTAssertEqual(taken(23, 50, dose: at(11, 0, 30), now: at(11, 8)), at(10, 23, 50), "a little early, before midnight")
+        XCTAssertEqual(taken(13, 0, dose: at(11, 22), now: at(11, 23)), at(11, 13), "long before its time")
+    }
+
+    func testYesterdaysDosesCanStillBeTicked() {
+        let cal = Calendar.current
+        func at(_ day: Int, _ hour: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 1, day: day, hour: hour))! }
+        let schedule = MedSchedule(times: [540, 1380], weekdays: [], start: at(1, 0), end: nil)
+        func list(_ marked: [Date] = [], added: Date? = nil, now: Date) -> [Date] {
+            MedLogic.yesterday(schedule, addedAt: added ?? at(1, 0), marked: marked, now: now)
+        }
+        XCTAssertEqual(list(now: at(11, 8)), [at(10, 9), at(10, 23)])
+        XCTAssertEqual(list(now: at(11, 0)), [at(10, 9)], "last night's is still on today's list")
+        XCTAssertEqual(list([at(10, 9), at(11, 9)], now: at(11, 12)), [at(10, 9), at(10, 23)])
+        XCTAssertEqual(list([at(10, 8)], now: at(11, 12)), [], "its times were changed since")
+        XCTAssertEqual(list(added: at(10, 12), now: at(11, 12)), [at(10, 23)], "not from before it was added")
+    }
 }

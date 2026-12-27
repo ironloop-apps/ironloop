@@ -135,6 +135,29 @@ enum MedLogic {
             .filter { $0 >= addedAt.addingTimeInterval(-60) }
     }
 
+    /// Yesterday's doses that are off today's list, for one you took and forgot to tick. `marked`: those of this
+    /// medicine that are. One at another time than its doses: its times were changed since, so there is no telling.
+    static func yesterday(_ schedule: MedSchedule, addedAt: Date, marked: [Date], now: Date, calendar: Calendar = .current) -> [Date] {
+        guard let day = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)) else { return [] }
+        let doses = schedule.doses(on: day, calendar: calendar)
+        guard marked.allSatisfy({ !calendar.isDate($0, inSameDayAs: day) || doses.contains($0) }) else { return [] }
+        return doses.filter { DoseWindow.isMissed($0, at: now) && $0 >= addedAt.addingTimeInterval(-60) }
+    }
+
+    /// When a dose was taken, from a picker that shows only the time: the first such time from a while before the dose
+    /// on. So a morning one can be from late that evening, last night's from after midnight, and none from later than now.
+    static func takenTime(like picked: Date, dose: Date, now: Date, calendar: Calendar = .current) -> Date {
+        let c = calendar.dateComponents([.hour, .minute], from: picked), minutes = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        let day = calendar.startOfDay(for: dose)
+        let early = min(8 * 3600, max(dose.timeIntervalSince(day), 2 * 3600))
+        let times = (-1...1).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: day).flatMap { calendar.clock(minutes, on: $0) }
+        }
+        if let first = times.first(where: { $0 >= dose.addingTimeInterval(-early) }), first <= now { return first }
+        // Not there yet: then it was taken long before its time, that same day.
+        return times.last { $0 <= now && calendar.isDate($0, inSameDayAs: dose) } ?? now
+    }
+
     struct Marked: Equatable {
         var name: String
         var time: Date

@@ -13,14 +13,26 @@ struct DoseItem: Identifiable {
     }
 }
 
+/// A dose whose time is being set. Values only: its record is replaced as soon as that is saved.
+private struct TakenTime: Identifiable {
+    let med: Medication
+    let slot: Date
+    /// When it was taken by what is noted now; nil when it isn't ticked.
+    let taken: Date?
+    var id: String { "\(med.id)-\(slot.timeIntervalSince1970)" }
+}
+
 struct MedsView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Query(sort: \Medication.name) private var meds: [Medication]
     @Query private var logs: [DoseLog]
     @Query private var undos: [DoseUndo]
     @State private var editing: Medication?
     @State private var adding = false
     @State private var restocking: Medication?
+    @State private var timing: TakenTime?
+    @State private var showYesterday = false
     @State private var isFront = false
     @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
 
@@ -34,6 +46,18 @@ struct MedsView: View {
         return active.flatMap { med in
             MedLogic.listed(med.schedule, addedAt: med.createdAt, now: now).map { t in
                 DoseItem(med: med, time: t, log: DoseLog.counting(recent.filter { $0.medicationID == med.id && $0.slot == t }))
+            }
+        }
+        .sorted { $0.time < $1.time }
+    }
+
+    private func yesterday(now: Date) -> [DoseItem] {
+        let today = Calendar.current.startOfDay(for: now), from = today.addingTimeInterval(-86_400 - 7200)
+        let recent = DoseLog.standing(logs.filter { $0.scheduledFor >= from.addingTimeInterval(-DoseLog.zones) && $0.slot >= from && $0.slot < today }, undos)
+        return active.flatMap { med in
+            let mine = recent.filter { $0.medicationID == med.id }
+            return MedLogic.yesterday(med.schedule, addedAt: med.createdAt, marked: mine.map(\.slot), now: now).map { t in
+                DoseItem(med: med, time: t, log: DoseLog.counting(mine.filter { $0.slot == t }))
             }
         }
         .sorted { $0.time < $1.time }
@@ -72,6 +96,7 @@ struct MedsView: View {
                             }
                         }
                         doseList(now: ctx.date)
+                        yesterdayList(now: ctx.date)
                     }
                     medicineList
                 }
@@ -99,13 +124,14 @@ struct MedsView: View {
         }
         .sheet(item: $restocking) { med in
             RestockView(med: med)
-                .presentationDetents([.height(260)])
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(260)])
         }
+        .sheet(item: $timing) { TakenTimeView(dose: $0) }
         .onAppear { isFront = true }
         .onDisappear { isFront = false }
         .focusedSceneValue(
             \.newItemAction,
-            isFront && !adding && editing == nil && restocking == nil
+            isFront && !adding && editing == nil && restocking == nil && timing == nil
                 ? CommandAction(title: "New medicine") { adding = true }
                 : nil
         )
@@ -137,7 +163,8 @@ struct MedsView: View {
         let items = all.filter { Calendar.current.isDate($0.time, inSameDayAs: now) }
         let taken = items.filter { if case .taken = $0.state(now: now) { return true }; return false }.count
         let next = all.first { [.due, .upcoming].contains($0.state(now: now)) }
-        return HStack(spacing: 18) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(spacing: 18))
+        return layout {
             ZStack {
                 Circle().stroke(.white.opacity(0.25), lineWidth: 9)
                 Circle()
@@ -145,6 +172,7 @@ struct MedsView: View {
                     .stroke(.white, style: StrokeStyle(lineWidth: 9, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text("\(taken)/\(items.count)").font(.headline.monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.4).padding(12)
             }
             .frame(width: 74, height: 74)
             VStack(alignment: .leading, spacing: 4) {
@@ -178,8 +206,8 @@ struct MedsView: View {
                     Text("\(items.count - taken) not taken").font(.title2.bold())
                 }
             }
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.white)
         .padding(22)
         .background(
@@ -220,39 +248,71 @@ struct MedsView: View {
                 Text("No doses scheduled today.").foregroundStyle(.secondary)
             }
             ForEach(items) { item in
-                let state = item.state(now: now)
-                let isTaken: Bool = if case .taken = state { true } else { false }
-                DoseRow(item: item, state: state, lastNight: item.time < Calendar.current.startOfDay(for: now), tint: tint) { action in
-                    apply(action, to: item)
-                }
-                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                // Never by one long swipe, on either side: scrolling with a slanting thumb would mark a dose.
-                .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                    if isTaken {
-                        Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                            .tint(.secondary)
-                    } else {
-                        Button { apply(.take, to: item) } label: { Label("Taken", systemImage: "checkmark") }
-                            .tint(tint)
-                    }
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    if isTaken {
-                        EmptyView()
-                    } else if state == .skipped {
-                        Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                            .tint(.secondary)
-                    } else {
-                        Button { apply(.skip, to: item) } label: { Label("Skip", systemImage: "forward") }
-                            .tint(.orange)
-                    }
-                }
+                row(item, now: now, day: item.time < Calendar.current.startOfDay(for: now) ? "Last night" : nil)
             }
         } header: {
             Text("Schedule").font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
         }
+    }
+
+    /// For one you took and forgot to tick, folded away. Gone once all of them are marked, but not under your finger.
+    @ViewBuilder
+    private func yesterdayList(now: Date) -> some View {
+        let items = yesterday(now: now)
+        if !items.isEmpty, showYesterday || items.contains(where: { $0.log == nil }) {
+            Section {
+                Button { withAnimation { showYesterday.toggle() } } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Yesterday").font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                            Text("Took one and forgot to tick it?").font(.footnote).foregroundStyle(Color.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(showYesterday ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showYesterday ? "Open" : "Closed")
+                .accessibilityIdentifier("meds.yesterday")
+                if showYesterday {
+                    ForEach(items) { row($0, now: now, day: "Yesterday") }
+                }
+            }
+        }
+    }
+
+    private func row(_ item: DoseItem, now: Date, day: String?) -> some View {
+        let state = item.state(now: now)
+        let isTaken: Bool = if case .taken = state { true } else { false }
+        return DoseRow(item: item, state: state, day: day, tint: tint) { apply($0, to: item) }
+            .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            // Never by one long swipe, on either side: scrolling with a slanting thumb would mark a dose.
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                if isTaken {
+                    Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                        .tint(.secondary)
+                } else {
+                    Button { apply(.take, to: item) } label: { Label("Taken", systemImage: "checkmark") }
+                        .tint(tint)
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if isTaken {
+                    EmptyView()
+                } else if state == .skipped {
+                    Button { apply(.undo, to: item) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                        .tint(.secondary)
+                } else {
+                    Button { apply(.skip, to: item) } label: { Label("Skip", systemImage: "forward") }
+                        .tint(.orange)
+                }
+            }
     }
 
     private var medicineList: some View {
@@ -301,28 +361,39 @@ struct MedsView: View {
 
     // MARK: Actions
 
-    enum DoseAction { case take, skip, undo }
+    enum DoseAction { case take, skip, undo, time }
 
     private func apply(_ action: DoseAction, to item: DoseItem) {
-        let a: MedActions.Action = switch action {
+        let a: MedActions.Action? = switch action {
         case .take: .take
         case .skip: .skip
         case .undo: .undo
+        case .time: nil
         }
-        MedActions.apply(a, med: item.med, scheduled: item.time, context: context)
+        guard let a else {
+            timing = TakenTime(med: item.med, slot: item.time, taken: item.log?.takenAt)
+            return
+        }
+        // Yesterday's wasn't taken just now.
+        let past = item.time < Calendar.current.startOfDay(for: .now) && DoseWindow.isMissed(item.time, at: .now)
+        MedActions.apply(a, med: item.med, scheduled: item.time, takenAt: past ? item.time : nil, context: context)
     }
 }
 
 private struct DoseRow: View {
     let item: DoseItem
     let state: DoseState
-    let lastNight: Bool
+    /// "Last night", when it isn't today's.
+    let day: String?
     let tint: Color
     let onAction: (MedsView.DoseAction) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 14) {
-            VStack(spacing: 2) {
+        let big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+        layout {
+            VStack(alignment: big ? .leading : .center, spacing: 2) {
                 Text(Self.clock.string(from: item.time))
                     .font(.headline.monospacedDigit())
                     .lineLimit(1)
@@ -333,12 +404,16 @@ private struct DoseRow: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 58)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.med.name).font(.body.weight(.semibold))
-                Text(lastNight ? "Last night · \(detail)" : detail).font(.footnote).foregroundStyle(statusColor)
+            .frame(width: big ? nil : 58)
+            if isTaken {
+                // Ticked later than you took it: the time is one tap away.
+                Button { onAction(.time) } label: { words(editable: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Change when you took it")
+                    .accessibilityIdentifier("dose.time.\(item.med.name)")
+            } else {
+                words(editable: false)
             }
-            Spacer(minLength: 0)
             Button {
                 onAction(isTaken ? .undo : .take)
             } label: {
@@ -360,15 +435,31 @@ private struct DoseRow: View {
         }
         .contextMenu {
             if isTaken {
+                Button("Change the time", systemImage: "clock") { onAction(.time) }
                 Button("Undo", systemImage: "arrow.uturn.backward") { onAction(.undo) }
             } else if state == .skipped {
                 Button("Undo", systemImage: "arrow.uturn.backward") { onAction(.undo) }
                 Button("Taken", systemImage: "checkmark") { onAction(.take) }
             } else {
                 Button("Taken", systemImage: "checkmark") { onAction(.take) }
+                if state != .upcoming { Button("Taken earlier", systemImage: "clock") { onAction(.time) } }
                 Button("Skip this dose", systemImage: "forward") { onAction(.skip) }
             }
         }
+    }
+
+    private func words(editable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.med.name).font(.body.weight(.semibold))
+            HStack(spacing: 5) {
+                Text(day.map { "\($0) · \(detail)" } ?? detail)
+                if editable { Image(systemName: "pencil").imageScale(.small).accessibilityHidden(true) }
+            }
+            .font(.footnote)
+            .foregroundStyle(statusColor)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private var isTaken: Bool { if case .taken = state { return true }; return false }
@@ -411,6 +502,75 @@ private struct DoseRow: View {
         case .due: .orange
         case .upcoming: .secondary
         }
+    }
+}
+
+/// When a dose was really taken, if that wasn't when it was ticked.
+private struct TakenTimeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    let dose: TakenTime
+    @State private var picked: Date
+    @State private var saving = false
+
+    init(dose: TakenTime) {
+        self.dose = dose
+        _picked = State(initialValue: dose.taken ?? min(dose.slot, .now))
+    }
+
+    private var time: Date {
+        // As it was, until you turn the wheel.
+        if let taken = dose.taken, picked == taken { return taken }
+        return MedLogic.takenTime(like: picked, dose: dose.slot, now: .now)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 8) {
+                DatePicker("Taken at", selection: $picked, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+                // The wheel knows no day: last night's can be from before midnight or after.
+                Text(time.formatted(.dateTime.weekday(.wide).hour().minute()))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("dose.takenAt")
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
+            .frame(maxWidth: .infinity)
+            .navigationTitle("When did you take it?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.shortcut(.cancelAction, when: true)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .shortcut(.save, when: true)
+                        .accessibilityIdentifier("dose.time.save")
+                }
+            }
+        }
+        .tint(Module.meds.tint)
+        .presentationDetents([.medium])
+        .countsAsModal()
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        defer { dismiss() }
+        // Deleted on another device meanwhile.
+        guard let med = context.still(dose.med) else { return }
+        guard let taken = dose.taken else {
+            MedActions.apply(.take, med: med, scheduled: dose.slot, takenAt: time, context: context)
+            return
+        }
+        // Left as it was, it keeps its seconds too.
+        guard !Calendar.current.isDate(time, equalTo: taken, toGranularity: .minute) else { return }
+        MedActions.takenAgain(time, med: med, scheduled: dose.slot, context: context)
     }
 }
 

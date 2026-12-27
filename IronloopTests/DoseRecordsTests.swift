@@ -388,6 +388,20 @@ final class DoseRecordsTests: XCTestCase {
         }
     }
 
+    /// Only the time of a taken dose set right: nothing comes off the stock again, and the other device follows.
+    func testATakenTimeSetRight() {
+        var phone = Device(), pad = Device()
+        phone.tap(.take, 5)
+        Self.sync(&phone, &pad, last: phone)
+        let before = phone.records, right = before.takenAgain(Self.at(1), now: Self.at(8))
+        phone.stock = phone.stock.moved(at: Self.slot, from: before, to: right, others: [:], units: 1, since: Self.since)
+        phone.write(right)
+        XCTAssertEqual(phone.stock.left, 9)
+        Self.sync(&phone, &pad, last: phone)
+        XCTAssertEqual(pad.records.current?.takenAt, Self.at(1))
+        XCTAssertEqual(pad.stock.left, 9)
+    }
+
     func testSkipFromAnOldVersionStands() {
         XCTAssertTrue(DoseMark(skipped: true).stands(undone: Self.at(0)))
         XCTAssertFalse(DoseMark().stands(undone: Self.at(0)))

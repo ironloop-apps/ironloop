@@ -62,31 +62,31 @@ enum ServerConfig {
     }
 }
 
-/// Whether every record in a database file can be read. SwiftData opens one that is damaged further in, and only fails
-/// once it gets there.
+/// Whether a database file is whole: every table and every index. SwiftData opens one that is damaged further in, and
+/// only fails once it gets there.
 enum StoreCheck {
     struct Damaged: Error {}
+
+    /// Off the main thread: it reads the whole file. Stops when its task is cancelled.
+    static func check(_ file: URL) async throws {
+        let whole = readable(file)
+        // Stopped halfway it says no as well, and that isn't damage.
+        try Task.checkCancellation()
+        guard whole else { throw Damaged() }
+    }
 
     static func readable(_ file: URL) -> Bool {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         // Nobody else has this copy open: read as it is, with no log made beside it.
         guard sqlite3_open_v2(file.absoluteString + "?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { return false }
-        func rows(_ sql: String, _ each: (OpaquePointer) -> Void = { _ in }) -> Bool {
-            var s: OpaquePointer?
-            defer { sqlite3_finalize(s) }
-            guard sqlite3_prepare_v2(db, sql, -1, &s, nil) == SQLITE_OK, let s else { return false }
-            while true {
-                switch sqlite3_step(s) {
-                case SQLITE_ROW: each(s)
-                case SQLITE_DONE: return true
-                default: return false
-                }
-            }
-        }
-        var tables: [String] = []
-        guard rows("SELECT name FROM sqlite_master WHERE type = 'table'", { if let t = sqlite3_column_text($0, 0) { tables.append(String(cString: t)) } }) else { return false }
-        return tables.allSatisfy { rows("SELECT * FROM \"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"") }
+        sqlite3_progress_handler(db, 10_000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        var s: OpaquePointer?
+        defer { sqlite3_finalize(s) }
+        guard sqlite3_prepare_v2(db, "PRAGMA quick_check", -1, &s, nil) == SQLITE_OK else { return false }
+        // One row that says "ok", or one for each thing that is wrong.
+        guard sqlite3_step(s) == SQLITE_ROW, let said = sqlite3_column_text(s, 0), String(cString: said) == "ok" else { return false }
+        return sqlite3_step(s) == SQLITE_DONE
     }
 }
 
@@ -215,6 +215,8 @@ final class BackupManager: ObservableObject {
             message = Self.finishing ? Self.finishingText : "A restore is waiting. Swipe Ironloop away in the app switcher and open it again, or cancel the restore below."
             return
         }
+        // One at a time: a restore beside it would change the key under it.
+        guard !running else { return }
         guard var req = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else {
             message = "Set the server address first."
             return
@@ -223,7 +225,11 @@ final class BackupManager: ObservableObject {
         defer { running = false }
         do {
             let k = try key()
-            let sealed = try VaultCrypto.seal(BackupArchive.pack(try collect()), key: k)
+            let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
+            defer { try? FileManager.default.removeItem(at: snapshot) }
+            // The records and what belongs to them in one go, so that they fit; what takes long comes after.
+            try snapshotDatabase(to: snapshot)
+            let sealed = try await Self.sealed(snapshot, with: try collect(), key: k)
             req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             let (_, resp) = try await URLSession.shared.upload(for: req, from: sealed)
             guard (resp as? HTTPURLResponse)?.statusCode == 201 else { throw URLError(.badServerResponse) }
@@ -241,9 +247,19 @@ final class BackupManager: ObservableObject {
         }
     }
 
+    /// The whole backup, ready to send, or nothing: a damaged copy of the records, or running out of time, throws.
+    /// Not on the main thread.
+    private nonisolated static func sealed(_ snapshot: URL, with rest: [(path: String, data: Data)], key: SymmetricKey) async throws -> Data {
+        try await StoreCheck.check(snapshot)
+        let records = (path: "db/default.store", data: try Data(contentsOf: snapshot))
+        let sealed = try VaultCrypto.seal(BackupArchive.pack([records] + rest), key: key)
+        try Task.checkCancellation()
+        return sealed
+    }
+
+    /// All but the records.
     private func collect() throws -> [(path: String, data: Data)] {
         var files: [(String, Data)] = []
-        files.append(("db/default.store", try snapshotDatabase()))
         if let settings = BackupSettings.collect(UserDefaults.standard.dictionaryRepresentation()) { files.append((BackupSettings.path, settings)) }
         let external = storeFolder.appendingPathComponent(RestoreSwap.externalDataPath, isDirectory: true)
         if let names = try? FileManager.default.contentsOfDirectory(atPath: external.path) {
@@ -262,15 +278,11 @@ final class BackupManager: ObservableObject {
     }
 
     /// Consistent copy of the SwiftData SQLite store via SQLite's online backup API.
-    private func snapshotDatabase() throws -> Data {
+    private func snapshotDatabase(to dst: URL) throws {
         let src = AppStore.storeURL
         // a backup without the records would still look like a good one
         guard FileManager.default.fileExists(atPath: src.path) else { throw CocoaError(.fileNoSuchFile) }
-        let dst = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
-        defer { try? FileManager.default.removeItem(at: dst) }
         try Self.copyDatabase(src, to: dst)
-        guard StoreCheck.readable(dst) else { throw StoreCheck.Damaged() }
-        return try Data(contentsOf: dst)
     }
 
     static func copyDatabase(_ src: URL, to dst: URL) throws {
@@ -298,6 +310,10 @@ final class BackupManager: ObservableObject {
         }
         guard !Self.halfway else {
             message = Self.halfwayText
+            return false
+        }
+        guard !running else {
+            message = "A backup is just being made. Try again in a moment."
             return false
         }
         running = true
@@ -334,7 +350,7 @@ final class BackupManager: ObservableObject {
                 try f.data.write(to: url, options: f.path.hasPrefix("vault/") ? .completeFileProtection : .completeFileProtectionUntilFirstUserAuthentication)
             }
             // It would open, and this phone's own data would be let go for it.
-            guard StoreCheck.readable(staging.appendingPathComponent("db/default.store")) else { throw StoreCheck.Damaged() }
+            try await StoreCheck.check(staging.appendingPathComponent("db/default.store"))
             try Data(Self.keyID(k).utf8).write(to: staging.appendingPathComponent(RestoreSwap.keyIDPath),
                                                options: .completeFileProtectionUntilFirstUserAuthentication)
             // so that it can still be cancelled

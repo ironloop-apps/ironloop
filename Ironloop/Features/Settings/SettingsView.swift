@@ -76,6 +76,8 @@ struct SettingsView: View {
                 Toggle("Reminders on this device", isOn: $remindersHere)
                     .accessibilityIdentifier("settings.remindersHere")
                     .onChange(of: remindersHere) {
+                        // Turned off once more: Meds and Capture say so again.
+                        UserDefaults.standard.removeObject(forKey: DeviceSettings.remindersNoteKey)
                         Reminders.refreshAll(context: context)
                         Task { await DueCalendar.sync(context: context, ask: false) }
                     }
@@ -306,6 +308,8 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        // It opens every backup, the vault's too: whoever picks this up later is asked again.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in showCode = false }
         .navigationDestination(for: SettingsRoute.self) { _ in
             HomeTilesView(hiddenRaw: $hiddenRaw)
         }

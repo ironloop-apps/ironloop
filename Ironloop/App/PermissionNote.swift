@@ -102,8 +102,8 @@ struct RemindersOffNote: View {
     var stays = false
 
     @AppStorage(DeviceSettings.remindersKey) private var remindersHere = DeviceSettings.defaultRemindersHere
-    /// Read once is enough: the switch is in Settings.
-    @AppStorage("device.remindersNoteRead") private var read = false
+    /// Read once is enough, until they are turned off again: the switch is in Settings.
+    @AppStorage(DeviceSettings.remindersNoteKey) private var read = false
     @Environment(\.modelContext) private var context
 
     var body: some View {

@@ -131,6 +131,13 @@ final class CloudSync: ObservableObject {
 /// see `SyncLogic.tidiesHere`.
 @MainActor
 enum SyncTidy {
+    /// What was looked through to the end without telling where home is.
+    private struct Searched: Equatable {
+        let zone: String, last: Date, ticks: Int, doses: Int
+    }
+    /// Until the app starts again, or one of those numbers changes: it reads thousands, and this runs all the time.
+    private static var inVain: Searched?
+
     /// Which time zone records from before they kept one were made in: this one, while you are at home. See `DayZone`.
     private static func learnZone(_ context: ModelContext) {
         // Learnt from less than all of them, before iCloud had brought the rest, it can still turn out to be this one.
@@ -161,9 +168,16 @@ enum SyncTidy {
         let first = ticks(.forward, 30)
         guard first.isEmpty ? DayZone.fits(doses: timed(doses(.forward, 30)), days: []) : DayZone.fits(doses: [], days: first) else { return }
         if !DayZone.fits(doses: timed(old), days: days(300)) {
+            let searched = Searched(zone: DayZone.current, last: last,
+                                    ticks: (try? context.fetchCount(FetchDescriptor<HabitCheck>(predicate: #Predicate { $0.day <= last }))) ?? 0,
+                                    doses: (try? context.fetchCount(FetchDescriptor<DoseLog>(predicate: #Predicate { $0.zone == nil }))) ?? 0)
+            guard searched != inVain else { return }
             // Just back from that trip: then all of them tell.
             old = doses(.reverse, 3000)
-            guard DayZone.fits(doses: timed(old), days: days(3000)) else { return }
+            guard DayZone.fits(doses: timed(old), days: days(3000)) else {
+                inVain = searched
+                return
+            }
         }
         DayZone.remember(DayZone.current)
     }
@@ -283,6 +297,8 @@ extension ModelContext {
 @MainActor
 enum DeviceSettings {
     static let remindersKey = "device.reminders"
+    /// The note that they are off was put away, for as long as they stay off.
+    static let remindersNoteKey = "device.remindersNoteRead"
 
     /// Whether this device sends reminders and writes bill events to the calendar. On for an
     /// iPhone, off for an iPad, so alerts don't come twice.

@@ -40,7 +40,7 @@ struct MealView: View {
                     RewriteRecipeButton(recipe: r, dish: meal.title, people: max(1, meal.servings)) { new in
                         guard meal.modelContext != nil, !meal.isDeleted else { return }
                         meal.recipeID = new.id
-                        meal.minutes = new.minutes
+                        meal.minutes = new.minutes ?? meal.minutes
                         try? context.save()
                         written = new
                     }
@@ -185,7 +185,7 @@ struct MealView: View {
             recipe.notes = RecipeLogic.notes("Written by Claude for \"\(dish)\". Check it reads right before you cook.", tips: r.tips)
             context.insert(recipe)
             meal.recipeID = recipe.id
-            meal.minutes = recipe.minutes
+            meal.minutes = recipe.minutes ?? meal.minutes
             try? context.save()
             written = recipe
         } catch {
@@ -263,6 +263,8 @@ struct MealProfileSheet: View {
                 Section {
                     WrapLayout(spacing: 8) {
                         ForEach(Kitchen.choices, id: \.name) { c in chip(c.name, c.symbol) }
+                        // From a later version of the app on your other device.
+                        ForEach(Kitchen.others(than: initial?.kitchen ?? []), id: \.self) { chip($0, "frying.pan") }
                     }
                     .padding(.vertical, 4)
                     TextField("Cast iron tawa, half an hour at most on weekdays…", text: $kitchenNotes, axis: .vertical)

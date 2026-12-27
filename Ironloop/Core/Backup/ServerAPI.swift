@@ -217,15 +217,28 @@ enum ServerAPI {
         try await post("v1/scan/body", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 90, kind: .bodyReading)
     }
 
+    /// A time in an answer. One that comes as 22.5 or "25" doesn't cost the whole answer, and nothing takes days.
+    @propertyWrapper
+    struct Minutes: Decodable, Equatable, Hashable {
+        var wrappedValue: Int?
+        init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            let n = (try? c.decode(Double.self)) ?? (try? c.decode(String.self)).flatMap(Double.init)
+            wrappedValue = n.flatMap { $0.isFinite && $0 > 0 && $0 <= 1440 ? Int($0.rounded()) : nil }
+        }
+    }
+
     struct RecipeScan: Decodable {
         var title: String
         var servings: Int?
-        var minutes: Int?
+        @Minutes var minutes: Int? = nil
         var ingredients: [RecipeIngredient]
         var steps: [RecipeStep]
         var unreadable: Bool
         // Only from a recipe Claude writes, not from one it reads.
-        var active_minutes: Int?
+        @Minutes var active_minutes: Int? = nil
         var ahead: String?
         var tips: [String]?
     }
@@ -273,7 +286,7 @@ enum ServerAPI {
         var recipe_id: String
         var caution: String
         /// Nil from an older server, and for food that is ordered.
-        var minutes: Int?
+        @Minutes var minutes: Int? = nil
         /// "Soak the chickpeas 8 hours"
         var ahead: String?
     }
@@ -305,7 +318,7 @@ enum ServerAPI {
         var recipe_id: String
         var caution: String
         var ingredients: [Ingredient]
-        var minutes: Int?
+        @Minutes var minutes: Int? = nil
         var ahead: String?
     }
 
@@ -476,5 +489,12 @@ enum ServerAPI {
         case 404, 405: throw Failure.notThere
         default: throw Failure.oddAnswer
         }
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Left out by an older server.
+    func decode(_ type: ServerAPI.Minutes.Type, forKey key: Key) throws -> ServerAPI.Minutes {
+        try decodeIfPresent(type, forKey: key) ?? .init(wrappedValue: nil)
     }
 }

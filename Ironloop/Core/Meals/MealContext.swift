@@ -29,6 +29,7 @@ enum MealContext {
             "recipes": all(FetchDescriptor<Recipe>(sortBy: [SortDescriptor(\.title)])).prefix(80).map { r -> [String: Any] in
                 var d: [String: Any] = ["id": r.id.uuidString, "title": r.title, "favourite": r.favourite]
                 if let m = r.minutes { d["minutes"] = m }
+                if !r.ahead.isEmpty { d["ahead"] = r.ahead }
                 d["main_ingredients"] = r.ingredients.prefix(8).map(\.name)
                 return d
             },
@@ -47,7 +48,7 @@ enum MealContext {
             out["dislikes"] = p.dislikes
             out["people"] = p.people
             out["kitchen"] = p.kitchenRaw
-            out["kitchen_notes"] = p.kitchenNotes
+            out["kitchen_notes"] = String(p.kitchenNotes.prefix(500))
             var t: [String: Any] = [:]
             if let k = p.kcalTarget { t["kcal"] = k }
             if let g = p.proteinTarget { t["protein_g"] = g }
@@ -107,12 +108,22 @@ enum MealActions {
               places.contains(where: { $0.slot == slot && Calendar.current.isDate($0.day, inSameDayAs: day) }) else { return nil }
         let m = Meal(title: p.title, slot: slot, date: MealLogic.time(slot: slot, day: day), eaten: false)
         m.nutrition = .read(kcal: p.kcal, protein: p.protein_g)
-        m.minutes = p.minutes
         m.notes = [p.ahead ?? "", p.note, p.caution].filter { !$0.isEmpty }.joined(separator: "\n")
         m.servings = max(1, people)
-        m.recipeID = recipes.first { $0.id.uuidString.caseInsensitiveCompare(p.recipe_id) == .orderedSame }?.id
+        let recipe = recipes.first { $0.id.uuidString.caseInsensitiveCompare(p.recipe_id) == .orderedSame }
+        m.recipeID = recipe?.id
+        m.minutes = recipe?.minutes ?? p.minutes
         m.ingredients = p.ingredients.map { MealIngredient(name: $0.name, quantity: $0.quantity, unit: $0.unit) }
         return m
+    }
+
+    /// The recipe takes another time now: so do the meals still planned with it.
+    static func retime(_ recipe: Recipe, context: ModelContext) {
+        guard let minutes = recipe.minutes else { return }
+        let id: UUID? = recipe.id
+        for m in (try? context.fetch(FetchDescriptor<Meal>(predicate: #Predicate { $0.recipeID == id && !$0.eaten }))) ?? [] where m.minutes != minutes {
+            m.minutes = minutes
+        }
     }
 
     /// What Claude wrote or read, put into a recipe.

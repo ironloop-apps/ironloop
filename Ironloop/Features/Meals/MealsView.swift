@@ -302,7 +302,7 @@ struct MealsView: View {
             IconBadge(symbol: symbol, tint: tint, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                Text(sub).font(.footnote).foregroundStyle(.secondary)
+                Text(sub).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(2)
             }
             Spacer()
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)

@@ -120,6 +120,7 @@ struct AlterRecipeSheet: View {
                     Label(was.isEmpty || was == time ? time : "\(time), was \(was)", systemImage: "clock").font(.subheadline)
                         .accessibilityIdentifier("alter.time")
                 }
+                if let ahead = r.ahead, !ahead.isEmpty { Label(ahead, systemImage: "hourglass").font(.subheadline) }
             }
         }
         Section {
@@ -212,9 +213,11 @@ struct AlterRecipeSheet: View {
 
     private func fill(_ target: Recipe, with r: ServerAPI.RecipeScan) {
         target.servings = max(1, r.servings ?? servings)
-        let before = recipe.minutes
+        let was = (minutes: recipe.minutes, active: recipe.activeMinutes, ahead: recipe.ahead)
         MealActions.fill(target, from: r)
-        target.minutes = r.minutes ?? before
+        target.minutes = r.minutes ?? was.minutes
+        // From an older server, which says neither.
+        if r.active_minutes == nil, r.ahead == nil { (target.activeMinutes, target.ahead) = (was.active, was.ahead) }
     }
 
     private func saveNew(_ r: ServerAPI.RecipeScan) {
@@ -231,6 +234,7 @@ struct AlterRecipeSheet: View {
     private func replace(_ r: ServerAPI.RecipeScan) {
         if !r.title.isEmpty { recipe.title = r.title }
         fill(recipe, with: r)
+        MealActions.retime(recipe, context: context)
         recipe.notes = ["Changed by Claude: \(applied).", recipe.notes].filter { !$0.isEmpty }.joined(separator: "\n")
         finish(recipe)
     }

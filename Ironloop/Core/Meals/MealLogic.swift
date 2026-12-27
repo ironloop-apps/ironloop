@@ -116,8 +116,11 @@ enum Kitchen {
     /// In the order they are shown, whatever order they were tapped in.
     static func sorted(_ picked: Set<String>) -> [String] {
         let known = choices.map(\.name)
-        return known.filter(picked.contains) + picked.subtracting(known).sorted()
+        return known.filter(picked.contains) + others(than: picked)
     }
+
+    /// Those of `picked` this version doesn't know.
+    static func others(than picked: Set<String>) -> [String] { picked.subtracting(choices.map(\.name)).sorted() }
 
     static func line(_ picked: [String], notes: String) -> String {
         let all = picked + (picked.isEmpty && !notes.isEmpty ? [notes] : [])

@@ -375,14 +375,14 @@ private struct PutAwayView: View {
                 .font(.subheadline)
             }
             ForEach(own) { d in
-                DinnerRow(title: d.title, line: line(minutes(of: d.id), ownLine(d)), isPlanned: planned[d.title] != nil, open: opener(d.id)) {
+                DinnerRow(title: d.title, line: line(minutes(of: d.id), ownLine(d)), ahead: recipes.first { $0.id == d.id }?.ahead ?? "", isPlanned: planned[d.title] != nil, open: opener(d.id)) {
                     toggle(d.title, recipe: d.id, minutes: minutes(of: d.id))
                 }
             }
             ForEach(Array(ideas.enumerated()), id: \.offset) { _, p in
                 let id = UUID(uuidString: p.recipe_id)
-                DinnerRow(title: p.title, line: line(p.minutes, p.why), caution: p.caution, isPlanned: planned[p.title] != nil, open: opener(id)) {
-                    toggle(p.title, recipe: id, kcal: p.kcal, protein: p.protein_g, minutes: p.minutes)
+                DinnerRow(title: p.title, line: line(p.minutes, p.why), ahead: p.ahead ?? "", caution: p.caution, isPlanned: planned[p.title] != nil, open: opener(id)) {
+                    toggle(p.title, recipe: id, kcal: p.kcal, protein: p.protein_g, minutes: p.minutes, notes: p.ahead ?? "")
                 }
             }
         }
@@ -404,11 +404,11 @@ private struct PutAwayView: View {
         d.missing.isEmpty ? "Everything is there" : "Check you have \(d.missing.formatted(.list(type: .and)))"
     }
 
-    private func toggle(_ title: String, recipe: UUID?, kcal: Double? = nil, protein: Double? = nil, minutes: Int? = nil) {
+    private func toggle(_ title: String, recipe: UUID?, kcal: Double? = nil, protein: Double? = nil, minutes: Int? = nil, notes: String = "") {
         if let id = planned.removeValue(forKey: title) {
             GroceryDoer.unplan(id, context: context)
         } else {
-            planned[title] = GroceryDoer.planTonight(title, recipe: recipe, kcal: kcal, protein: protein, minutes: minutes, context: context)
+            planned[title] = GroceryDoer.planTonight(title, recipe: recipe, kcal: kcal, protein: protein, minutes: minutes, notes: notes, context: context)
         }
     }
 
@@ -427,6 +427,7 @@ private struct PutAwayView: View {
 private struct DinnerRow: View {
     let title: String
     let line: String
+    var ahead = ""
     var caution = ""
     let isPlanned: Bool
     let open: (() -> Void)?
@@ -463,6 +464,7 @@ private struct DinnerRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
             Text(isPlanned ? "Planned for tonight, in Meals" : line).font(.footnote).foregroundStyle(Color.secondary)
+            if !ahead.isEmpty { Label(ahead, systemImage: "hourglass").font(.footnote).foregroundStyle(Color.secondary) }
             if !caution.isEmpty { Text(caution).font(.footnote).foregroundStyle(.orange) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

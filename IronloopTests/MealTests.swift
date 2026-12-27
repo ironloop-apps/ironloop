@@ -198,6 +198,10 @@ final class MealTests: XCTestCase {
         let new = #"{"title":"Dal","servings":2,"minutes":95,"active_minutes":40,"ahead":"Soak it.","ingredients":[],"steps":[],"tips":["Salt last."],"unreadable":false}"#
         let r = try JSONDecoder().decode(ServerAPI.RecipeScan.self, from: Data(new.utf8))
         XCTAssertEqual(r.active_minutes, 40)
+        for (said, read) in [("22.5", 23), ("\"25\"", 25), ("null", nil), ("0", nil), ("9000", nil), ("\"soon\"", nil)] as [(String, Int?)] {
+            let odd = new.replacingOccurrences(of: "\"minutes\":95", with: "\"minutes\":\(said)")
+            XCTAssertEqual(try JSONDecoder().decode(ServerAPI.RecipeScan.self, from: Data(odd.utf8)).minutes, read, said)
+        }
         XCTAssertEqual(RecipeLogic.notes("By Claude.", tips: r.tips), "By Claude.\n• Salt last.")
     }
 

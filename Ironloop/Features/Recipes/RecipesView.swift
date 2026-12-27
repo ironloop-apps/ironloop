@@ -242,7 +242,8 @@ struct RecipesView: View {
 
     private func line(_ r: Recipe) -> String {
         var parts: [String] = []
-        if r.minutes != nil { parts.append(RecipeLogic.duration(r.minutes)) }
+        let time = RecipeLogic.duration(r.minutes)
+        if !time.isEmpty { parts.append(time) }
         let missing = RecipeLogic.missing(r.ingredients, have: stock).count
         if !r.ingredients.isEmpty { parts.append(missing == 0 ? "You have everything" : "\(missing) to buy") }
         if r.timesCooked > 0 { parts.append("cooked \(r.timesCooked)×") }
@@ -416,10 +417,16 @@ struct RecipeView: View {
                 Section {
                     if !time.isEmpty {
                         let active = RecipeLogic.active(recipe.activeMinutes, of: recipe.minutes)
-                        HStack(alignment: .firstTextBaseline) {
-                            Label(time, systemImage: "clock").font(.headline)
-                            Spacer()
-                            Text(active).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Label(time, systemImage: "clock").font(.headline)
+                                Spacer()
+                                Text(active).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(time, systemImage: "clock").font(.headline)
+                                if !active.isEmpty { Text(active).font(.subheadline).foregroundStyle(.secondary) }
+                            }
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("recipe.time")
@@ -800,6 +807,7 @@ struct RecipeEditView: View {
     @State private var title = ""
     @State private var servings = 1
     @State private var minutes = ""
+    @State private var ahead = ""
     @State private var ingredients = ""
     @State private var steps = ""
     @State private var confirmDelete = false
@@ -812,12 +820,13 @@ struct RecipeEditView: View {
         let title: String
         let servings: Int
         let minutes: String
+        let ahead: String
         let ingredients: String
         let steps: String
     }
 
     private var currentSnapshot: Snapshot {
-        Snapshot(title: title, servings: servings, minutes: minutes, ingredients: ingredients, steps: steps)
+        Snapshot(title: title, servings: servings, minutes: minutes, ahead: ahead, ingredients: ingredients, steps: steps)
     }
 
     private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
@@ -829,6 +838,7 @@ struct RecipeEditView: View {
                     TextField("Dish", text: $title).font(.title3.weight(.semibold)).accessibilityIdentifier("recipe.title")
                     Stepper("Serves \(servings)", value: $servings, in: 1...40)
                     TextField("Total minutes", text: $minutes).keyboardType(.numberPad)
+                    TextField("Hours before: soak the chickpeas…", text: $ahead, axis: .vertical).accessibilityIdentifier("recipe.edit.ahead")
                 }
                 Section {
                     TextField("2 cups basmati rice, washed", text: $ingredients, axis: .vertical).lineLimit(4...)
@@ -873,6 +883,7 @@ struct RecipeEditView: View {
                     title = recipe.title
                     servings = recipe.servings
                     minutes = recipe.minutes.map(String.init) ?? ""
+                    ahead = recipe.ahead
                     ingredients = recipe.ingredients.map(RecipeLogic.line).joined(separator: "\n")
                     steps = recipe.steps.map(\.text).joined(separator: "\n")
                 }
@@ -896,7 +907,12 @@ struct RecipeEditView: View {
         let edits = FormEdits(was: live == nil ? nil : initial, now: currentSnapshot)
         if edits.changed(\.title) { r.title = title.trimmingCharacters(in: .whitespaces) }
         if edits.changed(\.servings) { r.servings = servings }
-        if edits.changed(\.minutes) { r.minutes = Int(minutes) }
+        if edits.changed(\.minutes) {
+            r.minutes = Int(minutes)
+            r.activeMinutes = nil // it was part of the time before
+            MealActions.retime(r, context: context)
+        }
+        if edits.changed(\.ahead) { r.ahead = ahead.trimmingCharacters(in: .whitespacesAndNewlines) }
         let lines = { (s: String) in s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
         if edits.changed(\.ingredients) { r.ingredients = lines(ingredients).map(RecipeLogic.parse) }
         if edits.changed(\.steps) {

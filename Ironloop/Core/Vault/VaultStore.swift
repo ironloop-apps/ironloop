@@ -143,8 +143,8 @@ final class VaultStore: ObservableObject {
         }
         do {
             let key = try normalKeyForUnlock()
-            normalKey = key
             normal = try loadIndex(.normal, key: key)
+            normalKey = key
             isUnlocked = true
             error = nil
         } catch {
@@ -164,34 +164,26 @@ final class VaultStore: ObservableObject {
 
     /// The vault's normal key: from the Keychain, or (after a restore on a new phone) from the copy
     /// wrapped with the backup key, or a new one. A wrapped copy is always kept so backups can restore it.
+    /// The only place that reads any of them, and never without asking: see `VaultDoor`.
     private func normalKeyForUnlock() throws -> SymmetricKey {
         let wrappedURL = dir(.normal).appendingPathComponent("key.wrapped")
         let backupKey = try BackupManager.shared.key()
-        let wrapped = (try? Data(contentsOf: wrappedURL))
-            .flatMap { try? VaultCrypto.open($0, key: backupKey) }.map { SymmetricKey(data: $0) }
-        if let key = try VaultKeychain.readNormal(reason: "Open your vault") {
-            if (try? loadIndex(.normal, key: key)) == nil, let wrapped, (try? loadIndex(.normal, key: wrapped)) != nil {
-                try VaultKeychain.replaceNormal(wrapped)
-                return wrapped
-            }
-            // missing, or sealed with an older backup key: the next backup could not be opened from it
-            if wrapped != key, (try? loadIndex(.normal, key: key)) != nil {
-                try? VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
+        return try VaultDoor<SymmetricKey>(
+            ask: { try VaultKeychain.readNormal(reason: "Open your vault") },
+            keep: { try VaultKeychain.writeNormal($0) },
+            replace: { try VaultKeychain.replaceNormal($0) },
+            readCopy: {
+                guard let sealed = try? Data(contentsOf: wrappedURL), let key = try? VaultCrypto.open(sealed, key: backupKey) else { return nil }
+                return SymmetricKey(data: key)
+            },
+            writeCopy: { key in
+                try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
                     .write(to: wrappedURL, options: [.atomic, .completeFileProtection])
-            }
-            return key
-        }
-        if let wrapped {
-            try VaultKeychain.writeNormal(wrapped)
-            return wrapped
-        }
-        // a new key can't open what is already here; keep it for the right one
-        guard !FileManager.default.fileExists(atPath: indexURL(.normal).path) else { throw CocoaError(.fileReadNoPermission) }
-        let key = VaultCrypto.newKey()
-        try VaultKeychain.writeNormal(key)
-        try VaultCrypto.seal(key.withUnsafeBytes { Data($0) }, key: backupKey)
-            .write(to: wrappedURL, options: [.atomic, .completeFileProtection])
-        return key
+            },
+            fits: { (try? self.loadIndex(.normal, key: $0)) != nil },
+            isNew: { !FileManager.default.fileExists(atPath: self.indexURL(.normal).path) },
+            make: { VaultCrypto.newKey() }
+        ).open()
     }
 
     /// Sets up the hidden section the first time, or unlocks it.

@@ -383,6 +383,26 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertNil(med.zone, "the stock says nothing about its days")
     }
 
+    /// Taken at 1:30 at home, on the night the clock skips that here. A refill here, and home again: it is counted once.
+    func testADoseAtATimeTheClockSkipsHereIsCountedOnce() throws {
+        let box = try container(), context = box.mainContext, zone = Calendar.current.timeZone
+        func shown(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute))!
+        }
+        let taken = DayZone.moved(shown(28, 1, 30), from: zone, to: india).addingTimeInterval(86_400)
+        let med = Medication(name: "Aspirin", times: [90])
+        (med.zone, med.startDate, med.createdAt) = (india.identifier, india(1), india(1))
+        let log = DoseLog(medicationID: med.id, scheduledFor: taken, takenAt: taken, loggedAt: taken)
+        log.zone = india.identifier
+        context.insert(med)
+        context.insert(log)
+        try context.save()
+        DoseSync.refill(med, by: 10, now: shown(29, 20), context: context)
+        XCTAssertEqual(med.stock, 10)
+        // What is noted is the moment in its record, so it reads as that dose anywhere.
+        XCTAssertEqual(DoseStock(left: 10, saved: med.stockDoses).counted?.keys.first, DoseStock.slot(taken))
+    }
+
     /// A dose taken away from home is written as the time it is at home: an iPad there with the version before looks for
     /// exactly that moment, in the record and in the stock.
     func testADoseTakenAwayIsWrittenAsAtHome() throws {

@@ -155,12 +155,13 @@ struct DoseStock: Equatable {
     }
 
     /// - Parameter old: the moments in the records that have no zone, by the time of the dose. Where they were made may
-    ///   only be known later, and then they are at another time here.
-    func written(in zone: String, old: [Int: Int]) -> String? {
+    ///   only be known later, and then they are at another time here. `own`: likewise for those written in `zone`. The
+    ///   clock can skip the time of one here, and then its time here leads to another one there.
+    func written(in zone: String, old: [Int: Int], own: [Int: Int] = [:]) -> String? {
         counted.map { all in
             // An old moment first: `read` takes it for that.
             let raw = all.compactMap { slot, used in old[slot].map { ($0, used) } }.sorted { $0.0 < $1.0 }
-            let rest = all.filter { old[$0.key] == nil }.map { (Self.slot(DayZone.noted(Date(timeIntervalSince1970: TimeInterval($0)), in: zone)), $1) }.sorted { $0.0 < $1.0 }
+            let rest = all.filter { old[$0.key] == nil }.map { (own[$0] ?? Self.slot(DayZone.noted(Date(timeIntervalSince1970: TimeInterval($0)), in: zone)), $1) }.sorted { $0.0 < $1.0 }
             return ((raw + rest).map { "\($0.0):\($0.1)" } + raw.map { "o\($0.0)" } + ["z" + zone]).joined(separator: ",")
         }
     }

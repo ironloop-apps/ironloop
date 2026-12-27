@@ -72,7 +72,10 @@ final class Medication {
     /// - Parameter logs: the records of its doses as they stay, without one that is about to be replaced.
     func save(_ new: DoseStock, _ logs: [DoseLog]) {
         stock = new.left
-        stockDoses = new.written(in: writesIn, old: Dictionary(logs.filter { $0.zone == nil }.map { (DoseStock.slot($0.slot), DoseStock.slot($0.scheduledFor)) }, uniquingKeysWith: min))
+        func moments(in zone: String?) -> [Int: Int] {
+            Dictionary(logs.filter { $0.zone == zone }.map { (DoseStock.slot($0.slot), DoseStock.slot($0.scheduledFor)) }, uniquingKeysWith: min)
+        }
+        stockDoses = new.written(in: writesIn, old: moments(in: nil), own: moments(in: writesIn))
     }
 }
 

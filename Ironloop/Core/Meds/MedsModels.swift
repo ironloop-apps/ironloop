@@ -71,6 +71,8 @@ final class Medication {
 
     /// - Parameter logs: the records of its doses as they stay, without one that is about to be replaced.
     func save(_ new: DoseStock, _ logs: [DoseLog]) {
+        // Also without those the same sync has just cleared away.
+        let logs = logs.filter { !$0.isDeleted }
         stock = new.left
         func moments(in zone: String?) -> [Int: Int] {
             Dictionary(logs.filter { $0.zone == zone }.map { (DoseStock.slot($0.slot), DoseStock.slot($0.scheduledFor)) }, uniquingKeysWith: min)

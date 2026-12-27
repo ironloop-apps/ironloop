@@ -150,7 +150,8 @@ enum SyncTidy {
         func timed(_ logs: [DoseLog]) -> [(at: Date, times: [Int])] { logs.compactMap { l in times[l.medicationID].map { (l.scheduledFor, $0) } } }
         // Without those paid while it was open, see `DayZone.day`.
         let paid = bills.compactMap(\.paidCycle).filter { $0.timeIntervalSince1970.truncatingRemainder(dividingBy: 60) == 0 }
-        let days = ticks(.reverse, 300) + paid
+        // A bill keeps only its last payment, so a long trip can be all of them: with no ticks doses decide, if there are any.
+        let recent = ticks(.reverse, 300), days = recent.isEmpty && !timed(old).isEmpty ? [] : recent + paid
         guard DayZone.fits(doses: timed(old), days: days) else { return }
         // The first ones too: the last hundreds can all be from one long trip.
         let first = ticks(.forward, 30)

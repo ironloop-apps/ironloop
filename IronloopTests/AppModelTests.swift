@@ -493,6 +493,52 @@ final class RecordZoneTests: XCTestCase {
         }
     }
 
+    /// No habits, and every bill was last paid on the long trip the update came on: the doses from before it tell.
+    func testHomeIsNotLearntFromBillsPaidOnATrip() throws {
+        for (away, learnt) in [(-5.5 * 3600, false), (0, true)] {
+            forget()
+            let box = try container(), context = box.mainContext, first = here(1)
+            func day(_ n: Int) -> Date { Calendar.current.date(byAdding: .day, value: n, to: first)! }
+            let med = Medication(name: "Aspirin")
+            (med.zone, med.createdAt) = (nil, day(-400))
+            context.insert(med)
+            for n in -390 ..< 0 {
+                let at = day(n).addingTimeInterval(9 * 3600 + (n < -60 ? away : 0))
+                let log = DoseLog(medicationID: med.id, scheduledFor: at, takenAt: at, loggedAt: at)
+                log.zone = nil
+                context.insert(log)
+            }
+            for n in 1...8 {
+                let bill = DueItem(kind: .renewal, name: "Bill \(n)")
+                (bill.zone, bill.createdAt, bill.paidCycle, bill.paidAt) = (nil, day(-300), day(-n), day(-n))
+                context.insert(bill)
+            }
+            try context.save()
+            SyncTidy.run(context: context)
+            XCTAssertEqual(UserDefaults.standard.string(forKey: DayZone.zoneKey), learnt ? DayZone.current : nil)
+        }
+    }
+
+    /// An old record of a dose goes in the same sync that counts its new one: the stock isn't noted under the old.
+    func testTheStockIsNotNotedUnderARecordThatGoes() throws {
+        let box = try container(), context = box.mainContext, time = here(11, 9)
+        let med = Medication(name: "Aspirin")
+        (med.zone, med.startDate, med.createdAt, med.stock, med.stockDoses) = (nil, here(1), here(1), 10, "")
+        context.insert(med)
+        let old = DoseLog(medicationID: med.id, scheduledFor: time, takenAt: time, loggedAt: time)
+        old.zone = nil
+        context.insert(old)
+        context.insert(DoseUndo(medicationID: med.id, scheduledFor: time, at: time.addingTimeInterval(60)))
+        context.insert(DoseLog(medicationID: med.id, scheduledFor: time, takenAt: time.addingTimeInterval(120), loggedAt: time.addingTimeInterval(120)))
+        try context.save()
+        DoseSync.settle(context: context, imported: true, now: here(11, 20))
+        XCTAssertEqual(try context.fetch(FetchDescriptor<DoseLog>()).count, 1)
+        XCTAssertEqual(med.stock, 9)
+        DayZone.remember(DayZone.current == india.identifier ? "Europe/London" : india.identifier, now: here(12))
+        DoseSync.settle(context: context, imported: true, now: here(11, 21))
+        XCTAssertEqual(med.stock, 9, "not once more")
+    }
+
     /// A file from the version before, opened by this one: at home nothing changes, and later, away, it is all still on
     /// its day. A restored backup is opened the same way.
     func testAnOldFileKeepsItsDays() throws {

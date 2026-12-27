@@ -494,16 +494,22 @@ final class BackupManager: ObservableObject {
     /// The database opened. After a restore, only now is this phone's old data let go.
     static func databaseOpened() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        guard RestoreSwap.waitsForOpening(in: support) else { return }
+        guard RestoreSwap.waitsForOpening(in: support), !RestoreSwap.puttingBack(in: support) else { return }
         settleRestore(in: support, done: true)
         RestoreSwap.opened(in: support)
     }
 
+    /// See `RestoreSwap.puttingBack`: no database may be opened, or made, until that is done.
+    static var puttingBack: Bool {
+        RestoreSwap.puttingBack(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
+    }
+
     /// The database didn't open. True when that was a restored one and the old data is back: try again with that. The
-    /// restore waits, as after any that failed.
+    /// restore waits until you ask for it again.
     static func putOldDataBack() -> Bool {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         guard RestoreSwap.takeBack(in: support, store: AppStore.storeURL.deletingLastPathComponent()) else { return false }
+        RestoreSwap.dontRetry(in: support)
         UserDefaults.standard.set(true, forKey: "restore.failed")
         return true
     }

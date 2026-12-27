@@ -95,6 +95,64 @@ final class RestoreSwapTests: XCTestCase {
         }
     }
 
+    /// Closed while the old data was put back, and then it can't be moved: nothing may open until it is.
+    func testNothingOpensWhileTheOldDataIsOnItsWayBack() throws {
+        struct Refused: Error {}
+        try putOldPhone()
+        try putDownload()
+        XCTAssertTrue(RestoreSwap.apply(in: support))
+        XCTAssertFalse(RestoreSwap.puttingBack(in: support), "this one may")
+        var moves = 0
+        // Up to the point where the new database is out and the old one isn't in.
+        XCTAssertFalse(RestoreSwap.takeBack(in: support) { from, to in
+            guard moves < 2 else { throw Refused() }
+            moves += 1
+            try FileManager.default.moveItem(at: from, to: to)
+        })
+        XCTAssertNil(read("default.store"))
+        XCTAssertFalse(RestoreSwap.apply(in: support) { _, _ in throw Refused() })
+        XCTAssertTrue(RestoreSwap.puttingBack(in: support))
+        XCTAssertTrue(RestoreSwap.takeBack(in: support))
+        XCTAssertFalse(RestoreSwap.puttingBack(in: support))
+        XCTAssertEqual(read("default.store"), "old")
+        XCTAssertEqual(read("Vault/normal/index.enc"), "old vault")
+    }
+
+    /// The backup didn't open and you went on with your own data: no later launch replaces it, until you restore again.
+    func testARestoreThatDidntOpenWaitsForYou() throws {
+        try putOldPhone()
+        try putDownload()
+        XCTAssertTrue(RestoreSwap.apply(in: support))
+        XCTAssertTrue(RestoreSwap.takeBack(in: support))
+        RestoreSwap.dontRetry(in: support)
+        try put("default.store", "used since")
+        XCTAssertFalse(RestoreSwap.apply(in: support))
+        XCTAssertEqual(read("default.store"), "used since")
+        XCTAssertEqual(read("PendingRestore/db/default.store"), "new", "still there to cancel")
+        try FileManager.default.removeItem(at: support.appendingPathComponent(RestoreSwap.pendingName))
+        try putDownload()
+        XCTAssertTrue(RestoreSwap.apply(in: support))
+        RestoreSwap.opened(in: support)
+        checkRestored()
+    }
+
+    /// The old data can't get its new name: it isn't deleted, and the next launch finishes it.
+    func testTheOldDataStaysWhenItCantBeRenamed() throws {
+        try putOldPhone()
+        try putDownload()
+        XCTAssertFalse(RestoreSwap.apply(in: support) { from, to in
+            try FileManager.default.moveItem(at: from, to: to)
+            // Something of that name is in the way.
+            if to.lastPathComponent == "Vault", !to.path.contains(RestoreSwap.asideName) { try self.put(RestoreSwap.keptName + "/x", "x") }
+        })
+        XCTAssertEqual(read("BeforeRestore/default.store"), "old")
+        XCTAssertTrue(RestoreSwap.apply(in: support))
+        XCTAssertEqual(read("UntilOpened/default.store"), "old")
+        RestoreSwap.opened(in: support)
+        checkRestored()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: support.path).filter { $0.contains("Opened") }, [])
+    }
+
     func testRestoreOnANewPhone() throws {
         try putDownload()
         XCTAssertTrue(RestoreSwap.apply(in: support))

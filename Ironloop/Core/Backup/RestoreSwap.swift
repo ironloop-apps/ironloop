@@ -64,6 +64,8 @@ enum RestoreSwap {
         }
         // Closed while that was put back, or while this was finished: from the start again.
         if exists(pending), waitsForOpening(in: support), !takeBack(in: support, store: store, moveItem: moveItem) { return false }
+        // You have used the old data since: only when you ask for it again.
+        if tookBack(in: support), !begun(in: support) { return false }
         guard exists(pending) else {
             // finished last time, but not tidied up
             try? fm.removeItem(at: aside)
@@ -100,7 +102,8 @@ enum RestoreSwap {
         }
         // The old data under its new name first: from then on it is known to be the old.
         let kept = support.appendingPathComponent(keptName, isDirectory: true)
-        if exists(aside) { try? fm.moveItem(at: aside, to: kept) }
+        // Not known as that, the next launch would delete it: then all of this waits until then.
+        if exists(aside) { do { try fm.moveItem(at: aside, to: kept) } catch { return false } }
         try? fm.moveItem(at: pending, to: kept.appendingPathComponent(restName, isDirectory: true))
         try? fm.removeItem(at: pending)
         return true
@@ -110,8 +113,30 @@ enum RestoreSwap {
         FileManager.default.fileExists(atPath: support.appendingPathComponent(keptName).path)
     }
 
+    /// The old data is on its way back: with no database there, an empty one would be made, and that would open.
+    static func puttingBack(in support: URL) -> Bool {
+        waitsForOpening(in: support) && FileManager.default.fileExists(atPath: support.appendingPathComponent(pendingName).path)
+    }
+
     /// The new database opened: the old data can go.
-    static func opened(in support: URL) { try? FileManager.default.removeItem(at: support.appendingPathComponent(keptName)) }
+    static func opened(in support: URL) { try? drop(support.appendingPathComponent(keptName)) }
+
+    /// Gone in one step: half of it left would be put back one day.
+    private static func drop(_ kept: URL) throws {
+        let fm = FileManager.default, gone = kept.deletingLastPathComponent().appendingPathComponent("Opened.trash", isDirectory: true)
+        try? fm.removeItem(at: gone)
+        try fm.moveItem(at: kept, to: gone)
+        try? fm.removeItem(at: gone)
+    }
+
+    /// In a download whose database didn't open: it isn't tried again by itself. Restoring again brings a new one.
+    private static let tookBackPath = "didnt.open"
+    static func tookBack(in support: URL) -> Bool {
+        FileManager.default.fileExists(atPath: support.appendingPathComponent(pendingName).appendingPathComponent(tookBackPath).path)
+    }
+    static func dontRetry(in support: URL) {
+        try? Data().write(to: support.appendingPathComponent(pendingName).appendingPathComponent(tookBackPath))
+    }
 
     /// It didn't open: the old data comes back, and the download waits again, for a newer version of the app maybe.
     /// Closed in the middle, it goes on where it was. False when that couldn't be done.
@@ -142,7 +167,7 @@ enum RestoreSwap {
                 for path in place.alongside + [place.to] where exists(kept.appendingPathComponent(path)) { try move(kept.appendingPathComponent(path), home.appendingPathComponent(path)) }
                 if exists(empty) { try fm.removeItem(at: empty) }
             }
-            try fm.removeItem(at: kept)
+            try drop(kept)
         }
         // Halfway there is no database at all, and the app would go on with an empty one. It goes on where it was, so once more.
         do { try putBack() } catch { do { try putBack() } catch { return false } }

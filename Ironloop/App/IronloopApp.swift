@@ -92,6 +92,7 @@ enum AppStore {
                 return (try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none)), false)
             }
         }
+        if BackupManager.puttingBack, !BackupManager.putOldDataBack() { fatalError("Could not put the old data back") }
         let container: ModelContainer, cloud: Bool
         do {
             (container, cloud) = try open()

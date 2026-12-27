@@ -191,6 +191,8 @@ struct WorkoutView: View {
     @State private var adding = false
     @State private var swapping: String?
     @State private var saving = false
+    /// The set whose tick began the rest that is counting.
+    @State private var restingAfter: PersistentIdentifier?
     /// What Health had when a finished workout was opened to edit.
     @State private var healthBefore: HealthWorkouts.Item?
 
@@ -289,14 +291,20 @@ struct WorkoutView: View {
                             allowsQuickActions: !isAfterTheFact && setsPending(id),
                             sets: session.sets(for: id),
                             onGuide: { guide = ex },
-                            onToggle: { completed in
+                            onToggle: { set in
                                 try? context.save()
-                                guard completed, !isAfterTheFact else { return }
+                                guard !isAfterTheFact else { return }
+                                guard set.done else {
+                                    // Ticked by mistake: the rest it began goes with it, and its alert.
+                                    if restingAfter == set.persistentModelID { restTimer.clear(for: session.id) }
+                                    return
+                                }
                                 if session.sets.allSatisfy(\.done) {
                                     // Last set of the workout: no rest needed, offer to finish.
                                     restTimer.clear(for: session.id)
                                     alertFinish = true
                                 } else {
+                                    restingAfter = set.persistentModelID
                                     startRest(slot.restSeconds)
                                 }
                             },
@@ -322,8 +330,8 @@ struct WorkoutView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 120)
-            // Full screen with no title to line up with: keep the logging column compact.
-            .readableColumn(720)
+            // Full screen with no title to line up with: wide enough for the photo beside the sets.
+            .readableColumn(860)
         }
         // Finishing an exercise brings the next one into view.
         .onChange(of: currentID) { old, new in
@@ -867,7 +875,7 @@ private struct ExerciseCard: View {
     var allowsQuickActions = true
     let sets: [LoggedSet]
     let onGuide: () -> Void
-    let onToggle: (Bool) -> Void
+    let onToggle: (LoggedSet) -> Void
     let onAddSet: () -> Void
     let onRemoveSet: () -> Void
     let onSwap: () -> Void
@@ -876,6 +884,12 @@ private struct ExerciseCard: View {
     let onRemove: () -> Void
 
     @State private var rowWidth: CGFloat = 0
+    @State private var confirmRemove = false
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// An iPad: what it is on the left, the sets on the right, so the next exercise is on the screen too.
+    private var wide: Bool { width == .regular && !typeSize.isAccessibilitySize }
 
     /// Weights and reps have a target; a cardio machine has last time to go by.
     private var note: String {
@@ -885,6 +899,20 @@ private struct ExerciseCard: View {
     }
 
     var body: some View {
+        // One layout that changes, not two: the rows keep what is open in them.
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        layout {
+            head.frame(width: wide ? 290 : nil, alignment: .leading)
+            VStack(alignment: .leading, spacing: 12) {
+                rows
+                actions
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var head: some View {
         VStack(alignment: .leading, spacing: 12) {
             if isCurrent {
                 // The exercise you are doing gets the full-width photo, flipping between
@@ -922,7 +950,10 @@ private struct ExerciseCard: View {
                     if let onLater {
                         Button(action: onLater) { Label("Do it later", systemImage: "arrow.uturn.down") }
                     }
-                    Button(role: .destructive, action: onRemove) { Label("Remove from workout", systemImage: "trash") }
+                    Button(role: .destructive) {
+                        // Only what you did can't be had back.
+                        if sets.contains(where: \.done) { confirmRemove = true } else { onRemove() }
+                    } label: { Label("Remove from workout", systemImage: "trash") }
                 } label: {
                     Image(systemName: "ellipsis.circle.fill")
                         .font(.title2)
@@ -930,53 +961,65 @@ private struct ExerciseCard: View {
                 }
                 .accessibilityLabel("Exercise options")
                 .accessibilityIdentifier("menu.\(exercise.id)")
-            }
-            VStack(spacing: 8) {
-                ForEach(sets) { set in
-                    SetRow(set: set, exercise: exercise, lastCardio: lastCardio, rowWidth: rowWidth, onToggle: onToggle) { old, weight in
-                        // Carry the change to the later sets that still had the old value.
-                        let rows = sets.map { SetCarry.Row(index: $0.index, done: $0.done, value: weight ? $0.weight : Double($0.reps)) }
-                        let follow = Set(SetCarry.followers(after: set.index, old: old, in: rows))
-                        for other in sets where follow.contains(other.index) {
-                            if weight { other.weight = set.weight } else { other.reps = set.reps }
-                        }
-                    }
+                .confirmationDialog("Remove \(exercise.name)?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                    Button("Remove", role: .destructive, action: onRemove)
+                    Button("Keep it", role: .cancel) {}
+                } message: {
+                    let done = sets.filter(\.done).count
+                    Text("The \(done == 1 ? "set" : "\(done) sets") you ticked go\(done == 1 ? "es" : "") too.")
                 }
+                .countsAsModal(when: confirmRemove)
             }
-            .background(GeometryReader { g in
-                Color.clear
-                    .onAppear { rowWidth = g.size.width }
-                    .onChange(of: g.size.width) { _, w in rowWidth = w }
-            })
-            HStack(spacing: 12) {
-                Button(action: onAddSet) {
-                    Label("Add set", systemImage: "plus").font(.footnote.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("addSet.\(exercise.id)")
-                Spacer(minLength: 8)
-                if allowsQuickActions {
-                    Button(action: onSwap) {
-                        Label("Swap", systemImage: "arrow.triangle.2.circlepath").font(.footnote.weight(.semibold))
-                    }
-                    .buttonStyle(.borderless)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("swap.\(exercise.id)")
-                    if isCurrent, let onLater {
-                        Button(action: onLater) {
-                            Label("Later", systemImage: "arrow.uturn.down").font(.footnote.weight(.semibold))
-                        }
-                        .buttonStyle(.borderless)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Do \(exercise.name) later")
-                        .accessibilityIdentifier("later.\(exercise.id)")
+        }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 8) {
+            ForEach(sets) { set in
+                SetRow(set: set, exercise: exercise, lastCardio: lastCardio, rowWidth: rowWidth, fills: wide, onToggle: onToggle) { old, weight in
+                    // Carry the change to the later sets that still had the old value.
+                    let rows = sets.map { SetCarry.Row(index: $0.index, done: $0.done, value: weight ? $0.weight : Double($0.reps)) }
+                    let follow = Set(SetCarry.followers(after: set.index, old: old, in: rows))
+                    for other in sets where follow.contains(other.index) {
+                        if weight { other.weight = set.weight } else { other.reps = set.reps }
                     }
                 }
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { rowWidth = g.size.width }
+                .onChange(of: g.size.width) { _, w in rowWidth = w }
+        })
+    }
+
+    private var actions: some View {
+        HStack(spacing: 12) {
+            Button(action: onAddSet) {
+                Label("Add set", systemImage: "plus").font(.footnote.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("addSet.\(exercise.id)")
+            Spacer(minLength: 8)
+            if allowsQuickActions {
+                Button(action: onSwap) {
+                    Label("Swap", systemImage: "arrow.triangle.2.circlepath").font(.footnote.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("swap.\(exercise.id)")
+                if isCurrent, let onLater {
+                    Button(action: onLater) {
+                        Label("Later", systemImage: "arrow.uturn.down").font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Do \(exercise.name) later")
+                    .accessibilityIdentifier("later.\(exercise.id)")
+                }
+            }
+        }
     }
 }
 
@@ -985,7 +1028,9 @@ private struct SetRow: View {
     let exercise: Exercise
     var lastCardio: SetResult?
     var rowWidth: CGFloat = 0
-    let onToggle: (Bool) -> Void
+    /// The controls take the whole row, so the tick is beside them.
+    var fills = false
+    let onToggle: (LoggedSet) -> Void
     /// Called after a stepper changes this set: the old value, and whether it was the weight.
     var onEdit: (Double, Bool) -> Void = { _, _ in }
 
@@ -1101,7 +1146,7 @@ private struct SetRow: View {
                     setBadge
                     if let weight = weightStepper { weight }
                     repsStepper
-                    Spacer(minLength: 0)
+                    if !fills { Spacer(minLength: 0) }
                     doneButton
                 }
             }
@@ -1153,7 +1198,8 @@ private struct SetRow: View {
             step: unit.value(ExerciseLibrary.increment(for: exercise.id)),
             unit: unit.label,
             id: "w.\(exercise.id).\(set.index)",
-            snaps: true
+            snaps: true,
+            fills: fills
         ) { entering = .weight }
     }
 
@@ -1162,7 +1208,8 @@ private struct SetRow: View {
             value: Binding(get: { Double(set.reps) }, set: setReps),
             step: exercise.measure.step,
             unit: exercise.measure.unit,
-            id: "r.\(exercise.id).\(set.index)"
+            id: "r.\(exercise.id).\(set.index)",
+            fills: fills
         ) { entering = .reps }
     }
 
@@ -1171,7 +1218,7 @@ private struct SetRow: View {
             set.done.toggle()
             set.loggedAt = set.done ? set.session.map { StaleWorkout.tickTime($0) } ?? .now : nil
             if let session = set.session { StaleWorkout.ticked(session) }
-            onToggle(set.done)
+            onToggle(set)
         } label: {
             Image(systemName: "checkmark")
                 .font(.title3.weight(.semibold))
@@ -1194,6 +1241,7 @@ private struct SetRow: View {
         let id: String
         /// Steps land on whole steps (31 lb + 10 is 40), for weights carried over from kg.
         var snaps = false
+        var fills = false
         var onTapValue: () -> Void = {}
 
         var body: some View {
@@ -1206,7 +1254,7 @@ private struct SetRow: View {
                         Text(WeightFormat.short(value)).font(.callout.weight(.semibold).monospacedDigit()).accessibilityIdentifier(id)
                         Text(unit).font(.caption2).foregroundStyle(.secondary)
                     }
-                    .frame(minWidth: 38, minHeight: 44)
+                    .frame(minWidth: 38, maxWidth: fills ? .infinity : nil, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

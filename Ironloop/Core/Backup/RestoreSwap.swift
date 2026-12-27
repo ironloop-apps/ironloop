@@ -118,13 +118,28 @@ enum RestoreSwap {
         waitsForOpening(in: support) && FileManager.default.fileExists(atPath: support.appendingPathComponent(pendingName).path)
     }
 
+    /// Of what is on its way back, the database and its photos have arrived: opening it makes no empty one, whatever else still waits.
+    static func databaseIsBack(in support: URL, store: URL? = nil) -> Bool {
+        let fm = FileManager.default, kept = support.appendingPathComponent(keptName, isDirectory: true)
+        return places.filter(\.inStore).allSatisfy {
+            fm.fileExists(atPath: (store ?? support).appendingPathComponent($0.to).path) && !fm.fileExists(atPath: kept.appendingPathComponent($0.to).path)
+        }
+    }
+
     /// The new database opened: the old data can go.
-    static func opened(in support: URL) { try? drop(support.appendingPathComponent(keptName)) }
+    static func opened(in support: URL) {
+        let kept = support.appendingPathComponent(keptName)
+        do { try drop(kept) } catch { try? FileManager.default.removeItem(at: kept) }
+    }
 
     /// Gone in one step: half of it left would be put back one day.
     private static func drop(_ kept: URL) throws {
-        let fm = FileManager.default, gone = kept.deletingLastPathComponent().appendingPathComponent("Opened.trash", isDirectory: true)
-        try? fm.removeItem(at: gone)
+        let fm = FileManager.default, home = kept.deletingLastPathComponent()
+        // A name of its own: one left from earlier that can't be removed is never in the way.
+        for old in (try? fm.contentsOfDirectory(atPath: home.path)) ?? [] where old.hasPrefix("Opened-") && old.hasSuffix(".trash") {
+            try? fm.removeItem(at: home.appendingPathComponent(old))
+        }
+        let gone = home.appendingPathComponent("Opened-\(UUID().uuidString).trash", isDirectory: true)
         try fm.moveItem(at: kept, to: gone)
         try? fm.removeItem(at: gone)
     }

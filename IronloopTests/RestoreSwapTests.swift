@@ -118,6 +118,40 @@ final class RestoreSwapTests: XCTestCase {
         XCTAssertEqual(read("Vault/normal/index.enc"), "old vault")
     }
 
+    /// The old database is home and something else won't move: the app may open with it, and nothing kept is let go.
+    func testTheOldDatabaseOpensWhenOnlyTheRestIsStuck() throws {
+        struct Refused: Error {}
+        try putOldPhone()
+        try putDownload()
+        XCTAssertTrue(RestoreSwap.apply(in: support))
+        XCTAssertFalse(RestoreSwap.databaseIsBack(in: support), "that is the new one")
+        for _ in 0..<20 where !RestoreSwap.databaseIsBack(in: support) {
+            var moved = false
+            _ = RestoreSwap.takeBack(in: support) { from, to in
+                if moved { throw Refused() }
+                moved = true
+                try FileManager.default.moveItem(at: from, to: to)
+            }
+        }
+        XCTAssertTrue(RestoreSwap.databaseIsBack(in: support))
+        XCTAssertEqual(read("default.store"), "old")
+        XCTAssertEqual(read(RestoreSwap.externalDataPath + "/A"), "old photo", "its photos belong to it")
+        XCTAssertTrue(RestoreSwap.puttingBack(in: support), "the rest still waits")
+        XCTAssertTrue(RestoreSwap.takeBack(in: support))
+        XCTAssertEqual(read("Vault/normal/index.enc"), "old vault")
+    }
+
+    /// One left from earlier is never in the way of letting the old data go.
+    func testLettingGoIsntStoppedByWhatIsLeft() throws {
+        try putOldPhone()
+        try putDownload()
+        try FileManager.default.createDirectory(at: support.appendingPathComponent("Opened-1.trash"), withIntermediateDirectories: true)
+        XCTAssertTrue(RestoreSwap.apply(in: support))
+        RestoreSwap.opened(in: support)
+        XCTAssertFalse(RestoreSwap.waitsForOpening(in: support))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: support.path).contains { $0.hasSuffix(".trash") })
+    }
+
     /// The backup didn't open and you went on with your own data: no later launch replaces it, until you restore again.
     func testARestoreThatDidntOpenWaitsForYou() throws {
         try putOldPhone()

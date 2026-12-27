@@ -92,7 +92,8 @@ enum AppStore {
                 return (try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, cloudKitDatabase: .none)), false)
             }
         }
-        if BackupManager.puttingBack, !BackupManager.putOldDataBack() { fatalError("Could not put the old data back") }
+        // Without a database an empty one would be made. With it back, the app opens, and the rest goes on at the next launch.
+        if BackupManager.puttingBack, !BackupManager.putOldDataBack(), !BackupManager.databaseIsBack { fatalError("Could not put the old data back") }
         let container: ModelContainer, cloud: Bool
         do {
             (container, cloud) = try open()

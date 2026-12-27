@@ -503,6 +503,10 @@ final class BackupManager: ObservableObject {
     static var puttingBack: Bool {
         RestoreSwap.puttingBack(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
     }
+    static var databaseIsBack: Bool {
+        RestoreSwap.databaseIsBack(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
+                                   store: AppStore.storeURL.deletingLastPathComponent())
+    }
 
     /// The database didn't open. True when that was a restored one and the old data is back: try again with that. The
     /// restore waits until you ask for it again.

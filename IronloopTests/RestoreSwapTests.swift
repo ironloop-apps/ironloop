@@ -180,7 +180,9 @@ final class RestoreSwapTests: XCTestCase {
             if to.lastPathComponent == "Vault", !to.path.contains(RestoreSwap.asideName) { try self.put(RestoreSwap.keptName + "/x", "x") }
         })
         XCTAssertEqual(read("BeforeRestore/default.store"), "old")
+        XCTAssertTrue(RestoreSwap.finishing(in: support), "the app runs on what was restored: nothing to cancel")
         XCTAssertTrue(RestoreSwap.apply(in: support))
+        XCTAssertFalse(RestoreSwap.finishing(in: support))
         XCTAssertEqual(read("UntilOpened/default.store"), "old")
         RestoreSwap.opened(in: support)
         checkRestored()
@@ -211,6 +213,19 @@ final class RestoreSwapTests: XCTestCase {
         XCTAssertTrue(RestoreSwap.apply(in: support))
         XCTAssertFalse(RestoreSwap.begun(in: support))
         checkRestored()
+    }
+
+    func testOnlyAFinishedSwapIsFinishing() throws {
+        try putOldPhone()
+        XCTAssertFalse(RestoreSwap.finishing(in: support), "no restore at all")
+        try putDownload()
+        XCTAssertFalse(RestoreSwap.finishing(in: support), "waiting for the next launch: it can be cancelled")
+        struct Full: Error {}
+        XCTAssertFalse(RestoreSwap.apply(in: support) { from, to in
+            if to.lastPathComponent == "Vault", !to.path.contains(RestoreSwap.asideName) { throw Full() }
+            try FileManager.default.moveItem(at: from, to: to)
+        })
+        XCTAssertFalse(RestoreSwap.finishing(in: support), "put back: the old data is there")
     }
 
     func testAFailureThatWasPutBackIsNotHalfDone() throws {

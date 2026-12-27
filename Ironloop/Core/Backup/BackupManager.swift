@@ -62,18 +62,56 @@ enum ServerConfig {
     }
 }
 
+/// Whether every record in a database file can be read. SwiftData opens one that is damaged further in, and only fails
+/// once it gets there.
+enum StoreCheck {
+    struct Damaged: Error {}
+
+    static func readable(_ file: URL) -> Bool {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        // Nobody else has this copy open: read as it is, with no log made beside it.
+        guard sqlite3_open_v2(file.absoluteString + "?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else { return false }
+        func rows(_ sql: String, _ each: (OpaquePointer) -> Void = { _ in }) -> Bool {
+            var s: OpaquePointer?
+            defer { sqlite3_finalize(s) }
+            guard sqlite3_prepare_v2(db, sql, -1, &s, nil) == SQLITE_OK, let s else { return false }
+            while true {
+                switch sqlite3_step(s) {
+                case SQLITE_ROW: each(s)
+                case SQLITE_DONE: return true
+                default: return false
+                }
+            }
+        }
+        var tables: [String] = []
+        guard rows("SELECT name FROM sqlite_master WHERE type = 'table'", { if let t = sqlite3_column_text($0, 0) { tables.append(String(cString: t)) } }) else { return false }
+        return tables.allSatisfy { rows("SELECT * FROM \"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"") }
+    }
+}
+
 @MainActor
 final class BackupManager: ObservableObject {
     static let shared = BackupManager()
 
     @Published private(set) var lastBackup: Date? = UserDefaults.standard.object(forKey: "backup.last") as? Date
     @Published private(set) var running = false
-    @Published var message: String? = UserDefaults.standard.bool(forKey: "restore.failed")
+    @Published var message: String? = BackupManager.finishing ? BackupManager.finishingText : UserDefaults.standard.bool(forKey: "restore.failed")
         ? "The restore couldn't be put in place. This \(Hardware.deviceWord) still has its old data, and backups are paused. Restore again to retry, or cancel it." : nil
+    /// See `RestoreSwap.finishing`.
+    static var finishing: Bool { RestoreSwap.finishing(in: support) }
+    /// Some of the old data is still set aside: the next launch goes on with it, and what waits has to be there then.
+    private static var halfway: Bool { RestoreSwap.begun(in: support) }
+    private static var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    private static var halfwayText: String {
+        finishing ? finishingText : "A restore is halfway. Swipe Ironloop away in the app switcher and open it again."
+    }
+    private static let finishingText = "Your backup is in place. One last step is left: swipe Ironloop away in the app switcher and open it again. Backups are paused until then."
     /// A restore was just made ready: nothing entered from here on would be kept.
     @Published private(set) var restoreReady = false
     /// Also true for one that couldn't be put in place at launch.
     var restoreWaiting: Bool { FileManager.default.fileExists(atPath: pendingDir.path) }
+    var canCancelRestore: Bool { restoreWaiting && !Self.halfway }
     /// When the waiting restore's backup was made.
     @Published private(set) var restoreDate: Date?
 
@@ -174,7 +212,7 @@ final class BackupManager: ObservableObject {
 
     func backUp() async {
         guard !FileManager.default.fileExists(atPath: pendingDir.path) else {
-            message = "A restore is waiting. Swipe Ironloop away in the app switcher and open it again, or cancel the restore below."
+            message = Self.finishing ? Self.finishingText : "A restore is waiting. Swipe Ironloop away in the app switcher and open it again, or cancel the restore below."
             return
         }
         guard var req = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else {
@@ -196,6 +234,8 @@ final class BackupManager: ObservableObject {
                (try? VaultCrypto.open(w, key: k)) == nil {
                 message = "Backed up, but the vault can't be opened from this backup yet. Open the vault once, then back up again."
             }
+        } catch is StoreCheck.Damaged {
+            message = "Nothing was sent: some of the records on this \(Hardware.deviceWord) can't be read, and the good backup on your server would be replaced by that. Restore it below."
         } catch {
             message = "Backup failed. It retries next time you leave the app."
         }
@@ -228,6 +268,12 @@ final class BackupManager: ObservableObject {
         guard FileManager.default.fileExists(atPath: src.path) else { throw CocoaError(.fileNoSuchFile) }
         let dst = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
         defer { try? FileManager.default.removeItem(at: dst) }
+        try Self.copyDatabase(src, to: dst)
+        guard StoreCheck.readable(dst) else { throw StoreCheck.Damaged() }
+        return try Data(contentsOf: dst)
+    }
+
+    static func copyDatabase(_ src: URL, to dst: URL) throws {
         var from: OpaquePointer?, to: OpaquePointer?
         guard sqlite3_open_v2(src.path, &from, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
               sqlite3_open(dst.path, &to) == SQLITE_OK else { throw URLError(.cannotOpenFile) }
@@ -236,7 +282,6 @@ final class BackupManager: ObservableObject {
         // A busy or locked database gives a partial copy: never upload that over a good backup.
         let step = sqlite3_backup_step(b, -1)
         guard sqlite3_backup_finish(b) == SQLITE_OK, step == SQLITE_DONE else { throw URLError(.cannotCreateFile) }
-        return try Data(contentsOf: dst)
     }
 
     // MARK: Restore
@@ -249,6 +294,10 @@ final class BackupManager: ObservableObject {
         }
         guard ServerConfig.isConfigured else {
             message = "Set the server address first."
+            return false
+        }
+        guard !Self.halfway else {
+            message = Self.halfwayText
             return false
         }
         running = true
@@ -284,6 +333,8 @@ final class BackupManager: ObservableObject {
                 // the database is also opened behind the lock screen, by reminders and widgets
                 try f.data.write(to: url, options: f.path.hasPrefix("vault/") ? .completeFileProtection : .completeFileProtectionUntilFirstUserAuthentication)
             }
+            // It would open, and this phone's own data would be let go for it.
+            guard StoreCheck.readable(staging.appendingPathComponent("db/default.store")) else { throw StoreCheck.Damaged() }
             try Data(Self.keyID(k).utf8).write(to: staging.appendingPathComponent(RestoreSwap.keyIDPath),
                                                options: .completeFileProtectionUntilFirstUserAuthentication)
             // so that it can still be cancelled
@@ -332,6 +383,9 @@ final class BackupManager: ObservableObject {
             return true
         } catch is URLError {
             message = "Restore failed: couldn't reach the server."
+            return false
+        } catch is StoreCheck.Damaged {
+            message = "Restore stopped: some of the records in this backup can't be read. Nothing was changed on this \(Hardware.deviceWord)."
             return false
         } catch {
             message = "Restore failed: the backup couldn't be saved on this \(Hardware.deviceWord). Check the free space and try again."
@@ -394,6 +448,11 @@ final class BackupManager: ObservableObject {
     /// Leaves everything as it was before "Restore"; the backup on the server stays.
     func cancelRestore() {
         let defaults = UserDefaults.standard
+        // The restored vault opens with the backup's key only: this phone's own must not come back over it.
+        guard !Self.halfway else {
+            message = Self.halfwayText
+            return
+        }
         // The key first: if the Keychain refuses, the restore simply stays waiting. One made ready
         // by an older version kept none; then the key stays as it is.
         if let info = defaults.dictionary(forKey: Self.ownInfo) {

@@ -281,7 +281,7 @@ struct SettingsView: View {
                             backupDateText: backupMade?.formatted(date: .complete, time: .shortened)
                         ))
                     }
-                if backup.restoreWaiting {
+                if backup.canCancelRestore {
                     Button("Cancel the waiting restore", role: .destructive) { confirmCancelRestore = true }
                         .confirmationDialog("Cancel the restore?", isPresented: $confirmCancelRestore, titleVisibility: .visible) {
                             Button("Cancel the restore", role: .destructive) { backup.cancelRestore() }

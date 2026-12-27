@@ -109,6 +109,14 @@ enum RestoreSwap {
         return true
     }
 
+    /// Everything in the download is in its place, only the old data couldn't be moved out of the way for good: the
+    /// next launch does that. Until then there is nothing left to cancel, and no room for another restore.
+    static func finishing(in support: URL) -> Bool {
+        let pending = support.appendingPathComponent(pendingName, isDirectory: true)
+        return FileManager.default.fileExists(atPath: pending.path) && begun(in: support)
+            && !places.contains { FileManager.default.fileExists(atPath: pending.appendingPathComponent($0.from).path) }
+    }
+
     static func waitsForOpening(in support: URL) -> Bool {
         FileManager.default.fileExists(atPath: support.appendingPathComponent(keptName).path)
     }

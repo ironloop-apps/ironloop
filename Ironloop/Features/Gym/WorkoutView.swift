@@ -17,12 +17,16 @@ final class RestTimer {
         var sessionID: String
         var workout: String
         var next: String
+        /// Missing in one from before it was kept.
+        var after: UUID?
     }
 
     private(set) var sessionID: UUID?
     private(set) var ends: Date?
     private(set) var workoutTitle: String = "Workout"
     private(set) var nextLabel: String = "Next set"
+    /// The set whose tick began it. Kept with the rest, which outlives the screen.
+    private var after: UUID?
 
     private init() {
         loadFromDefaults()
@@ -41,9 +45,10 @@ final class RestTimer {
         }
     }
 
-    func start(for sessionID: UUID, until end: Date, workout: String, next: String) {
+    func start(for sessionID: UUID, until end: Date, workout: String, next: String, after set: UUID?) {
         self.sessionID = sessionID
         self.ends = end
+        self.after = set
         self.workoutTitle = workout
         self.nextLabel = next
         persist()
@@ -54,7 +59,7 @@ final class RestTimer {
     func adjust(for sessionID: UUID, by seconds: Int) {
         guard self.sessionID == sessionID,
               let newEnd = RestTimerLogic.adjusted(end: ends, by: seconds, now: .now) else { return }
-        start(for: sessionID, until: newEnd, workout: workoutTitle, next: nextLabel)
+        start(for: sessionID, until: newEnd, workout: workoutTitle, next: nextLabel, after: after)
     }
 
     /// From the Lock Screen, where iOS may have started the app only for this: it is all done when this returns.
@@ -90,9 +95,16 @@ final class RestTimer {
         clear()
     }
 
+    /// These sets aren't done after all: the rest that one of them began goes with it, and its alert.
+    func taken(back sets: [UUID], for sessionID: UUID) {
+        guard let after, sets.contains(after) else { return }
+        clear(for: sessionID)
+    }
+
     private func clear() {
         ends = nil
         sessionID = nil
+        after = nil
         UserDefaults.standard.removeObject(forKey: Self.restKey)
         UserDefaults.standard.removeObject(forKey: Self.metaKey)
         RestNotifier.cancel()
@@ -104,15 +116,18 @@ final class RestTimer {
               let id = UUID(uuidString: key) else {
             sessionID = nil
             ends = nil
+            after = nil
             return
         }
         sessionID = id
         ends = date
+        after = nil
         if let data = UserDefaults.standard.data(forKey: Self.metaKey),
            let meta = try? JSONDecoder().decode(Meta.self, from: data),
            meta.sessionID == key {
             workoutTitle = meta.workout
             nextLabel = meta.next
+            after = meta.after
         }
     }
 
@@ -124,7 +139,7 @@ final class RestTimer {
         }
         let key = sessionID.uuidString
         UserDefaults.standard.set([key: ends], forKey: Self.restKey)
-        let meta = Meta(sessionID: key, workout: workoutTitle, next: nextLabel)
+        let meta = Meta(sessionID: key, workout: workoutTitle, next: nextLabel, after: after)
         if let data = try? JSONEncoder().encode(meta) {
             UserDefaults.standard.set(data, forKey: Self.metaKey)
         }
@@ -191,8 +206,6 @@ struct WorkoutView: View {
     @State private var adding = false
     @State private var swapping: String?
     @State private var saving = false
-    /// The set whose tick began the rest that is counting.
-    @State private var restingAfter: PersistentIdentifier?
     /// What Health had when a finished workout was opened to edit.
     @State private var healthBefore: HealthWorkouts.Item?
 
@@ -294,18 +307,13 @@ struct WorkoutView: View {
                             onToggle: { set in
                                 try? context.save()
                                 guard !isAfterTheFact else { return }
-                                guard set.done else {
-                                    // Ticked by mistake: the rest it began goes with it, and its alert.
-                                    if restingAfter == set.persistentModelID { restTimer.clear(for: session.id) }
-                                    return
-                                }
+                                guard set.done else { return restTimer.taken(back: [set.id], for: session.id) }
                                 if session.sets.allSatisfy(\.done) {
                                     // Last set of the workout: no rest needed, offer to finish.
                                     restTimer.clear(for: session.id)
                                     alertFinish = true
                                 } else {
-                                    restingAfter = set.persistentModelID
-                                    startRest(slot.restSeconds)
+                                    startRest(slot.restSeconds, after: set.id)
                                 }
                             },
                             onAddSet: { addSet(id) },
@@ -701,7 +709,9 @@ struct WorkoutView: View {
 
     private func remove(_ id: String) {
         if session.order.isEmpty { session.order = exerciseIDs }
-        for set in session.sets(for: id) { context.delete(set) }
+        let sets = session.sets(for: id)
+        restTimer.taken(back: sets.map(\.id), for: session.id)
+        for set in sets { context.delete(set) }
         session.order.removeAll { $0 == id }
         putOffIDs.removeAll { $0 == id }
         try? context.save()
@@ -725,8 +735,8 @@ struct WorkoutView: View {
         try? context.save()
     }
 
-    private func startRest(_ seconds: Int) {
-        scheduleRest(until: Date().addingTimeInterval(TimeInterval(seconds)))
+    private func startRest(_ seconds: Int, after set: UUID) {
+        scheduleRest(until: Date().addingTimeInterval(TimeInterval(seconds)), after: set)
     }
 
     /// −15 / +15 s from the rest banner, like the Clock timer. Never below a few seconds left.
@@ -734,14 +744,14 @@ struct WorkoutView: View {
         restTimer.adjust(for: session.id, by: seconds)
     }
 
-    private func scheduleRest(until end: Date) {
+    private func scheduleRest(until end: Date, after set: UUID) {
         var next = "Next set"
         if let id = currentID, let ex = ExerciseLibrary.exercise(id) {
             let sets = session.sets(for: id)
             let n = (sets.firstIndex { !$0.done } ?? 0) + 1
             next = "\(ex.name) · set \(n) of \(sets.count)"
         }
-        restTimer.start(for: session.id, until: end, workout: Self.title(of: session, days: days.map(\.program)), next: next)
+        restTimer.start(for: session.id, until: end, workout: Self.title(of: session, days: days.map(\.program)), next: next, after: set)
     }
 
     /// The set waiting after this rest, for the banner: "Goblet Squat · 40 lb × 8".

@@ -7,6 +7,7 @@ import VisionKit
 struct VaultView: View {
     @StateObject private var store = VaultStore()
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var askPasscode = false
     @State private var adding: VaultTier?
     @State private var opened: (VaultEntry, VaultTier)?
@@ -125,6 +126,14 @@ struct VaultView: View {
         }
         .onAppear { isFront = true }
         .onDisappear { isFront = false }
+        // Opening it is asking for it. Only then: not after Lock, and not when you come back to the app.
+        .task {
+            // Once the screen is there: the question holds everything up.
+            try? await Task.sleep(for: .seconds(0.4))
+            guard !Task.isCancelled, phase == .active, !store.isUnlocked, store.error == nil,
+                  !ProcessInfo.processInfo.arguments.contains("-uiTesting") else { return }
+            store.unlock()
+        }
         .focusedSceneValue(
             \.newItemAction,
             isFront && store.isUnlocked && !askPasscode && adding == nil && opened == nil
@@ -241,7 +250,7 @@ struct VaultView: View {
     }
 
     private func grid(_ entries: [VaultEntry], tier: VaultTier) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 14) {
             ForEach(entries) { e in
                 Button { Keyboard.close(); opened = (e, tier) } label: {
                     VStack(alignment: .leading, spacing: 10) {

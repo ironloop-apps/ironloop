@@ -419,6 +419,23 @@ final class RecordZoneTests: XCTestCase {
         XCTAssertEqual(DoseStock(left: 9, saved: med.stockDoses).counted, [DoseStock.slot(india(11, 9)): 1])
     }
 
+    /// The time of a taken dose is set right; one that another device undid while the wheel was open stays undone.
+    func testTheTimeIsSetOnlyWhileItIsTaken() throws {
+        let box = try container(), context = box.mainContext, slot = here(11, 9)
+        let med = Medication(name: "Aspirin")
+        (med.startDate, med.createdAt, med.stock, med.stockDoses) = (here(1), here(1), 10, "")
+        context.insert(med)
+        func taken() throws -> [Date] { DoseLog.standing(try context.fetch(FetchDescriptor<DoseLog>()), try context.fetch(FetchDescriptor<DoseUndo>())).compactMap(\.takenAt) }
+        XCTAssertTrue(MedActions.apply(.take, med: med, scheduled: slot, when: here(11, 12), context: context))
+        MedActions.setTime(here(11, 10), med: med, scheduled: slot, context: context)
+        XCTAssertEqual(try taken(), [here(11, 10)])
+        XCTAssertEqual(med.stock, 9)
+        XCTAssertTrue(MedActions.apply(.undo, med: med, scheduled: slot, context: context))
+        MedActions.setTime(here(11, 11), med: med, scheduled: slot, context: context)
+        XCTAssertEqual(try taken(), [])
+        XCTAssertEqual(med.stock, 10)
+    }
+
     /// Updated while away: where an old medicine was made isn't known, and changing it here doesn't say it was here. Its
     /// stock still knows its doses, those from before and those taken here, whatever home turns out to be.
     func testAnOldMedicineIsNotGivenThisZone() throws {

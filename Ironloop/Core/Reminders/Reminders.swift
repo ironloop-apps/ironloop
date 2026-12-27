@@ -30,6 +30,13 @@ enum MedActions {
         write(before.takenAgain(at, now: now), from: before, logs, undos, med: med, scheduled: scheduled, now: now, context: context)
     }
 
+    /// Sets right when a dose was taken. Not when it was undone on another device meanwhile: it stays undone.
+    static func setTime(_ at: Date, med: Medication, scheduled: Date, context: ModelContext) {
+        let (logs, undos) = DoseLog.records(of: med.id, at: scheduled, context: context)
+        guard DoseRecords(marks: logs.map(\.mark), undos: undos.map(\.at)).isTaken else { return }
+        takenAgain(at, med: med, scheduled: scheduled, context: context)
+    }
+
     private static func write(_ after: DoseRecords, from before: DoseRecords, _ logs: [DoseLog], _ undos: [DoseUndo], med: Medication, scheduled: Date, now: Date, context: ModelContext) {
         let had = med.stock
         DoseSync.moveStock(of: med, at: scheduled, from: before, to: after, now: now, context: context)

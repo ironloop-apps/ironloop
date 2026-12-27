@@ -410,7 +410,7 @@ private struct DoseRow: View {
                 Button { onAction(.time) } label: { words(editable: true) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Change when you took it")
-                    .accessibilityIdentifier("dose.time.\(item.med.name)")
+                    .accessibilityIdentifier("dose.time.\(slotID)")
             } else {
                 words(editable: false)
             }
@@ -426,7 +426,7 @@ private struct DoseRow: View {
             .buttonStyle(.plain)
             .sensoryFeedback(.success, trigger: isTaken)
             .accessibilityLabel(isTaken ? "Taken, tap to undo" : "Mark as taken")
-            .accessibilityIdentifier("dose.\(item.med.name)")
+            .accessibilityIdentifier("dose.\(slotID)")
         }
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -446,6 +446,12 @@ private struct DoseRow: View {
                 Button("Skip this dose", systemImage: "forward") { onAction(.skip) }
             }
         }
+    }
+
+    /// The same medicine can be there several times a day, and yesterday's below today's.
+    private var slotID: String {
+        let c = Calendar.current.dateComponents([.day, .hour, .minute], from: item.time)
+        return "\(item.med.name).\(c.day ?? 0).\((c.hour ?? 0) * 60 + (c.minute ?? 0))"
     }
 
     private func words(editable: Bool) -> some View {
@@ -570,7 +576,7 @@ private struct TakenTimeView: View {
         }
         // Left as it was, it keeps its seconds too.
         guard !Calendar.current.isDate(time, equalTo: taken, toGranularity: .minute) else { return }
-        MedActions.takenAgain(time, med: med, scheduled: dose.slot, context: context)
+        MedActions.setTime(time, med: med, scheduled: dose.slot, context: context)
     }
 }
 

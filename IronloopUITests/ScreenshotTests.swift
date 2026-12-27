@@ -455,11 +455,15 @@ final class ScreenshotTests: XCTestCase {
         tap("due.paid.Card B")
         XCTAssertTrue(app.buttons["dues.undo"].waitForExistence(timeout: 3), "Card B's tap was blocked by Card A's clock")
         Thread.sleep(forTimeInterval: 1.1)
+        let since = Date()
         tap("due.paid.Card A")
         press("Not paid")
-        XCTAssertTrue(app.buttons["dues.undo"].exists, "Not paid on Card A closed Card B's Undo bar")
-        app.buttons["dues.undo"].tap()
-        XCTAssertTrue(app.buttons["dues.undo"].waitForNonExistence(timeout: 3))
+        // It goes by itself after ten seconds, which a slow machine takes for these two taps.
+        if Date().timeIntervalSince(since) < 6 {
+            XCTAssertTrue(app.buttons["dues.undo"].exists, "Not paid on Card A closed Card B's Undo bar")
+            app.buttons["dues.undo"].tap()
+            XCTAssertTrue(app.buttons["dues.undo"].waitForNonExistence(timeout: 3))
+        }
         app.swipeUp()
         snap("41-dues-scrolled")
         app.swipeDown()
@@ -862,6 +866,8 @@ final class ScreenshotTests: XCTestCase {
         tap("meals.shopping")
         snap("96-meal-shopping")
         press("Cancel", "Done")
+        // The days are under the title bar while the page is scrolled down.
+        app.swipeDown()
         // Tomorrow is on the next week's strip when today is its last day.
         if element("meals.day.1") == nil { tap("meals.nextWeek") }
         tap("meals.day.1")

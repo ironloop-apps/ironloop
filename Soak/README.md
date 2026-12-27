@@ -39,8 +39,11 @@ every night. A seed belongs to a build: after a change here or in the app, it ca
   midnight, other time zones and the days clocks change, on two devices that sync now and then, partly,
   or not at all; and backups put back in between.
 - **Bills**: paid, undone, taken back, moved, with another repeat, over month ends, leap years and time zones.
-- **Putting a backup back**: real files, with the app closed after any move, or a move that fails.
+- **Putting a backup back**: real files, with the app closed after any move, a move that fails, or a
+  database that doesn't open.
 - **Gym log**: ticked, changed, left open, finished by hand or by itself.
+- **Updating from an older version**: its doses, stock, course, bill and ticks, which have no time zone, met by this
+  version at home, on a trip or just after a clock change, and then used at home and away.
 
 Every situation is ended twice, with either device syncing first, and has to end the same. An order that
 breaks a rule is shortened to the fewest and plainest events before it is reported. A crash, or logic
@@ -72,6 +75,8 @@ The rules are quiet about these. They come from how iCloud keeps a record, or fr
 - The stock follows doses of the last 14 days by itself, and undos are kept for 90.
 - An older version of the app that undoes a dose leaves the stock one too high; no dose is lost.
 - A dose planned for the hour a clock skips is at another time where it doesn't.
+- Updated on a trip, it isn't known at first where the old doses were taken. Until you are home they are shown at the
+  time that moment has there, and one that lands exactly on a dose marked on the trip is taken for the same one.
 - A workout that two devices were at closes by itself after half a day, not after four hours, and its last
   details are settled as they hear of each other.
 

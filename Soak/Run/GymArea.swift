@@ -320,7 +320,9 @@ final class GymArea: Area {
             } else {
                 rule(id, "gym.lostAfter", t.ticked.isEmpty, "A workout with ticked sets isn't lost in a sync", expected: "\(t.ticked.count) sets", got: "the workout is gone")
             }
-            out["workout \(id.uuidString.prefix(4))"] = a.first.map { t.on.count == 2 ? ticked($0).isEmpty ? "gone" : "\(ticked($0).count) ticked" : "\($0.sets.count) sets, ended \($0.finishedAt.map(Stage.clock) ?? "never")" } ?? "gone"
+            out["workout \(id.uuidString.prefix(4))"] = a.first.map { t.on.count == 2 ? ticked($0).isEmpty ? "gone" : "\(ticked($0).count) ticked"
+                // Left with nothing ticked: put away, or closed by the other device before it heard that. Then it stays, for you to delete.
+                : ticked($0).isEmpty ? "gone" : "\($0.sets.count) sets, ended \($0.finishedAt.map(Stage.clock) ?? "never")" } ?? "gone"
         }
         return out
     }

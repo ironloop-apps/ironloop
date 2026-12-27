@@ -48,8 +48,8 @@ struct Suspect: Codable {
 
 @MainActor
 enum Search {
-    static let areas: [any Area.Type] = [MedsArea.self, BillsArea.self, RestoreArea.self, FilesArea.self, GymArea.self]
-    private static let shares = [40, 20, 20, 8, 12]
+    static let areas: [any Area.Type] = [MedsArea.self, BillsArea.self, RestoreArea.self, FilesArea.self, GymArea.self, UpdateArea.self]
+    private static let shares = [40, 20, 20, 8, 12, 20]
 
     /// JavaScript reads numbers up to here exactly.
     static let seedLimit: UInt64 = 1 << 53

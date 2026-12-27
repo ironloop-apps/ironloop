@@ -519,6 +519,38 @@ final class RecordZoneTests: XCTestCase {
         }
     }
 
+    /// Nothing but bills: their last payments can all be from the trip you are on, so they don't tell where home is.
+    func testHomeIsNotLearntFromBillsAlone() throws {
+        let box = try container(), context = box.mainContext
+        for n in 1...8 {
+            let bill = DueItem(kind: .bill, name: "Bill \(n)")
+            (bill.zone, bill.createdAt, bill.paidCycle, bill.paidAt) = (nil, here(1), here(10 + n), here(10 + n))
+            context.insert(bill)
+        }
+        try context.save()
+        SyncTidy.run(context: context)
+        XCTAssertNil(DayZone.home)
+    }
+
+    /// Updated at home, right after two months away with five habits a day: the last hundreds of ticks are from there.
+    func testHomeIsLearntRightAfterALongTrip() throws {
+        let first = here(1)
+        func day(_ n: Int) -> Date { Calendar.current.date(byAdding: .day, value: n, to: first)! }
+        for (before, learnt) in [(300, true), (40, false)] {
+            forget()
+            let box = try container(), context = box.mainContext
+            let bill = DueItem(kind: .bill, name: "Rent")
+            (bill.zone, bill.createdAt) = (nil, day(1))
+            context.insert(bill)
+            for n in -(before + 60) ..< 0 {
+                for _ in 0..<5 { context.insert(HabitCheck(habitID: UUID(), day: day(n).addingTimeInterval(n < -60 ? 0 : -5.5 * 3600))) }
+            }
+            try context.save()
+            SyncTidy.run(context: context)
+            XCTAssertEqual(DayZone.home, learnt ? DayZone.current : nil, "\(before) days at home before it")
+        }
+    }
+
     /// An old record of a dose goes in the same sync that counts its new one: the stock isn't noted under the old.
     func testTheStockIsNotNotedUnderARecordThatGoes() throws {
         let box = try container(), context = box.mainContext, time = here(11, 9)

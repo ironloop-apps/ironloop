@@ -141,7 +141,8 @@ enum SyncTidy {
             return (try? context.fetch(d)) ?? []
         }
         func doses(_ order: SortOrder, _ limit: Int) -> [DoseLog] { rows(#Predicate { $0.zone == nil }, by: SortDescriptor(\.scheduledFor, order: order), limit) }
-        let old = doses(.reverse, 300), bills = ((try? context.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.zone == nil }
+        var old = doses(.reverse, 300)
+        let bills = ((try? context.fetch(FetchDescriptor<DueItem>())) ?? []).filter { $0.zone == nil }
         // Ticks keep no zone either, so those of a trip after the update look the same: only up to the last old record.
         // Not up to when a bill was paid: that can be on the trip too, and its zone is still open then.
         guard let last = (old.map { $0.loggedAt ?? $0.takenAt ?? $0.scheduledFor } + bills.map(\.createdAt)).max() else { return }
@@ -150,12 +151,20 @@ enum SyncTidy {
         func timed(_ logs: [DoseLog]) -> [(at: Date, times: [Int])] { logs.compactMap { l in times[l.medicationID].map { (l.scheduledFor, $0) } } }
         // Without those paid while it was open, see `DayZone.day`.
         let paid = bills.compactMap(\.paidCycle).filter { $0.timeIntervalSince1970.truncatingRemainder(dividingBy: 60) == 0 }
-        // A bill keeps only its last payment, so a long trip can be all of them: with no ticks doses decide, if there are any.
-        let recent = ticks(.reverse, 300), days = recent.isEmpty && !timed(old).isEmpty ? [] : recent + paid
-        guard DayZone.fits(doses: timed(old), days: days) else { return }
-        // The first ones too: the last hundreds can all be from one long trip.
+        // A bill keeps only its last payment, so a trip of a month can be all of them: they never decide by themselves.
+        // Left open, a bill's day is taken as it is until it is paid the next time.
+        func days(_ limit: Int) -> [Date] {
+            let recent = ticks(.reverse, limit)
+            return recent.isEmpty ? [] : recent + paid
+        }
+        // The first ones: the last hundreds can all be from one long trip.
         let first = ticks(.forward, 30)
-        guard first.isEmpty || DayZone.fits(doses: [], days: first), !days.isEmpty || DayZone.fits(doses: timed(doses(.forward, 30)), days: []) else { return }
+        guard first.isEmpty ? DayZone.fits(doses: timed(doses(.forward, 30)), days: []) : DayZone.fits(doses: [], days: first) else { return }
+        if !DayZone.fits(doses: timed(old), days: days(300)) {
+            // Just back from that trip: then all of them tell.
+            old = doses(.reverse, 3000)
+            guard DayZone.fits(doses: timed(old), days: days(3000)) else { return }
+        }
         DayZone.remember(DayZone.current)
     }
 

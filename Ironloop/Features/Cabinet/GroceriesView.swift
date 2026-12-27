@@ -464,7 +464,7 @@ private struct DinnerRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
             Text(isPlanned ? "Planned for tonight, in Meals" : line).font(.footnote).foregroundStyle(Color.secondary)
-            if !ahead.isEmpty { Label(ahead, systemImage: "hourglass").font(.footnote).foregroundStyle(Color.secondary) }
+            if !ahead.isEmpty { RowNote(ahead, "hourglass").font(.footnote).foregroundStyle(Color.secondary) }
             if !caution.isEmpty { Text(caution).font(.footnote).foregroundStyle(.orange) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -469,6 +469,22 @@ struct CenteredLabel: View {
     }
 }
 
+/// A small symbol and its words inside a row. A `Label` there takes the list's own icon column, and moves away from the
+/// lines around it.
+struct RowNote: View {
+    let text: String
+    let symbol: String
+
+    init(_ text: String, _ symbol: String) { self.text = text; self.symbol = symbol }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(text)
+        }
+    }
+}
+
 /// Small note under a long-wait progress indicator when the request continues in the background.
 struct CarryOnNote: View {
     var body: some View {

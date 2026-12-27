@@ -321,8 +321,9 @@ struct MealProfileSheet: View {
     private func chip(_ name: String, _ symbol: String) -> some View {
         let on = kitchen.contains(name)
         return Button { if on { kitchen.remove(name) } else { kitchen.insert(name) } } label: {
-            Label(name, systemImage: on ? "checkmark" : symbol)
-                .font(.subheadline.weight(on ? .semibold : .regular))
+            // The same size on and off: nothing moves under the finger.
+            CenteredLabel(title: name, symbol: symbol)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(on ? Color.white : Color.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)

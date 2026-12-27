@@ -799,6 +799,8 @@ final class ScreenshotTests: XCTestCase {
         snap("67-recipe")
         tap("recipe.shop")
         snap("68-recipe-shopped")
+        // Above the ingredients: out of the list once those are scrolled to.
+        app.swipeDown()
         tap("recipe.alter")
         tap("alter.option.More protein")
         snap("68a-recipe-change")
@@ -806,6 +808,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertNotNil(element("alter.saveNew", timeout: 5), "no changed recipe shown")
         snap("68b-recipe-changed")
         press("Cancel")
+        app.swipeDown()
         tap("recipe.cook")
         snap("69-cook")
         tap("cook.next")
@@ -843,6 +846,8 @@ final class ScreenshotTests: XCTestCase {
         tap("meals.kitchen")
         XCTAssertTrue(app.buttons["profile.kitchen.Instant Pot"].waitForExistence(timeout: 4), "no kitchen")
         XCTAssertTrue(app.buttons["profile.kitchen.Instant Pot"].isSelected)
+        let hob = app.buttons["profile.kitchen.Induction hob"].frame
+        XCTAssertGreaterThan(hob.width, hob.height * 2, "the name of an appliance doesn't fit its button")
         tap("profile.kitchen.Induction hob")
         snap("92b-kitchen")
         press("Save")

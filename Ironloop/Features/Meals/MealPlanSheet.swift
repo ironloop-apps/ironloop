@@ -186,7 +186,7 @@ struct MealPlanSheet: View {
                 Text(p.title).foregroundStyle(d.keep ? .primary : .secondary)
                 let n = MealLogic.line(minutes: p.minutes, MealNutrition(kcal: p.kcal, protein: p.protein_g))
                 if !n.isEmpty { Text(n).font(.footnote).foregroundStyle(.secondary) }
-                if let ahead = p.ahead, !ahead.isEmpty { Label(ahead, systemImage: "hourglass").font(.footnote).foregroundStyle(.secondary) }
+                if let ahead = p.ahead, !ahead.isEmpty { RowNote(ahead, "hourglass").font(.footnote).foregroundStyle(.secondary) }
                 if !p.note.isEmpty { Text(p.note).font(.footnote).foregroundStyle(.secondary) }
                 if !p.caution.isEmpty { Label(p.caution, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange) }
             }

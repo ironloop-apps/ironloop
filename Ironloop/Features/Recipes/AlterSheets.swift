@@ -117,10 +117,10 @@ struct AlterRecipeSheet: View {
                 Text(applied).font(.subheadline).foregroundStyle(.secondary)
                 let time = RecipeLogic.duration(r.minutes), was = RecipeLogic.duration(recipe.minutes)
                 if !time.isEmpty {
-                    Label(was.isEmpty || was == time ? time : "\(time), was \(was)", systemImage: "clock").font(.subheadline)
+                    RowNote(was.isEmpty || was == time ? time : "\(time), was \(was)", "clock").font(.subheadline)
                         .accessibilityIdentifier("alter.time")
                 }
-                if let ahead = r.ahead, !ahead.isEmpty { Label(ahead, systemImage: "hourglass").font(.subheadline) }
+                if let ahead = r.ahead, !ahead.isEmpty { RowNote(ahead, "hourglass").font(.subheadline) }
             }
         }
         Section {

@@ -121,6 +121,25 @@ final class SayTakenTests: XCTestCase {
         assertNothing(["दवाई नहीं ली", "दवाई लेनी है", "पापा ने दवाई ली", "दवाई खत्म", "क्या मैंने दवाई ली", "दवाई ली या नहीं", "खाना खा लिया", "शायद दवाई ली", "दवाई भूल गया", "चाय ली", "सुबह दवाई ली?"])
     }
 
+    // MARK: A bare "li" is also "bought"
+
+    func testABareLiBesideShoppingIsAsked() {
+        assertNothing([
+            "Doodh aur dawai li", "Sabzi li aur dawai li", "Market gaya aur dawai li", "shopping ki aur dawai li", "soap aur dawai li", "दूध और दवाई ली", "Market gaya, thyronorm li",
+            // Twenty more.
+            "bazaar gaya aur dawai li", "grocery aur dawai li", "groceries li aur thyronorm li", "bread aur thyronorm li", "chai patti aur dawai li", "dawai aur doodh li", "paneer aur dawai li",
+            "mall gaya, dawai li", "chemist se dawai li", "dawai kharidi aur thyronorm li", "kharida aur dawai li", "bought milk, dawai li", "shampoo aur dawai li", "batteries aur dawai li",
+            "बाजार गया और दवाई ली", "शॉपिंग की और दवाई ली", "सब्जी और दवाई ली", "साबुन और दवाई ली", "खरीदा और दवाई ली", "मार्केट गया, दवाई ली",
+        ], ["Thyronorm", "Vitamin D3"])
+    }
+
+    func testALiThatOnlyTakesStillNeedsNoQuestion() {
+        for s in ["dawai le li", "Doodh pi aur dawai kha li", "doodh ke saath vitamin d li", "चाय पी, दवाई ली", "dawai li", "Doodh pi, dawai li", "poha khaya aur dawai li", "nashta kiya aur dawai li",
+                  "subah dawai li", "abhi dawai li", "maine dawai li", "thyronorm li", "दवाई ली", "मैंने दवाई ली", "nashte ke baad dawai li", "chai pi aur thyronorm li", "gym gaya, dawai li"] {
+            XCTAssertFalse(marked(s, [honest("my meds"), honest("thyronorm"), honest("vitamin D")], ["Thyronorm", "Vitamin D3"]).isEmpty, s)
+        }
+    }
+
     // MARK: Similar names
 
     func testSimilarNamesNeverPickOne() {

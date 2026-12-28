@@ -23,6 +23,14 @@ enum SayWords {
     static let took = set("took had popped swallowed gulped downed taken")
     /// These end a Hindi clause: "vitamin d le li".
     static let li = set("li liya lee khayi khai khaya khaye khali leli leliya ली लीं लिया खाई खाईं खायी खाया खाए")
+    /// These alone say "took" and "bought" alike: "dawai li", "sabzi li". With "le", "kha" or "pi" before them
+    /// ("le li") they are about taking.
+    static let bareLi = set("li liya lee ली लीं लिया")
+    /// Where something is bought: a sentence with one of these may be about buying what it names.
+    static let shopping = set("""
+        market bazaar bazar shopping shop shops store mall grocery groceries chemist pharmacy bought buy kharida kharidi khareeda khareedi kharidna kharid khareed kharidli
+        मार्केट बाजार बाज़ार शॉपिंग दुकान खरीदा खरीदी खरीद खरीदना
+        """)
     /// Before one of those: "kha li".
     static let helpers = set("le kha pi ले खा पी")
     static let skipped = set("skipped")

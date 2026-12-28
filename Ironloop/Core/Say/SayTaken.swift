@@ -37,6 +37,8 @@ struct SayTaken {
         /// Something in the sentence happened at another time than now: "had breakfast", said at night. Or
         /// a night's sleep or a day at work came after it.
         var clashes = false
+        /// It rests on a bare "li": see `SayWords.bareLi`.
+        var bareLi = false
     }
 
     private(set) var claims: [Claim] = []
@@ -70,6 +72,8 @@ struct SayTaken {
         find(names.map { $0.map { Set(SayMatch.tokens($0).flatMap { NameMatch.forms($0) }) } }, whole: names.map { Self.needed($0.first ?? "") })
         claims = mentions.indices.map(judge)
         if let c = wholeSentence() { claims = [c] }
+        // "Doodh aur dawai li": li is also "bought". Asked, when the sentence can be about buying.
+        if bareLiMayBeBuying() { for i in claims.indices where claims[i].bareLi { claims[i].what = nil } }
         // "Both", with names: two of them.
         if claims.contains(where: { !$0.all && $0.both }), claims.filter({ !$0.all }).count != 2 {
             for i in claims.indices where claims[i].both && !claims[i].all { claims[i].what = nil }
@@ -374,6 +378,7 @@ struct SayTaken {
         }
         guard k >= 0, joined(k, m.from), !(crossed && others == 0), !isAlsoAThing(m) else { return nil }
 
+        claim.bareLi = isBareLi(k)
         var start = k
         if words[k].t == "take" { start -= 1 }
         if SayWords.li.contains(words[k].t) {
@@ -439,8 +444,45 @@ struct SayTaken {
         // "Li gayi": by whom?
         guard !isIn(end + 1, ["gayi", "gaya", "gaye", "गई", "गया"]) || !joined(end, end + 1), let right = after(end) else { return nil }
         var claim = m.claim
+        claim.bareLi = isBareLi(k)
         claim.count = count
         return fill(claim, m, what, (left + between).filter { at[$0] == nil } + right + lead(before: i))
+    }
+
+    /// "Li" by itself, not "le li" or "kha li".
+    private func isBareLi(_ k: Int) -> Bool {
+        at[k] == nil && SayWords.bareLi.contains(words[k].t) && !(joined(k - 1, k) && !words[k].comma && SayWords.helpers.contains(words[k - 1].t))
+    }
+
+    /// A bare "li" in a sentence that has a shopping word, or where the same "li" covers something that is not a
+    /// medicine: "doodh aur dawai li", "sabzi li aur dawai li". "Poha khaya aur dawai li" is one verb each.
+    private func bareLiMayBeBuying() -> Bool {
+        let bare = words.indices.filter(isBareLi)
+        guard !bare.isEmpty else { return false }
+        if words.contains(where: { SayWords.shopping.contains($0.t) }) { return true }
+        return bare.contains(where: coversMore)
+    }
+
+    /// Whether what stands before this "li", back to the verb of the clause before it, holds anything but the medicine.
+    private func coversMore(_ v: Int) -> Bool {
+        let verbs = SayWords.li.union(SayWords.did).union(SayWords.hindiDid).union(SayWords.helpers)
+        var i = v - 1
+        while i >= 0, joined(i, v), !words[i + 1].comma {
+            let t = words[i].t
+            if at[i] == nil, verbs.contains(t) { return false }
+            if at[i] == nil, !isPlain(i) { return true }
+            i -= 1
+        }
+        return false
+    }
+
+    /// A word that is no thing of its own beside a medicine.
+    private func isPlain(_ k: Int) -> Bool {
+        let t = words[k].t
+        let sets = [SayWords.I, SayWords.mine, SayWords.small, SayWords.adverbs, SayWords.around, SayWords.fillers, SayWords.kinds, SayWords.every, SayWords.one, SayWords.whens, SayWords.today, SayWords.joiners, SayWords.tail, SayWords.aux]
+        if sets.contains(where: { $0.contains(t) }) || Self.value(t) != nil || ["ne", "toh", "log", "please", "se", "baad", "saath", "ke", "k", "तो", "से", "बाद", "साथ"].contains(t) { return true }
+        // "Doodh ke saath", "nashte ke baad", "BP ki goli".
+        return (SayWords.drinks.contains(t) || SayWords.meals.contains(t)) && isNext(k, ["ke", "k", "se", "के", "से"]) || isNext(k, ["ki", "ka", "की", "का"])
     }
 
     private func fill(_ base: Claim, _ m: Mention, _ what: What, _ clause: [Int]) -> Claim {

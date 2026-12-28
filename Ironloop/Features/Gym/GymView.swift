@@ -85,18 +85,47 @@ struct GymView: View {
         let note: String?
     }
 
+    /// What one redraw works out once, over every set of every session, and every part of the screen then reads.
+    /// Worked out at the top of `body`; a class, so that doing it is no change of state.
+    private final class Frame {
+        var history: GymHistory?
+        var plan: [ProgramDay]?
+        var pick: GymCoach.DayPick??
+        var nextDay: ProgramDay??
+        var todayDay: ProgramDay??
+        var tips: [GymCoach.Tip]?
+    }
+    @State private var frame = Frame()
+
+    private func settleFrame() {
+        frame.history = nil; frame.plan = nil; frame.pick = nil; frame.nextDay = nil; frame.todayDay = nil; frame.tips = nil
+        frame.history = GymHistory(sessions, effect: effect)
+        frame.plan = makePlan()
+        frame.pick = .some(history.pickDay(plan))
+        frame.nextDay = .some(plan.first { $0.id == chosenDayID } ?? suggestedDay)
+        frame.todayDay = .some(makeTodayDay())
+        frame.tips = makeTips()
+    }
+
     private var effect: WeekEffect { .of(weeks) }
-    private var history: GymHistory { GymHistory(sessions, effect: effect) }
+    private var history: GymHistory { frame.history ?? GymHistory(sessions, effect: effect) }
     private var unfinished: WorkoutSession? { sessions.first(where: \.isOpen) }
-    private var plan: [ProgramDay] {
+    private var plan: [ProgramDay] { frame.plan ?? makePlan() }
+    private func makePlan() -> [ProgramDay] {
         let changes = effect
         return days.map { changes.program($0.program) }
     }
     /// The plan day whose muscles have gone longest without work, by what was actually logged.
-    private var dayPick: GymCoach.DayPick? { history.pickDay(plan) }
+    private var dayPick: GymCoach.DayPick? {
+        if let pick = frame.pick { return pick }
+        return history.pickDay(plan)
+    }
     private var suggestedDay: ProgramDay? { dayPick?.day }
     /// Today's day: your pick if you made one, otherwise the next in the rotation.
-    private var nextDay: ProgramDay? { plan.first { $0.id == chosenDayID } ?? suggestedDay }
+    private var nextDay: ProgramDay? {
+        if let next = frame.nextDay { return next }
+        return plan.first { $0.id == chosenDayID } ?? suggestedDay
+    }
     /// Today's day with any pre-start swaps applied.
     private var effectiveNextDay: ProgramDay? {
         guard let day = nextDay else { return nil }
@@ -112,6 +141,10 @@ struct GymView: View {
     }
     /// Today's day cut to the time you have, if you said you're short on time.
     private var todayDay: ProgramDay? {
+        if let today = frame.todayDay { return today }
+        return makeTodayDay()
+    }
+    private func makeTodayDay() -> ProgramDay? {
         guard let day = effectiveNextDay, let minutesCap else { return effectiveNextDay }
         return GymCoach.trim(day, to: minutesCap, status: GymCoach.status(history.done, now: .now))
     }
@@ -119,6 +152,7 @@ struct GymView: View {
 
     var body: some View {
         let _ = DayClock.shared.now
+        let _ = settleFrame()
         ScrollView {
             VStack(spacing: 18) {
                 hero
@@ -494,7 +528,9 @@ struct GymView: View {
         }
     }
 
-    private var tips: [GymCoach.Tip] {
+    private var tips: [GymCoach.Tip] { frame.tips ?? makeTips() }
+
+    private func makeTips() -> [GymCoach.Tip] {
         let done = history.done
         let up = (todayDay?.slots ?? []).compactMap { slot -> String? in
             guard let ex = ExerciseLibrary.exercise(slot.exerciseID),

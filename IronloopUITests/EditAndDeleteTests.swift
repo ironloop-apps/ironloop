@@ -35,13 +35,22 @@ final class EditAndDeleteTests: XCTestCase {
         for _ in 0..<5 where !row.exists { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 3), "the finished course isn't listed")
         row.tap()
-        let active = element("med.active")
-        XCTAssertNotNil(active, "no Active switch")
         XCTAssertEqual(element("med.hasEnd")?.value as? String, "1", "a course with a last day")
+        // A form only has the rows near the screen: Active is at its end.
+        let active = scrolled(to: "med.active", up: true)
+        XCTAssertNotNil(active, "no Active switch")
         XCTAssertEqual(active?.value as? String, "0", "a finished course is paused")
         if let active { (active.switches.firstMatch.exists ? active.switches.firstMatch : active).tap() }
-        let ends = element("med.hasEnd")
-        XCTAssertEqual(ends?.value as? String, "0", "the date that ended it is still there")
+        XCTAssertEqual(element("med.active")?.value as? String, "1", "Active is on")
+        XCTAssertEqual(scrolled(to: "med.hasEnd", up: false)?.value as? String, "0", "the date that ended it is still there")
+    }
+
+    private func scrolled(to id: String, up: Bool) -> XCUIElement? {
+        for _ in 0..<6 {
+            if let found = element(id, timeout: 1), found.isHittable { return found }
+            if up { app.swipeUp() } else { app.swipeDown() }
+        }
+        return element(id, timeout: 1)
     }
 
     /// Deleting a meal leaves its page first.

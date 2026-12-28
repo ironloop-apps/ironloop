@@ -42,12 +42,15 @@ enum CaptureSorter {
             guard !Task.isCancelled, item.modelContext != nil, !item.isDeleted, let text = item.unsorted else { continue }
             // Marked for the Vault: it goes to the server once, not again.
             if CaptureSorting.isForVault(item.text) || CaptureSorting.isForVault(text) { item.unsorted = nil; continue }
+            // What the note shows as it is sent: a time the phone read is already out of its words, so it can differ from `text`.
+            let shown = item.text
             do {
                 let sorted = try await ServerAPI.sortCapture(text, written: item.createdAt, lists: info)
                 guard item.modelContext != nil, !item.isDeleted else { continue }
                 // A secret is marked even when the note was moved, given a time or ticked off meanwhile: only its words change.
                 let marked = CaptureSorting.title(sorted.title, for: text).flatMap { CaptureSorting.isForVault($0) ? $0 : nil }
-                if let marked, item.text.trimmingCharacters(in: .whitespacesAndNewlines) == text.trimmingCharacters(in: .whitespacesAndNewlines) { item.text = marked }
+                // Not over an edit made while the answer was on its way.
+                if let marked, item.text == shown { item.text = marked }
                 // Moved, finished or deleted by hand while the answer was on its way: that stands.
                 guard item.unsorted == text, !item.done else { try? context.save(); continue }
                 item.unsorted = nil

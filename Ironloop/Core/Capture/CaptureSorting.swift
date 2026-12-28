@@ -43,10 +43,14 @@ enum CaptureSorting {
         return t
     }
 
-    /// The older server's word for a secret: exactly this, with or without its "move to Vault". A title that only
-    /// starts with it ("Sensitive notes for HR") is an ordinary one.
+    /// The older server's word for a secret, with or without its "move to Vault", however the two are joined. A title
+    /// that only starts with it ("Sensitive notes for HR") is an ordinary one.
     static func isSensitiveTitle(_ title: String) -> Bool {
-        ["sensitive note", "sensitive note — move to vault", "sensitive note, move to vault"].contains(title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        let around = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        let t = title.lowercased().trimmingCharacters(in: around)
+        guard t.hasPrefix("sensitive note") else { return false }
+        let rest = t.dropFirst("sensitive note".count).trimmingCharacters(in: around)
+        return ["", "move to vault", "move to the vault"].contains(rest)
     }
 
     /// How a reminder's own time can be written in a note: 22:30 and 10:30 are 2230 and 1030 (9:05 is 905).

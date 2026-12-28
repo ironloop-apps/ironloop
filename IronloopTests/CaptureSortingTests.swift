@@ -46,6 +46,9 @@ final class CaptureSortingTests: XCTestCase {
         // Only the server's own words, not any title that starts with them.
         XCTAssertEqual(CaptureSorting.title("Sensitive notes for HR", for: "prepare sensitive notes for HR"), "Sensitive notes for HR")
         XCTAssertFalse(CaptureSorting.isSensitiveTitle("Sensitive notes for HR"))
+        for same in ["Sensitive note.", "Sensitive note - move to Vault", "Sensitive note: move to the Vault"] {
+            XCTAssertTrue(CaptureSorting.isSensitiveTitle(same), same)
+        }
         XCTAssertTrue(CaptureSorting.isSensitiveTitle("sensitive note"))
         XCTAssertTrue(CaptureSorting.isForVault(p + "pin 4821"))
         XCTAssertFalse(CaptureSorting.isForVault("pin 4821"))

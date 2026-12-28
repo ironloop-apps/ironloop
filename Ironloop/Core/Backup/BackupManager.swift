@@ -270,7 +270,6 @@ final class BackupManager: ObservableObject {
             let state = BackupUploadLogic.State(file: target.lastPathComponent, keyID: Self.keyID(k), started: taken, size: size, vaultOpens: vaultOpens)
             guard let data = try? JSONEncoder().encode(state) else { throw CocoaError(.fileWriteUnknown) }
             UserDefaults.standard.set(data, forKey: Self.uploadKey)
-            UserDefaults.standard.removeObject(forKey: Self.dueAtOnce)
             uploading = true
             BackupUploader.shared.start(file: target, request: request)
             // Only now does the one it replaces go: its task, and its file.
@@ -291,7 +290,7 @@ final class BackupManager: ObservableObject {
     // MARK: The upload
 
     private static let uploadKey = "backup.upload"
-    /// Set when an upload ended during a restore's download: the next backup is due at once, and clears it when sealed.
+    /// Set when an upload ended during a restore's download: the next backup is due at once, and clears it when the server has it.
     private static let dueAtOnce = "backup.dueAtOnce"
     private static var uploadFolder: URL { support.appendingPathComponent("BackupUpload", isDirectory: true) }
 
@@ -352,7 +351,11 @@ final class BackupManager: ObservableObject {
         uploading = false
         let outcome = BackupUploadLogic.outcome(status: status)
         // When its records were taken, not when the server got them: that can be a day later.
-        if outcome == .done { remember(keyID: state.keyID, at: state.started) }
+        if outcome == .done {
+            remember(keyID: state.keyID, at: state.started)
+            // Only now: an upload that got lost on its way leaves the next one due at once.
+            UserDefaults.standard.removeObject(forKey: Self.dueAtOnce)
+        }
         message = BackupUploadLogic.message(outcome, size: state.size, vaultOpens: state.vaultOpens)
     }
 

@@ -12,7 +12,7 @@ struct AskEntry: Equatable, Identifiable {
 extension AskLogic {
     /// An entry's id: the area and the start (12 characters) of its record's own id. It stays with the record, so a reopened
     /// answer still finds what it cited after more has been logged. Short, as every id is sent to Claude.
-    static func id(_ area: String, _ record: UUID) -> String { area + "-" + record.uuidString.lowercased().filter { $0 != "-" }.prefix(12) }
+    static func id(_ area: String, _ record: UUID) -> String { area + "-" + String(record.uuidString.lowercased().filter { $0 != "-" }.prefix(12)) }
 }
 
 /// Dates as Claude reads them: local time, no zone.

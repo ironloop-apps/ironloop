@@ -17,49 +17,65 @@ struct BodyView: View {
 
     private var kindsWithData: [BodyKind] { BodyKind.allCases.filter { k in readings.contains { $0.kind == k } } }
 
+    private func actions(stacked: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button { adding = .weight } label: {
+                Label("Weigh In", systemImage: "scalemass.fill")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(tint, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .accessibilityIdentifier("body.weighIn")
+            HStack(spacing: 10) {
+                Button { scanning = true } label: {
+                    Label("Scan", systemImage: "camera.viewfinder")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 18)
+                        .frame(maxWidth: stacked ? .infinity : nil)
+                        .background(tint.opacity(0.15), in: Capsule())
+                }
+                .accessibilityLabel("Scan a reading")
+                .accessibilityIdentifier("body.scan")
+                Menu {
+                    ForEach(BodyKind.allCases) { k in
+                        Button(k.title, systemImage: k.symbol) { adding = k }
+                    }
+                } label: {
+                    Label("Add", systemImage: "plus")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 18)
+                        .frame(maxWidth: stacked ? .infinity : nil)
+                        .background(tint.opacity(0.15), in: Capsule())
+                }
+                .accessibilityIdentifier("body.add")
+            }
+            // Its full width first; "Weigh In" takes what is left.
+            .layoutPriority(1)
+        }
+    }
+
     var body: some View {
         let _ = DayClock.shared.now
         let big = dynamicTypeSize.isAccessibilitySize
-        let actionLayout = big ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                actionLayout {
-                    Button { adding = .weight } label: {
-                        Label("Weigh In", systemImage: "scalemass.fill")
-                            .font(.headline)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(tint, in: Capsule())
-                            .foregroundStyle(.white)
-                    }
-                    .accessibilityIdentifier("body.weighIn")
-                    HStack(spacing: 10) {
-                        Button { scanning = true } label: {
-                            Label("Scan", systemImage: "camera.viewfinder")
-                                .font(.headline)
-                                .lineLimit(1)
-                                .padding(.vertical, 14)
-                                .padding(.horizontal, 18)
-                                .frame(maxWidth: big ? .infinity : nil)
-                                .background(tint.opacity(0.15), in: Capsule())
+                Group {
+                    if big {
+                        actions(stacked: true)
+                    } else {
+                        // Beside each other only while every word is whole.
+                        ViewThatFits(in: .horizontal) {
+                            actions(stacked: false)
+                            actions(stacked: true)
                         }
-                        .accessibilityLabel("Scan a reading")
-                        .accessibilityIdentifier("body.scan")
-                        Menu {
-                            ForEach(BodyKind.allCases) { k in
-                                Button(k.title, systemImage: k.symbol) { adding = k }
-                            }
-                        } label: {
-                            Label("Add", systemImage: "plus")
-                                .font(.headline)
-                                .lineLimit(1)
-                                .padding(.vertical, 14)
-                                .padding(.horizontal, 18)
-                                .frame(maxWidth: big ? .infinity : nil)
-                                .background(tint.opacity(0.15), in: Capsule())
-                        }
-                        .accessibilityIdentifier("body.add")
                     }
                 }
                 .padding(.top, 4)

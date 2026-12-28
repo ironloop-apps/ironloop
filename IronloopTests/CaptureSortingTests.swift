@@ -30,8 +30,27 @@ final class CaptureSortingTests: XCTestCase {
         XCTAssertNil(CaptureSorting.title("Short", for: String(repeating: "a", count: 61)))
     }
 
-    func testSensitiveTitleIsNeverTaken() {
-        XCTAssertNil(CaptureSorting.title("Sensitive note — move to Vault", for: "pin 4821"))
-        XCTAssertNil(CaptureSorting.title("sensitive note, move to Vault", for: "pin 4821"))
+    func testASecretIsKeptWithItsWordsAndMarkedForTheVault() {
+        let p = CaptureSorting.vaultPrefix
+        XCTAssertEqual(p, "For the Vault: ")
+        // An older server's word for it.
+        XCTAssertEqual(CaptureSorting.title("Sensitive note — move to Vault", for: "pin 4821"), p + "pin 4821")
+        XCTAssertEqual(CaptureSorting.title("sensitive note, move to Vault", for: "pin 4821"), p + "pin 4821")
+        // The server's own: whatever the length or the lines.
+        XCTAssertEqual(CaptureSorting.title(p + "a\nb", for: "a\nb"), p + "a\nb")
+        let long = String(repeating: "word ", count: 40).trimmingCharacters(in: .whitespaces)
+        XCTAssertEqual(CaptureSorting.title(p + long, for: long), p + long)
+        // Not marked twice.
+        XCTAssertNil(CaptureSorting.title("Sensitive note", for: p + "pin"))
+        XCTAssertTrue(CaptureSorting.isForVault(p + "pin 4821"))
+        XCTAssertFalse(CaptureSorting.isForVault("pin 4821"))
+        XCTAssertFalse(CaptureSorting.isForVault("Note: for the vault"))
+    }
+
+    func testATitleThatDropsANumberIsNoTitle() {
+        XCTAssertNil(CaptureSorting.title("Call Dr Rao", for: "Call Dr Rao 98450 12345 about the scan"))
+        XCTAssertEqual(CaptureSorting.title("Call Dr Rao 98450 12345", for: "call Dr Rao 98450 12345 about the scan"), "Call Dr Rao 98450 12345")
+        // Short numbers are no loss.
+        XCTAssertEqual(CaptureSorting.title("Buy eggs", for: "buy 12 eggs please"), "Buy eggs")
     }
 }

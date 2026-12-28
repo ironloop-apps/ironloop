@@ -180,10 +180,12 @@ struct SayPlan {
     }
 
     /// A note keeps its own words: the name stands for them only when it is a short title for them.
-    /// A withheld secret ("Sensitive note, move to Vault") is never the note; the whole sentence is.
+    /// A withheld secret ("For the Vault: …", or an older server's "Sensitive note") is the whole sentence, marked for the Vault.
     private func noteText(_ e: SayEntry) -> String {
         let n = e.name.trimmingCharacters(in: .whitespacesAndNewlines), said = e.said.trimmingCharacters(in: .whitespacesAndNewlines)
-        if n.lowercased().hasPrefix("sensitive note") { return f.sentence }
+        // Held back by the server as a secret: the whole sentence, marked for the Vault.
+        if CaptureSorting.isForVault(n) { return n }
+        if n.lowercased().hasPrefix("sensitive note") { return CaptureSorting.vaultPrefix + f.sentence }
         if n.isEmpty || said.isEmpty { return named(e) }
         return CaptureSorting.title(n, for: said) ?? said
     }

@@ -736,8 +736,11 @@ final class SayPlanTests: XCTestCase {
         let long = "the plumber said the boiler needs a new valve and the whole pipe run replaced before winter starts"
         XCTAssertEqual(text(long, SayEntry(kind: .note, said: long, name: "boiler")), "The plumber said the boiler needs a new valve and the whole pipe run replaced before winter starts")
         XCTAssertEqual(text("a\nb", SayEntry(kind: .note, said: "milk\neggs", name: "shopping")), "Milk\neggs")
-        XCTAssertEqual(text("my pin is 4821", SayEntry(kind: .note, said: "", name: "Sensitive note, move to Vault")), "My pin is 4821")
-        XCTAssertEqual(text("my pin is 4821", SayEntry(kind: .note, said: "pin", name: "Sensitive note — move to Vault")), "My pin is 4821")
+        // An older server's word for a secret: the whole sentence, marked for the Vault.
+        XCTAssertEqual(text("my pin is 4821", SayEntry(kind: .note, said: "", name: "Sensitive note, move to Vault")), "For the Vault: my pin is 4821")
+        XCTAssertEqual(text("my pin is 4821", SayEntry(kind: .note, said: "pin", name: "Sensitive note — move to Vault")), "For the Vault: my pin is 4821")
+        // The server's own mark is kept as it is.
+        XCTAssertEqual(text("my pin is 4821", SayEntry(kind: .note, said: "", name: "For the Vault: my pin is 4821")), "For the Vault: my pin is 4821")
     }
 
     func testNothingUnderstoodStaysANote() {

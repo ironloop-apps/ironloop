@@ -40,6 +40,8 @@ enum CaptureSorter {
         for item in waiting.prefix(20) {
             // Deleted while an earlier one was being sorted: it must not even be read.
             guard !Task.isCancelled, item.modelContext != nil, !item.isDeleted, let text = item.unsorted else { continue }
+            // Marked for the Vault: it goes to the server once, not again.
+            if CaptureSorting.isForVault(item.text) || CaptureSorting.isForVault(text) { item.unsorted = nil; continue }
             do {
                 let sorted = try await ServerAPI.sortCapture(text, written: item.createdAt, lists: info)
                 // Moved, finished or deleted by hand while the answer was on its way: that stands.
@@ -53,10 +55,11 @@ enum CaptureSorter {
                        sorted.remind_at == nil || (date ?? .distantPast) > .now { item.text = title }
                     if !item.timePromised, let date, date > .now { item.remindAt = date }
                 }
-            } catch ServerAPI.Failure.oddAnswer, ServerAPI.Failure.pageUnreadable, ServerAPI.Failure.notThere {
+            } catch ServerAPI.Failure.oddAnswer, ServerAPI.Failure.pageUnreadable {
                 // The assistant couldn't answer just now, or refused this note for good (4xx). Worth
                 // asking again, but not for ever: after a few days the phone's own guess stays.
-                // Either way the older notes are not held up.
+                // Either way the older notes are not held up. (A server without this route is another
+                // matter: the general catch below stops the round.)
                 giveUpIfOld(item)
             } catch ServerAPI.Failure.busy {
                 // One slow note must not hold up the older ones; a busy server stops the round.
@@ -84,6 +87,6 @@ enum CaptureSorter {
         let since = Date.now.addingTimeInterval(-3 * 86400), inbox = CaptureBucket.inbox.rawValue
         let left = (try? context.fetch(FetchDescriptor<CaptureItem>(
             predicate: #Predicate { !$0.done && $0.bucketRaw == inbox && $0.createdAt > since }))) ?? []
-        for item in left where item.unsorted == nil && item.remindAt == nil { item.unsorted = item.text }
+        for item in left where item.unsorted == nil && item.remindAt == nil && !CaptureSorting.isForVault(item.text) { item.unsorted = item.text }
     }
 }

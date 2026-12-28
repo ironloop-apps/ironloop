@@ -19,8 +19,10 @@ enum AskSource {
 
     static func resolve(_ answer: ServerAPI.AskAnswer, context: ModelContext) -> (answer: String, used: [AskEntry]) {
         let all = entries(context)
-        let sent = AskLogic.fit(all)
-        return (answer.answer, answer.used.compactMap { id in sent.first { $0.id == id } })
+        // Looked up among everything, not only what fits the payload now: an entry that has since dropped out of the
+        // size budget is still what the answer cited. An id that is gone, or from before ids were kept, is left out.
+        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return (answer.answer, answer.used.compactMap { byID[$0] })
     }
 
     /// A dose has no id of its own: its medicine and its time are what it is.
@@ -165,7 +167,8 @@ enum AskSource {
         }
 
         let lists = Dictionary(all(FetchDescriptor<CaptureList>()).map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-        for c in all(FetchDescriptor<CaptureItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])).prefix(400) {
+        // What is marked for the Vault is a secret the server held back: it is not sent again.
+        for c in all(FetchDescriptor<CaptureItem>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])).filter({ !CaptureSorting.isForVault($0.text) }).prefix(400) {
             var t = "\(lists[c.bucketRaw] ?? "Inbox"): \(c.text)\(c.done ? " (done)" : "")"
             if let r = c.remindAt { t += ", reminder \(AskStamp.time(r))" }
             add(AskLogic.id("list", c.id), "lists", c.createdAt, t)

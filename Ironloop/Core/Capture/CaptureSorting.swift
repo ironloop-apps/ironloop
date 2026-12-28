@@ -13,15 +13,29 @@ enum CaptureSorting {
         now == reminders || !available.contains(read) ? now : read
     }
 
-    /// The server's short title, only when it may stand in for the note: the note is one short line, the
-    /// title leaves out no good part of it (the server's own rule: longer than max(60, 1.5 x title) keeps
-    /// the original), and it is not the server's word for a withheld secret. Otherwise nil: the note stays.
+    /// What stands before the words of a note the server held back as a secret: it belongs in the Vault. Whoever
+    /// takes it away by editing takes the mark away.
+    static let vaultPrefix = "For the Vault: "
+
+    static func isForVault(_ text: String) -> Bool { text.hasPrefix(vaultPrefix) }
+
+    /// The server's short title, only when it may stand in for the note: the note is one short line, the title leaves
+    /// out no good part of it (the server's own rule: longer than max(60, 1.5 x title) keeps the original) nor a
+    /// number of four digits or more in it. Otherwise nil: the note stays.
+    /// A note the server marked for the Vault comes back as it is, whatever its length: with its prefix, also when an
+    /// older server only says "Sensitive note".
     static func title(_ title: String, for original: String) -> String? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let o = original.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !t.lowercased().hasPrefix("sensitive note"), !o.contains(where: \.isNewline) else { return nil }
+        guard !t.isEmpty else { return nil }
+        if isForVault(o) { return nil }
+        if isForVault(t) || t.lowercased().hasPrefix("sensitive note") { return vaultPrefix + o }
+        guard !o.contains(where: \.isNewline) else { return nil }
         let (n, m) = (o.unicodeScalars.count, t.unicodeScalars.count)
-        return Double(n) > max(60, 1.5 * Double(m)) ? nil : t
+        guard Double(n) <= max(60, 1.5 * Double(m)) else { return nil }
+        // "Call Dr Rao 98450 12345 about the scan" stays whole: a title that drops the number is no title.
+        for run in o.split(whereSeparator: { !$0.isNumber }) where run.count >= 4 && !t.contains(run) { return nil }
+        return t
     }
 
     /// Shown under a reminder that will never ring.

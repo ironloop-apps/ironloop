@@ -124,7 +124,7 @@ enum WidgetSync {
             // Items whose list was deleted show in Inbox, as in Capture.
             let items = open.filter { $0.bucketRaw == l.key || (l.isInbox && !keys.contains($0.bucketRaw)) }
             return .init(key: l.key, name: l.name, symbol: l.symbol,
-                         items: items.prefix(20).map { .init(id: $0.id, text: $0.text, remindAt: $0.remindAt) })
+                         items: items.prefix(20).map { .init(id: $0.id, text: CaptureSorting.outside($0.text), remindAt: $0.remindAt) })
         }
 
         let dayAfter = cal.date(byAdding: .day, value: WidgetSnapshot.horizonDays, to: today) ?? today

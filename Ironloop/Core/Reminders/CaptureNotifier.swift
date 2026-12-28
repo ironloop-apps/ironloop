@@ -14,7 +14,7 @@ enum CaptureNotifier {
         let now = Date()
         let open = ((try? context.fetch(FetchDescriptor<CaptureItem>())) ?? [])
             .filter { !$0.done && ($0.remindAt ?? .distantPast) > now }
-        let texts = Dictionary(open.map { ($0.id, $0.text) }, uniquingKeysWith: { a, _ in a })
+        let texts = Dictionary(open.map { ($0.id, CaptureSorting.outside($0.text)) }, uniquingKeysWith: { a, _ in a })
         let inputs = open.compactMap { item in
             item.remindAt.map { ReminderPlan.CaptureInput(id: item.id, remindAt: $0) }
         }

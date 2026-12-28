@@ -70,7 +70,7 @@ enum GroceryDoer {
 
     /// The names that go along with the photos.
     static func names(_ context: ModelContext) -> (stock: [String], shopping: [String], categories: [String]) {
-        (homeStock(context).map(\.name), openEntries(context).map(\.text), categories(context))
+        (homeStock(context).map(\.name), openEntries(context).map(\.text).filter { !CaptureSorting.isForVault($0) }, categories(context))
     }
 
     static func putAway(_ rows: [GroceryRow], context: ModelContext) -> GroceryReceipt {

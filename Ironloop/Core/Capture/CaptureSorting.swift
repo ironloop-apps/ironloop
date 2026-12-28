@@ -19,6 +19,9 @@ enum CaptureSorting {
 
     static func isForVault(_ text: String) -> Bool { text.hasPrefix(vaultPrefix) }
 
+    /// What shows outside the app (widgets, lock screen): not the words of a secret.
+    static func outside(_ text: String) -> String { isForVault(text) ? "For the Vault" : text }
+
     /// The server's short title, only when it may stand in for the note: the note is one short line, the title leaves
     /// out no good part of it (the server's own rule: longer than max(60, 1.5 x title) keeps the original) nor a
     /// number of four digits or more in it. Otherwise nil: the note stays.

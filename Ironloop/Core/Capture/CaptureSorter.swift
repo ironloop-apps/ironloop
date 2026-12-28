@@ -47,14 +47,18 @@ enum CaptureSorter {
                 // Moved, finished or deleted by hand while the answer was on its way: that stands.
                 guard item.modelContext != nil, !item.isDeleted, item.unsorted == text, !item.done else { continue }
                 item.unsorted = nil
+                let date = sorted.remind_at.flatMap(CaptureRules.parseRemindAt)
+                // Marked for the Vault first, whatever list or time the server also gave: nothing asks again.
+                let marked = CaptureSorting.title(sorted.title, for: text).flatMap { CaptureSorting.isForVault($0) ? $0 : nil }
+                if let marked { item.text = marked }
                 if keys.contains(sorted.bucket) {
                     item.bucketRaw = CaptureSorting.list(now: item.bucketRaw, read: sorted.bucket, available: keys)
-                    let date = sorted.remind_at.flatMap(CaptureRules.parseRemindAt)
                     // The title leaves a time out: only when the reminder says it instead.
-                    if let title = CaptureSorting.title(sorted.title, for: text),
+                    if marked == nil, let title = CaptureSorting.title(sorted.title, for: text),
                        sorted.remind_at == nil || (date ?? .distantPast) > .now { item.text = title }
-                    if !item.timePromised, let date, date > .now { item.remindAt = date }
                 }
+                // A reminder still ahead is kept, as before.
+                if marked != nil || keys.contains(sorted.bucket), !item.timePromised, let date, date > .now { item.remindAt = date }
             } catch ServerAPI.Failure.oddAnswer, ServerAPI.Failure.pageUnreadable {
                 // The assistant couldn't answer just now, or refused this note for good (4xx). Worth
                 // asking again, but not for ever: after a few days the phone's own guess stays.

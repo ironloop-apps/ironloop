@@ -116,28 +116,44 @@ extension RecipeLogic {
     private static let units: Set<String> = ["g", "gm", "gms", "kg", "ml", "l", "litre", "litres", "liter", "liters",
                                              "cup", "cups", "tbsp", "tsp", "tablespoon", "tablespoons", "teaspoon", "teaspoons",
                                              "pinch", "pinches", "clove", "cloves", "inch", "inches", "piece", "pieces",
-                                             "can", "cans", "bunch", "bunches", "handful", "handfuls", "sprig", "sprigs"]
+                                             "can", "cans", "bunch", "bunches", "handful", "handfuls", "sprig", "sprigs",
+                                             "slice", "slices", "packet", "packets", "pack", "packs", "bottle", "bottles",
+                                             "stalk", "stalks", "leaf", "leaves"]
+    private static let marks: [Character: Double] = ["½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1.0 / 3, "⅔": 2.0 / 3]
 
     /// A typed ingredient line: "2 cups basmati rice, washed" → 2, "cups", "basmati rice", "washed".
     /// Fractions like "1/2" and "1 1/2" are understood.
     static func parse(_ line: String) -> RecipeIngredient {
         var rest = line.trimmingCharacters(in: .whitespaces)
         var note = ""
-        if let comma = rest.firstIndex(of: ",") {
+        // The first comma that is not a decimal one: "1,5 cups sugar, sifted".
+        let chars = Array(rest)
+        let at = chars.indices.first { i in
+            chars[i] == "," && !(i > 0 && chars[i - 1].isNumber && i + 1 < chars.count && chars[i + 1].isNumber)
+        }
+        if let at, let comma = Optional(rest.index(rest.startIndex, offsetBy: at)) {
             note = rest[rest.index(after: comma)...].trimmingCharacters(in: .whitespaces)
             rest = String(rest[..<comma])
         }
         var tokens = rest.split(separator: " ").map(String.init)
         var qty: Double?
         func number(_ t: String) -> Double? {
+            // "½", "1½".
+            if let last = t.last, let v = marks[last] {
+                let head = String(t.dropLast())
+                return head.isEmpty ? v : Double(head).map { $0 + v }
+            }
             let parts = t.split(separator: "/")
             if parts.count == 2, let a = Double(parts[0]), let b = Double(parts[1]), b != 0 { return a / b }
+            // A decimal comma: "1,5".
+            let dot = t.split(separator: ",", omittingEmptySubsequences: false)
+            if dot.count == 2, dot.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) { return Double(dot[0] + "." + dot[1]) }
             return Double(t)
         }
         if let first = tokens.first, let n = number(first) {
             qty = n
             tokens.removeFirst()
-            if let next = tokens.first, next.contains("/"), let f = number(next) {
+            if let next = tokens.first, next.contains("/") || (next.count == 1 && marks[next.first!] != nil), let f = number(next) {
                 qty = n + f
                 tokens.removeFirst()
             }

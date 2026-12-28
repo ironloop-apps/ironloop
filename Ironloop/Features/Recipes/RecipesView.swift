@@ -914,7 +914,11 @@ struct RecipeEditView: View {
         }
         if edits.changed(\.ahead) { r.ahead = ahead.trimmingCharacters(in: .whitespacesAndNewlines) }
         let lines = { (s: String) in s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
-        if edits.changed(\.ingredients) { r.ingredients = lines(ingredients).map(RecipeLogic.parse) }
+        if edits.changed(\.ingredients) {
+            // A line left as it was keeps its ingredient: parsing it again could only lose what the line doesn't show.
+            let old = live?.ingredients ?? []
+            r.ingredients = lines(ingredients).map { text in old.first { RecipeLogic.line($0) == text } ?? RecipeLogic.parse(text) }
+        }
         if edits.changed(\.steps) {
             let old = live?.steps ?? []
             r.steps = lines(steps).map { text in

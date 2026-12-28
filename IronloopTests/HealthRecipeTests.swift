@@ -96,6 +96,21 @@ final class RecipeLogicTests: XCTestCase {
         XCTAssertEqual(RecipeLogic.coverage(ing, have: stock), 2.0 / 3, accuracy: 0.001)
     }
 
+    func testMoreUnitsSignsAndDecimalComma() {
+        XCTAssertEqual(RecipeLogic.parse("2 slices bread"), RecipeIngredient(name: "bread", quantity: 2, unit: "slices", note: ""))
+        XCTAssertEqual(RecipeLogic.parse("1 packet noodles").unit, "packet")
+        XCTAssertEqual(RecipeLogic.parse("1 bottle gourd").unit, "bottle")
+        XCTAssertEqual(RecipeLogic.parse("4 leaves basil").unit, "leaves")
+        XCTAssertEqual(RecipeLogic.parse("½ cup milk"), RecipeIngredient(name: "milk", quantity: 0.5, unit: "cup", note: ""))
+        XCTAssertEqual(RecipeLogic.parse("1½ cups flour").quantity, 1.5)
+        XCTAssertEqual(RecipeLogic.parse("1 ¼ tsp salt").quantity, 1.25)
+        XCTAssertEqual(RecipeLogic.parse("¾ tsp salt").quantity, 0.75)
+        XCTAssertEqual(RecipeLogic.parse("⅓ cup sugar").quantity!, 1.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(RecipeLogic.parse("⅔ cup sugar").quantity!, 2.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(RecipeLogic.parse("1,5 cups sugar, sifted"), RecipeIngredient(name: "sugar", quantity: 1.5, unit: "cups", note: "sifted"))
+        XCTAssertEqual(RecipeLogic.parse("2 cups rice, washed").note, "washed")
+    }
+
     func testTypedLines() {
         let a = RecipeLogic.parse("1 1/2 cups basmati rice, washed")
         XCTAssertEqual(a, RecipeIngredient(name: "basmati rice", quantity: 1.5, unit: "cups", note: "washed"))

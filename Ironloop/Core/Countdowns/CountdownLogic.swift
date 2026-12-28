@@ -12,6 +12,12 @@ enum CountdownLogic {
     static func nextYearly(_ date: Date, anchor: Int? = nil, now: Date = .now, calendar: Calendar = .current) -> Date {
         let today = calendar.startOfDay(for: now)
         var d = date
+        // An older version on another device rolls 29 Feb to the 28th, also in a leap year: put right here.
+        if anchor == 229, calendar.dateComponents([.month, .day], from: d) == DateComponents(month: 2, day: 28) {
+            var c = calendar.dateComponents([.year, .hour, .minute, .second], from: d)
+            (c.month, c.day) = (2, 29)
+            if let leap = calendar.date(from: c), calendar.component(.month, from: leap) == 2 { d = leap }
+        }
         var n = 0
         while calendar.startOfDay(for: d) < today, n < 200,
               let next = yearLater(d, anchor: anchor, calendar: calendar) {

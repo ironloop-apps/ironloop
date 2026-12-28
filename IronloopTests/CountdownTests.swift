@@ -44,6 +44,10 @@ final class CountdownTests: XCTestCase {
         // From the 28th it was moved to, the next leap year gives the 29th again.
         XCTAssertEqual(CountdownLogic.nextYearly(a, anchor: anchor, now: d(2027, 6, 1), calendar: cal), d(2028, 2, 29))
         XCTAssertEqual(CountdownLogic.nextYearly(d(2024, 2, 29), anchor: anchor, now: d(2027, 6, 1), calendar: cal), d(2028, 2, 29))
+        // Rolled to the 28th of a leap year by an older version: back to the 29th.
+        XCTAssertEqual(CountdownLogic.nextYearly(d(2028, 2, 28), anchor: anchor, now: d(2028, 1, 10), calendar: cal), d(2028, 2, 29))
+        XCTAssertEqual(CountdownLogic.nextYearly(d(2027, 2, 28), anchor: anchor, now: d(2027, 1, 10), calendar: cal), d(2027, 2, 28))
+        XCTAssertEqual(CountdownLogic.nextYearly(d(2028, 2, 28), anchor: nil, now: d(2028, 1, 10), calendar: cal), d(2028, 2, 28))
         // Without it, as before.
         XCTAssertEqual(CountdownLogic.nextYearly(a, now: d(2027, 6, 1), calendar: cal), d(2028, 2, 28))
         // An anchor left behind by a date changed elsewhere does nothing.

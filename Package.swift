@@ -74,6 +74,7 @@ let logic = [
 let tests = [
     "AnswerLogicTests.swift",
     "CabinetTests.swift",
+    "CaptureSortingTests.swift",
     "CardioTests.swift",
     "CountdownTests.swift",
     "DayZoneTests.swift",

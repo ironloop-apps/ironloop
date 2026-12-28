@@ -13,6 +13,17 @@ enum CaptureSorting {
         now == reminders || !available.contains(read) ? now : read
     }
 
+    /// The server's short title, only when it may stand in for the note: the note is one short line, the
+    /// title leaves out no good part of it (the server's own rule: longer than max(60, 1.5 x title) keeps
+    /// the original), and it is not the server's word for a withheld secret. Otherwise nil: the note stays.
+    static func title(_ title: String, for original: String) -> String? {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let o = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.lowercased().hasPrefix("sensitive note"), !o.contains(where: \.isNewline) else { return nil }
+        let (n, m) = (o.unicodeScalars.count, t.unicodeScalars.count)
+        return Double(n) > max(60, 1.5 * Double(m)) ? nil : t
+    }
+
     /// Shown under a reminder that will never ring.
     static func lacksTime(list: String, remindAt: Date?) -> Bool { list == reminders && remindAt == nil }
 }

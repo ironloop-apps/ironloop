@@ -49,12 +49,14 @@ enum CaptureSorter {
                     item.bucketRaw = CaptureSorting.list(now: item.bucketRaw, read: sorted.bucket, available: keys)
                     let date = sorted.remind_at.flatMap(CaptureRules.parseRemindAt)
                     // The title leaves a time out: only when the reminder says it instead.
-                    if !sorted.title.isEmpty, sorted.remind_at == nil || (date ?? .distantPast) > .now { item.text = sorted.title }
+                    if let title = CaptureSorting.title(sorted.title, for: text),
+                       sorted.remind_at == nil || (date ?? .distantPast) > .now { item.text = title }
                     if !item.timePromised, let date, date > .now { item.remindAt = date }
                 }
-            } catch ServerAPI.Failure.oddAnswer {
-                // The assistant couldn't answer just now. Worth asking again, but not for ever:
-                // after a few days the phone's own guess stays.
+            } catch ServerAPI.Failure.oddAnswer, ServerAPI.Failure.pageUnreadable, ServerAPI.Failure.notThere {
+                // The assistant couldn't answer just now, or refused this note for good (4xx). Worth
+                // asking again, but not for ever: after a few days the phone's own guess stays.
+                // Either way the older notes are not held up.
                 giveUpIfOld(item)
             } catch ServerAPI.Failure.busy {
                 // One slow note must not hold up the older ones; a busy server stops the round.

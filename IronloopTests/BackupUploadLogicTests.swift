@@ -33,6 +33,11 @@ final class BackupUploadLogicTests: XCTestCase {
         XCTAssertTrue(BackupUploadLogic.isLost(state(age: BackupUploadLogic.window + 7200), now: now))
     }
 
+    func testAnUploadOlderThanThreeHoursIsReplaced() {
+        XCTAssertFalse(BackupUploadLogic.isOld(state(age: 2 * 3600), now: now))
+        XCTAssertTrue(BackupUploadLogic.isOld(state(age: 3 * 3600 + 60), now: now))
+    }
+
     func testOldFilesGoButTheOneOnItsWayStays() {
         XCTAssertEqual(BackupUploadLogic.leftOver(["a.bin", "b.bin"], keeping: state("a.bin")), ["b.bin"])
         XCTAssertEqual(BackupUploadLogic.leftOver(["a.bin"], keeping: nil), ["a.bin"])

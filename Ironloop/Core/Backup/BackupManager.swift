@@ -167,7 +167,12 @@ final class BackupManager: ObservableObject {
     // MARK: Back up
 
     func backUpIfDue() {
-        guard ServerConfig.isConfigured, !busy else { return }
+        guard ServerConfig.isConfigured, !running else { return }
+        // One on its way is left alone, unless it holds records from hours ago: then a new one takes its place.
+        if uploading {
+            guard let state = Self.upload, BackupUploadLogic.isOld(state, now: .now) else { return }
+            cancelUpload()
+        }
         // a restore is waiting for the next launch: what is here now is what it replaces
         guard !FileManager.default.fileExists(atPath: pendingDir.path) else { return }
         // Backups from before the key was remembered also missed the records: make a new one right away.
@@ -223,11 +228,13 @@ final class BackupManager: ObservableObject {
             return
         }
         // One at a time: a restore beside it would change the key under it.
-        guard !busy else { return }
+        guard !running else { return }
         guard var req = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else {
             message = "Set the server address first."
             return
         }
+        // Asked for now: the one still waiting for a connection is replaced by this.
+        cancelUpload()
         running = true
         defer { running = false }
         var file: URL?
@@ -255,7 +262,8 @@ final class BackupManager: ObservableObject {
             UserDefaults.standard.set(data, forKey: Self.uploadKey)
             uploading = true
             BackupUploader.shared.start(file: target, request: req)
-            message = "Sending \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)). It goes on if you leave the app."
+            // True also while there is no connection: a background session says nothing when it waits for one.
+            message = "\(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) handed over to be sent as soon as there is a connection, also if you leave the app."
         } catch is StoreCheck.Damaged {
             message = "Nothing was sent: some of the records on this \(Hardware.deviceWord) can't be read, and the good backup on your server would be replaced by that. Restore it below."
         } catch {
@@ -303,6 +311,16 @@ final class BackupManager: ObservableObject {
             Self.tidyUploads()
             uploading = false
         }
+    }
+
+    /// Stops the upload on its way and forgets it: its file goes, and what the system says of it later is ignored
+    /// (`uploadEnded` knows only the one written down). For a restore, a new backup, or another server.
+    func cancelUpload() {
+        let old = Self.upload?.file
+        UserDefaults.standard.removeObject(forKey: Self.uploadKey)
+        uploading = false
+        if let old { BackupUploader.shared.cancel(file: old) }
+        Self.tidyUploads()
     }
 
     /// The system tells that the upload ended. Only now, and only when the server said yes, is it backed up.
@@ -387,10 +405,12 @@ final class BackupManager: ObservableObject {
             message = Self.halfwayText
             return false
         }
-        guard !busy else {
+        guard !running else {
             message = "A backup is just being made. Try again in a moment."
             return false
         }
+        // A backup on its way is of what is here now, and its end must not count after the restore.
+        cancelUpload()
         running = true
         defer { running = false }
         do {

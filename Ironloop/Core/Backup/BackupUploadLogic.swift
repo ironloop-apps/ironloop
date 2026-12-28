@@ -33,6 +33,11 @@ enum BackupUploadLogic {
         }
     }
 
+    /// It holds records from this long ago: a backup asked for now replaces it.
+    static let oldAfter: TimeInterval = 3 * 3600
+
+    static func isOld(_ state: State, now: Date) -> Bool { now.timeIntervalSince(state.started) > oldAfter }
+
     /// Nothing can come of it any more: the system has long given up on it.
     static func isLost(_ state: State, now: Date) -> Bool { now.timeIntervalSince(state.started) > window + 3600 }
 

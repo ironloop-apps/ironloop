@@ -46,6 +46,11 @@ final class BackupUploader: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         task.resume()
     }
 
+    /// Only that file's: one started right after must not be caught by it.
+    func cancel(file: String) {
+        Task { for task in await session.allTasks where task.taskDescription == file { task.cancel() } }
+    }
+
     /// What is on its way.
     func pending() async -> [URLSessionTask] { await session.allTasks }
 

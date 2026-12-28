@@ -224,7 +224,7 @@ struct SettingsView: View {
                         if backup.busy { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(!ServerConfig.isConfigured || backup.busy)
+                .disabled(!ServerConfig.isConfigured || backup.running)
                 .confirmationDialog("Replace the backup on your server?", isPresented: $confirmReplace, titleVisibility: .visible) {
                     Button("Replace it", role: .destructive) { Task { await backup.backUp() } }
                 } message: {
@@ -277,7 +277,7 @@ struct SettingsView: View {
                         if backup.busy || asking { Spacer(); ProgressView() }
                     }
                 }
-                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.busy || asking)
+                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.running || asking)
                     .confirmationDialog(SyncLogic.restoreConfirmTitle(syncAvailable: CloudSync.isAvailable), isPresented: $confirmRestore, titleVisibility: .visible) {
                         Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
                     } message: {
@@ -339,8 +339,11 @@ struct SettingsView: View {
             testResult = "Start the address with http:// or https://."
             return
         }
+        // An upload on its way was made for the old address and token.
+        let newToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if address != ServerConfig.url || newToken != ServerConfig.token { backup.cancelUpload() }
         ServerConfig.url = address
-        ServerConfig.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        ServerConfig.token = newToken
         guard var req = ServerConfig.request("v1/backup/app/info") else {
             testResult = "Enter both the address and the token."
             return

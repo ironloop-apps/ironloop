@@ -8,6 +8,14 @@ final class SyncLogicTests: XCTestCase {
         SyncLogic.extras(recs, key: { $0.key }, score: { $0.score }).map(\.tag)
     }
 
+    func testScoreIsWorkedOutOnlyForKeysThatOccurTwice() {
+        var scored: [String] = []
+        let recs = [Rec(key: "A", score: 1, tag: "a1"), Rec(key: "B", score: 5, tag: "b"), Rec(key: "A", score: 3, tag: "a2"), Rec(key: "C", score: 0, tag: "c")]
+        let out = SyncLogic.extras(recs, key: { $0.key }, score: { scored.append($0.tag); return $0.score }).map(\.tag)
+        XCTAssertEqual(out, ["a1"])
+        XCTAssertEqual(scored.sorted(), ["a1", "a2"])
+    }
+
     func testNoDuplicatesRemovesNothing() {
         XCTAssertEqual(extras([Rec(key: "A", score: 0, tag: "a"), Rec(key: "B", score: 0, tag: "b")]), [])
     }

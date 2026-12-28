@@ -5,18 +5,23 @@ import Foundation
 enum SyncLogic {
     /// The records to delete: for every key with more than one record, all but the one with
     /// the highest score. Ties keep the one that comes first. A nil key is never a duplicate.
+    /// The score is worked out only for the records of a key that occurs twice or more: it can be costly (every set of
+    /// a workout), and for every other record it decides nothing.
     static func extras<T, K: Hashable>(_ items: [T], key: (T) -> K?, score: (T) -> Int) -> [T] {
-        var best: [K: (index: Int, score: Int)] = [:]
+        var groups: [K: [Int]] = [:]
         for (i, item) in items.enumerated() {
-            guard let k = key(item) else { continue }
-            let s = score(item)
-            if let b = best[k], b.score >= s { continue }
-            best[k] = (i, s)
+            if let k = key(item) { groups[k, default: []].append(i) }
         }
-        return items.enumerated().compactMap { i, item in
-            guard let k = key(item), let b = best[k], b.index != i else { return nil }
-            return item
+        var drop = Set<Int>()
+        for (_, same) in groups where same.count > 1 {
+            var best = same[0], top = score(items[best])
+            for i in same.dropFirst() {
+                let s = score(items[i])
+                if s > top { (best, top) = (i, s) }
+            }
+            drop.formUnion(same.filter { $0 != best })
         }
+        return items.indices.filter { drop.contains($0) }.map { items[$0] }
     }
 
     /// Only one device clears away duplicates. Two that did it at the same moment could each keep

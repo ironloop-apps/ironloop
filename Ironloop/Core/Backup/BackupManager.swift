@@ -168,10 +168,10 @@ final class BackupManager: ObservableObject {
 
     func backUpIfDue() {
         guard ServerConfig.isConfigured, !running else { return }
-        // One on its way is left alone, unless it holds records from hours ago: then a new one takes its place.
+        // One on its way is left alone, unless it holds records from hours ago: then a new one is made, and takes its
+        // place once it is sealed and started (`backUp`). Not before: if it can't be made, the old one goes on.
         if uploading {
             guard let state = Self.upload, BackupUploadLogic.isOld(state, now: .now) else { return }
-            cancelUpload()
         }
         // a restore is waiting for the next launch: what is here now is what it replaces
         guard !FileManager.default.fileExists(atPath: pendingDir.path) else { return }
@@ -229,12 +229,14 @@ final class BackupManager: ObservableObject {
         }
         // One at a time: a restore beside it would change the key under it.
         guard !running else { return }
-        guard var req = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else {
+        guard ServerConfig.isConfigured else {
             message = "Set the server address first."
             return
         }
-        // Asked for now: the one still waiting for a connection is replaced by this.
-        cancelUpload()
+        // The server and sign-in this is made for: if they change while it is sealed, it isn't sent there.
+        let sentTo = (ServerConfig.url, ServerConfig.token)
+        // One still waiting for a connection goes on until this is sealed and started, then it is replaced.
+        let replaced = Self.upload
         running = true
         defer { running = false }
         var file: URL?
@@ -243,6 +245,7 @@ final class BackupManager: ObservableObject {
             let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
             defer { try? FileManager.default.removeItem(at: snapshot) }
             // The records and what belongs to them in one go, so that they fit; what takes long comes after.
+            let taken = Date.now
             try snapshotDatabase(to: snapshot)
             Self.tidyUploads()
             let folder = Self.uploadFolder
@@ -255,13 +258,21 @@ final class BackupManager: ObservableObject {
             if let w = try? Data(contentsOf: appSupport.appendingPathComponent("Vault/normal/key.wrapped")), (try? VaultCrypto.open(w, key: k)) == nil {
                 vaultOpens = false
             }
-            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            // Built now, not before the seal: the address or token may have been changed meanwhile.
+            guard ServerConfig.url == sentTo.0, ServerConfig.token == sentTo.1,
+                  var request = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else { throw URLError(.userAuthenticationRequired) }
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             // Written down before it starts: whoever hears of the end must know what it was.
-            let state = BackupUploadLogic.State(file: target.lastPathComponent, keyID: Self.keyID(k), started: .now, size: size, vaultOpens: vaultOpens)
+            let state = BackupUploadLogic.State(file: target.lastPathComponent, keyID: Self.keyID(k), started: taken, size: size, vaultOpens: vaultOpens)
             guard let data = try? JSONEncoder().encode(state) else { throw CocoaError(.fileWriteUnknown) }
             UserDefaults.standard.set(data, forKey: Self.uploadKey)
             uploading = true
-            BackupUploader.shared.start(file: target, request: req)
+            BackupUploader.shared.start(file: target, request: request)
+            // Only now does the one it replaces go: its task, and its file.
+            if let replaced, replaced.file != state.file {
+                BackupUploader.shared.cancel(file: replaced.file)
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(replaced.file))
+            }
             // True also while there is no connection: a background session says nothing when it waits for one.
             message = "\(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) handed over to be sent as soon as there is a connection, also if you leave the app."
         } catch is StoreCheck.Damaged {
@@ -330,7 +341,8 @@ final class BackupManager: ObservableObject {
         Self.tidyUploads()
         uploading = false
         let outcome = BackupUploadLogic.outcome(status: status)
-        if outcome == .done { remember(keyID: state.keyID, at: .now) }
+        // When its records were taken, not when the server got them: that can be a day later.
+        if outcome == .done { remember(keyID: state.keyID, at: state.started) }
         message = BackupUploadLogic.message(outcome, size: state.size, vaultOpens: state.vaultOpens)
     }
 
@@ -409,8 +421,6 @@ final class BackupManager: ObservableObject {
             message = "A backup is just being made. Try again in a moment."
             return false
         }
-        // A backup on its way is of what is here now, and its end must not count after the restore.
-        cancelUpload()
         running = true
         defer { running = false }
         do {
@@ -433,6 +443,9 @@ final class BackupManager: ObservableObject {
                 return false
             }
             let files = try BackupArchive.unpack(plain)
+            // The code fits and the download opened: a backup on its way is of what is here now, and its end must not
+            // count after the restore.
+            cancelUpload()
             // written beside it first: a half-written restore must never be applied
             let staging = appSupport.appendingPathComponent("PendingRestore.partial", isDirectory: true)
             try? FileManager.default.removeItem(at: staging)

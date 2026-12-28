@@ -9,6 +9,12 @@ struct AskEntry: Equatable, Identifiable {
     var text: String
 }
 
+extension AskLogic {
+    /// An entry's id: the area and the start of its record's own id. It stays with the record, so a reopened
+    /// answer still finds what it cited after more has been logged. Short, as every id is sent to Claude.
+    static func id(_ area: String, _ record: UUID) -> String { area + "-" + record.uuidString.prefix(8).lowercased() }
+}
+
 /// Dates as Claude reads them: local time, no zone.
 enum AskStamp {
     static func time(_ d: Date) -> String { format("yyyy-MM-dd'T'HH:mm", d) }

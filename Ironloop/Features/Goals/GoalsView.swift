@@ -95,7 +95,19 @@ struct GoalProgress {
         }
     }
 
-    func fraction(_ g: Goal) -> Double {
+    func fraction(_ g: Goal) -> Double { fraction(g, value: g.kind == .weight ? 0 : value(g)) }
+
+    /// Whether `breakdown` has something to show, without working it out.
+    func hasBreakdown(_ g: Goal) -> Bool {
+        switch g.kind {
+        case .manual: false
+        case .streak: habits.contains { $0.id.uuidString == g.ref }
+        default: true
+        }
+    }
+
+    /// `value`: what `value(g)` gave, for whoever has it already.
+    func fraction(_ g: Goal, value v: Double) -> Double {
         if g.kind == .weight {
             // Set before any weight was logged: start from the first one logged after.
             let start = g.current > 0 ? g.current
@@ -104,7 +116,7 @@ struct GoalProgress {
             return Self.weightFraction(start: start, now: now, target: g.target)
         }
         guard g.target > 0 else { return 0 }
-        return min(1, max(0, value(g) / g.target))
+        return min(1, max(0, v / g.target))
     }
 }
 
@@ -213,14 +225,17 @@ struct GoalsView: View {
 
     var body: some View {
         let _ = DayClock.shared.now
+        // Once per redraw: it reads every set of every workout.
+        let progress = progress
         ScrollView {
             VStack(spacing: 14) {
                 if goals.isEmpty {
                     emptyState
                 } else {
                     ForEach(active) { g in
-                        GoalCard(goal: g, value: progress.value(g), fraction: progress.fraction(g),
-                                 breakdown: g.kind == .manual || progress.breakdown(g) == nil ? nil : { progress.breakdown(g) },
+                        let value = progress.value(g)
+                        GoalCard(goal: g, value: value, fraction: progress.fraction(g, value: value),
+                                 breakdown: progress.hasBreakdown(g) ? { progress.breakdown(g) } : nil,
                                  onAdd: g.kind == .manual ? { amount = ""; addingTo = g } : nil)
                             .contentShape(Rectangle())
                             .onTapGesture { editing = g }

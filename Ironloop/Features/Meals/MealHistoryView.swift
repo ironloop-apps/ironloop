@@ -27,13 +27,15 @@ struct MealHistoryView: View {
     var body: some View {
         let _ = DayClock.shared.now
         let rows = found
+        // Decoded once: every meal's food is read from stored text.
+        let facts = query.isEmpty ? meals.map(\.facts) : []
         let byDay = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.date) }
         List {
             if meals.isEmpty {
                 ContentUnavailableView("No meals yet", systemImage: "fork.knife", description: Text("Meals you log show up here by day."))
             } else if query.isEmpty {
-                trend
-                favourites
+                trend(facts)
+                favourites(facts)
             } else if let last = rows.first {
                 Section {
                     Text("\(rows.count) time\(rows.count == 1 ? "" : "s"), last \(last.date.formatted(.relative(presentation: .named)))").foregroundStyle(.secondary)
@@ -59,13 +61,14 @@ struct MealHistoryView: View {
                     HStack {
                         Text(day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
                         Spacer()
-                        if query.isEmpty, let k = MealLogic.totals(list.map(\.facts)).kcal {
+                        let totals = query.isEmpty ? MealLogic.totals(list.map(\.facts)) : nil
+                        if let totals, let k = totals.kcal {
                             BreakdownButton(make: {
                                 MealLogic.breakdown(protein ? .protein : .kcal, meals: list.map { MealParts(facts: $0.facts, items: $0.items) },
                                                     title: day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                             }, tint: tint, id: "history.day") {
                                 HStack(spacing: 3) {
-                                    Text(protein ? MealLogic.number(MealLogic.totals(list.map(\.facts)).protein) + " g protein" : "\(MealLogic.number(k)) kcal").monospacedDigit()
+                                    Text(protein ? MealLogic.number(totals.protein) + " g protein" : "\(MealLogic.number(k)) kcal").monospacedDigit()
                                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
                                 }
                                 .foregroundStyle(tint)
@@ -92,8 +95,8 @@ struct MealHistoryView: View {
     }
 
     @ViewBuilder
-    private var trend: some View {
-        let data = MealLogic.daily(meals.map(\.facts), days: days)
+    private func trend(_ facts: [MealFacts]) -> some View {
+        let data = MealLogic.daily(facts, days: days)
         let value: (MealNutrition) -> Double? = { protein ? $0.protein : $0.kcal }
         let target = protein ? profiles.first?.proteinTarget : profiles.first?.kcalTarget
         let unit = protein ? "g" : "kcal"
@@ -145,8 +148,8 @@ struct MealHistoryView: View {
     }
 
     @ViewBuilder
-    private var favourites: some View {
-        let top = MealLogic.favourites(meals.map(\.facts), since: Date.now.addingTimeInterval(-Double(days) * 86400))
+    private func favourites(_ facts: [MealFacts]) -> some View {
+        let top = MealLogic.favourites(facts, since: Date.now.addingTimeInterval(-Double(days) * 86400))
         if !top.isEmpty {
             Section("Most eaten") {
                 ForEach(top) { r in

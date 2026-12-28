@@ -41,6 +41,8 @@ final class BackupUploadLogicTests: XCTestCase {
     func testOldFilesGoButTheOneOnItsWayStays() {
         XCTAssertEqual(BackupUploadLogic.leftOver(["a.bin", "b.bin"], keeping: state("a.bin")), ["b.bin"])
         XCTAssertEqual(BackupUploadLogic.leftOver(["a.bin"], keeping: nil), ["a.bin"])
+        // The one being sealed has no state yet.
+        XCTAssertEqual(BackupUploadLogic.leftOver(["a.bin", "b.bin", "c.bin"], keeping: state("a.bin"), sealing: "b.bin"), ["c.bin"])
     }
 
     func testStateSurvivesBeingWrittenDown() throws {

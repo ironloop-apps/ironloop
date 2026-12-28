@@ -240,6 +240,7 @@ final class BackupManager: ObservableObject {
         running = true
         defer { running = false }
         var file: URL?
+        defer { Self.sealing = nil }
         do {
             let k = try key()
             let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
@@ -252,6 +253,7 @@ final class BackupManager: ObservableObject {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let target = folder.appendingPathComponent("backup-\(UUID().uuidString).bin")
             file = target
+            Self.sealing = target.lastPathComponent
             let size = try await Self.seal(snapshot, with: try collect(), key: k, to: target)
             // after a restore the vault's own key is still wrapped with the old backup key until it's opened
             var vaultOpens = true
@@ -295,6 +297,9 @@ final class BackupManager: ObservableObject {
 
     /// Nothing is being sent any more, or it will never end: forgets it, and removes every file but one that is
     /// still on its way. Our own code does this, as the system leaves the file where it is.
+    /// The file being sealed now: it has no state yet, and a clean-up in between must leave it.
+    private static var sealing: String?
+
     private static func tidyUploads() {
         var state = upload
         if let s = state, BackupUploadLogic.isLost(s, now: .now) {
@@ -302,7 +307,7 @@ final class BackupManager: ObservableObject {
             state = nil
         }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: uploadFolder.path)) ?? []
-        for name in BackupUploadLogic.leftOver(names, keeping: state) { try? FileManager.default.removeItem(at: uploadFolder.appendingPathComponent(name)) }
+        for name in BackupUploadLogic.leftOver(names, keeping: state, sealing: sealing) { try? FileManager.default.removeItem(at: uploadFolder.appendingPathComponent(name)) }
     }
 
     /// At launch, also when the system started the app for the upload alone: joins what the system went on with, so

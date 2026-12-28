@@ -42,7 +42,10 @@ enum BackupUploadLogic {
     static func isLost(_ state: State, now: Date) -> Bool { now.timeIntervalSince(state.started) > window + 3600 }
 
     /// The files in the upload folder to remove: all but the one that is on its way.
-    static func leftOver(_ names: [String], keeping state: State?) -> [String] { names.filter { $0 != state?.file } }
+    /// `sealing`: the one still being written, which has no state yet.
+    static func leftOver(_ names: [String], keeping state: State?, sealing: String? = nil) -> [String] {
+        names.filter { $0 != state?.file && $0 != sealing }
+    }
 
     static func message(_ outcome: Outcome, size: Int, vaultOpens: Bool) -> String {
         switch outcome {

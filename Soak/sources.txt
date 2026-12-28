@@ -12,6 +12,8 @@ ReminderPlan.swift
 Reminders.swift | /// Logging a dose, shared by | /// Receives reminder button taps
 BackgroundHold.swift | /// Swaps one section's pending
 CaptureNotifier.swift
+Ironloop/Core/Capture:
+CaptureSorting.swift
 Ironloop/Core/Widgets:
 WidgetSync.swift | /// Marks every dose due now | /// What the widget buttons do | @MainActor enum WidgetSync {
 Ironloop/Features/Meds:

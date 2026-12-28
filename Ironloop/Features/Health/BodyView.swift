@@ -354,10 +354,13 @@ struct BodyKindView: View {
                             .font(.body.monospacedDigit().weight(.semibold))
                             .foregroundStyle(LabColors.color(BodyLogic.status(kind, value: r.value, value2: r.value2)))
                     }
-                }
-                .onDelete { idx in
-                    for i in idx { context.delete(rows[i]) }
-                    try? context.save()
+                    // A long swipe doesn't delete: a reading can't be put back.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            context.delete(r)
+                            try? context.save()
+                        } label: { Label("Delete", systemImage: "trash") }
+                    }
                 }
             }
         }

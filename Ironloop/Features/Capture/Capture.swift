@@ -320,8 +320,8 @@ struct CaptureView: View {
                 }
                 ForEach(parts.open) { item in
                     CaptureRow(item: item, tint: tint, onDone: { markDone(item) }, onReopen: { reopen(item) })
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { context.delete(item) } label: { Label("Delete", systemImage: "trash") }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) { delete(item) } label: { Label("Delete", systemImage: "trash") }
                         }
                         .swipeActions(edge: .leading) {
                             Button { markDone(item) } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
@@ -354,8 +354,8 @@ struct CaptureView: View {
                         DisclosureGroup(isExpanded: $viewState.showDone) {
                             ForEach(parts.done) { item in
                                 CaptureRow(item: item, tint: tint, onDone: { markDone(item) }, onReopen: { reopen(item) })
-                                    .swipeActions(edge: .trailing) {
-                                        Button(role: .destructive) { context.delete(item) } label: { Label("Delete", systemImage: "trash") }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) { delete(item) } label: { Label("Delete", systemImage: "trash") }
                                     }
                                     .swipeActions(edge: .leading) {
                                         Button { reopen(item) } label: { Label("Reopen", systemImage: "arrow.uturn.backward") }.tint(tint)
@@ -432,6 +432,12 @@ struct CaptureView: View {
             try? await Task.sleep(for: .seconds(5))
             if justDone?.id == id { withAnimation { justDone = nil } }
         }
+    }
+
+    /// The "done" bar must not keep a deleted item.
+    private func delete(_ item: CaptureItem) {
+        if justDone?.id == item.id { justDone = nil }
+        context.delete(item)
     }
 
     private func reopen(_ item: CaptureItem) {

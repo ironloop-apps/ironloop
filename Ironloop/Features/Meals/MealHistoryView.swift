@@ -47,10 +47,13 @@ struct MealHistoryView: View {
                     ForEach(list) { m in
                         MealRow(meal: m, showsDay: true) { Keyboard.close(); opened = m }
                             .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                    }
-                    .onDelete { idx in
-                        for i in idx { context.delete(list[i]) }
-                        try? context.save()
+                            // A long swipe doesn't delete: a meal can't be put back.
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    context.delete(m)
+                                    try? context.save()
+                                } label: { Label("Delete", systemImage: "trash") }
+                            }
                     }
                 } header: {
                     HStack {

@@ -26,33 +26,20 @@ final class EditAndDeleteTests: XCTestCase {
 
     /// Switching "Active" on for a course whose last day has passed takes the end date away, where it can be seen.
     func testSwitchingAnEndedCourseOnClearsItsEnd() {
+        app.terminate()
+        app.launchArguments += ["-endedCourse"]
+        app.launch()
         tap("home.meds")
-        tap("meds.add")
-        let name = app.textFields["med.name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 3))
-        name.tap()
-        name.typeText("Course")
-        tap("med.hasEnd")
-        // A day in the past: the first of the month before.
-        let picker = app.datePickers.firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 3), "no date for the last day")
-        picker.tap()
-        let before = app.buttons["Previous Month"]
-        XCTAssertTrue(before.waitForExistence(timeout: 3))
-        before.tap()
-        let day = app.datePickers.collectionViews.buttons.element(boundBy: 10)
-        if day.waitForExistence(timeout: 2) { day.tap() }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-        tap("med.save")
-        // Opened again: the course is over, so it is paused, and Active is where it is switched on.
+        // The course is over, so it is paused, and Active is where it is switched on.
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Course'")).firstMatch
         for _ in 0..<5 where !row.exists { app.swipeUp() }
-        XCTAssertTrue(row.waitForExistence(timeout: 3), "the new medicine isn't listed")
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "the finished course isn't listed")
         row.tap()
         let active = element("med.active")
         XCTAssertNotNil(active, "no Active switch")
-        if active?.value as? String == "1" { active?.tap() }
-        active?.tap()
+        XCTAssertEqual(element("med.hasEnd")?.value as? String, "1", "a course with a last day")
+        XCTAssertEqual(active?.value as? String, "0", "a finished course is paused")
+        if let active { (active.switches.firstMatch.exists ? active.switches.firstMatch : active).tap() }
         let ends = element("med.hasEnd")
         XCTAssertEqual(ends?.value as? String, "0", "the date that ended it is still there")
     }

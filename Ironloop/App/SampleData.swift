@@ -129,6 +129,13 @@ enum SampleData {
                 Medication(name: $0, dose: "1 tablet", form: .tablet, times: [(now.hour ?? 0) * 60 + (now.minute ?? 0)])
             }
         }
+        // A course whose last day has passed, for the test that switches it on again.
+        if ProcessInfo.processInfo.arguments.contains("-endedCourse") {
+            let course = Medication(name: "Course", dose: "1 tablet", form: .tablet, times: [9 * 60])
+            course.endDate = Calendar.current.date(byAdding: .day, value: -10, to: today)
+            course.isActive = false
+            all.append(course)
+        }
         for m in all {
             m.startDate = Calendar.current.date(byAdding: .day, value: -30, to: today)!
             m.createdAt = m.startDate

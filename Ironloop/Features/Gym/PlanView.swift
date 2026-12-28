@@ -249,6 +249,13 @@ struct DayEditView: View {
         .sheet(item: $swapping) { slot in
             NavigationStack {
                 LibraryView(onPick: { ex in
+                    // Another way of counting (reps, seconds, minutes): its own sets and reps, not the old ones.
+                    if ex.measure != ExerciseLibrary.exercise(slot.exerciseID)?.measure {
+                        let p = ex.measure.defaultPrescription
+                        slot.sets = p.sets
+                        slot.low = p.low
+                        slot.high = p.high
+                    }
                     slot.exerciseID = ex.id
                     try? context.save()
                     swapping = nil

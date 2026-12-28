@@ -727,6 +727,19 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(one("changed the filter", SayEntry(kind: .note, name: "changed the filter", list: "nowhere")).action, .note(text: "Changed the filter", list: "inbox", remindAt: nil))
     }
 
+    func testANoteKeepsItsWordsUnlessTheNameIsAShortTitleForThem() {
+        func text(_ sentence: String, _ e: SayEntry) -> String? {
+            guard case let .note(t, _, _)? = rows([e], facts(sentence))[0].action else { return nil }
+            return t
+        }
+        XCTAssertEqual(text("call the bank tomorrow", SayEntry(kind: .note, said: "call the bank tomorrow", name: "call the bank")), "Call the bank")
+        let long = "the plumber said the boiler needs a new valve and the whole pipe run replaced before winter starts"
+        XCTAssertEqual(text(long, SayEntry(kind: .note, said: long, name: "boiler")), "The plumber said the boiler needs a new valve and the whole pipe run replaced before winter starts")
+        XCTAssertEqual(text("a\nb", SayEntry(kind: .note, said: "milk\neggs", name: "shopping")), "Milk\neggs")
+        XCTAssertEqual(text("my pin is 4821", SayEntry(kind: .note, said: "", name: "Sensitive note, move to Vault")), "My pin is 4821")
+        XCTAssertEqual(text("my pin is 4821", SayEntry(kind: .note, said: "pin", name: "Sensitive note — move to Vault")), "My pin is 4821")
+    }
+
     func testNothingUnderstoodStaysANote() {
         XCTAssertEqual(rows([], facts("hmm the thing with the door"))[0].action, .note(text: "Hmm the thing with the door", list: "inbox", remindAt: nil))
     }

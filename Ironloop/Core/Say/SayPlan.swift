@@ -159,7 +159,7 @@ struct SayPlan {
         case .stock: return [stock(e)]
         case .reminder: return [reminder(e)]
         case .countdown: return [countdown(e)]
-        case .note: return [note(named(e), list: e.list)]
+        case .note: return [note(noteText(e), list: e.list)]
         }
     }
 
@@ -177,6 +177,15 @@ struct SayPlan {
     private func named(_ e: SayEntry) -> String {
         let n = e.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return n.isEmpty ? e.said.trimmingCharacters(in: .whitespacesAndNewlines) : n
+    }
+
+    /// A note keeps its own words: the name stands for them only when it is a short title for them.
+    /// A withheld secret ("Sensitive note, move to Vault") is never the note; the whole sentence is.
+    private func noteText(_ e: SayEntry) -> String {
+        let n = e.name.trimmingCharacters(in: .whitespacesAndNewlines), said = e.said.trimmingCharacters(in: .whitespacesAndNewlines)
+        if n.lowercased().hasPrefix("sensitive note") { return f.sentence }
+        if n.isEmpty || said.isEmpty { return named(e) }
+        return CaptureSorting.title(n, for: said) ?? said
     }
 
     /// What the sentence itself holds against it.

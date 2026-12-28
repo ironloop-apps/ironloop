@@ -35,6 +35,21 @@ final class CountdownTests: XCTestCase {
         XCTAssertEqual(DayZone.there(day, in: "Asia/Kolkata", from: la.timeZone), stored)
     }
 
+    func testLeapDayComesBackInTheNextLeapYear() {
+        let anchor = CountdownLogic.anchor(of: d(2024, 2, 29), calendar: cal)
+        XCTAssertEqual(anchor, 229)
+        XCTAssertNil(CountdownLogic.anchor(of: d(2024, 2, 28), calendar: cal))
+        let a = CountdownLogic.nextYearly(d(2024, 2, 29), anchor: anchor, now: d(2025, 1, 10), calendar: cal)
+        XCTAssertEqual(a, d(2025, 2, 28))
+        // From the 28th it was moved to, the next leap year gives the 29th again.
+        XCTAssertEqual(CountdownLogic.nextYearly(a, anchor: anchor, now: d(2027, 6, 1), calendar: cal), d(2028, 2, 29))
+        XCTAssertEqual(CountdownLogic.nextYearly(d(2024, 2, 29), anchor: anchor, now: d(2027, 6, 1), calendar: cal), d(2028, 2, 29))
+        // Without it, as before.
+        XCTAssertEqual(CountdownLogic.nextYearly(a, now: d(2027, 6, 1), calendar: cal), d(2028, 2, 28))
+        // An anchor left behind by a date changed elsewhere does nothing.
+        XCTAssertEqual(CountdownLogic.nextYearly(d(2026, 3, 3), anchor: anchor, now: d(2026, 12, 1), calendar: cal), d(2027, 3, 3))
+    }
+
     func testYearlyGuessFromTitle() {
         XCTAssertTrue(CountdownLogic.looksYearly("Mom's birthday"))
         XCTAssertTrue(CountdownLogic.looksYearly("Wedding anniversary"))

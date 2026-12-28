@@ -75,6 +75,8 @@ struct WidgetSnapshot: Codable, Equatable {
         var date: Date
         var since: Bool
         var yearly: Bool
+        /// 29 February for a yearly date that began on it; nil in older snapshots.
+        var anchor: Int?
     }
 
     struct ListItems: Codable, Equatable, Identifiable {
@@ -222,7 +224,7 @@ extension WidgetSnapshot {
     func upcomingCountdowns(at now: Date, calendar: Calendar = .current) -> [(item: CountdownItem, days: Int)] {
         countdowns.filter { !$0.since }
             .map { c -> (CountdownItem, Int) in
-                let date = c.yearly ? CountdownLogic.nextYearly(c.date, now: now, calendar: calendar) : c.date
+                let date = c.yearly ? CountdownLogic.nextYearly(c.date, anchor: c.anchor, now: now, calendar: calendar) : c.date
                 return (c, CountdownLogic.days(to: date, from: now, calendar: calendar))
             }
             .filter { $0.1 >= 0 }

@@ -123,9 +123,11 @@ enum SayDoer {
             return .done(.item(note.id))
         case let .countdown(title, date, since, yearly):
             if countdown(record, context) != nil { return .done(.countdown(record)) }
-            let c = Countdown(title: title, date: yearly ? CountdownLogic.nextYearly(date) : date, since: since, symbol: CountdownLogic.symbol(for: title))
+            let anchor = CountdownLogic.anchor(of: date)
+            let c = Countdown(title: title, date: yearly ? CountdownLogic.nextYearly(date, anchor: anchor) : date, since: since, symbol: CountdownLogic.symbol(for: title))
             c.id = record
             c.yearly = yearly && !since
+            c.anchor = c.yearly ? anchor : nil
             context.insert(c)
             return save(context) ? .done(.countdown(c.id)) : .failed
         case let .sinceAgain(id, date):

@@ -14,6 +14,8 @@ final class Countdown {
     var yearly: Bool = false
     /// Where `date` was written, see `DayZone`. Nil from older versions.
     var zone: String?
+    /// 29 February, for a yearly date that began on it, see `CountdownLogic.anchor(of:)`. Nil from older versions.
+    var anchor: Int?
 
     init(title: String, date: Date, since: Bool = false, symbol: String = "star.fill") {
         self.title = title
@@ -346,7 +348,8 @@ struct CountdownEditView: View {
             target.day = date
             target.since = since
             target.yearly = yearly && !since
-            if target.yearly { target.day = CountdownLogic.nextYearly(date) }
+            target.anchor = target.yearly ? CountdownLogic.anchor(of: date) : nil
+            if target.yearly { target.day = CountdownLogic.nextYearly(date, anchor: target.anchor) }
         }
         if edits.changed(\.symbol) { target.symbol = symbol }
         try? context.save()
@@ -361,7 +364,7 @@ extension CountdownLogic {
         let items = (try? context.fetch(FetchDescriptor<Countdown>(predicate: #Predicate { $0.yearly && !$0.since }))) ?? []
         var changed = false
         for c in items {
-            let next = nextYearly(c.day)
+            let next = nextYearly(c.day, anchor: c.anchor)
             if next != c.day { c.day = next; changed = true }
         }
         if changed { try? context.save() }

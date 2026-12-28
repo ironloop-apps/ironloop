@@ -113,7 +113,7 @@ enum WidgetSync {
         }
 
         let countdowns = (try? ctx.fetch(FetchDescriptor<Countdown>(sortBy: [SortDescriptor(\.date)]))) ?? []
-        s.countdowns = countdowns.map { .init(id: $0.id, title: $0.title, symbol: $0.symbol, date: $0.day, since: $0.since, yearly: $0.yearly) }
+        s.countdowns = countdowns.map { .init(id: $0.id, title: $0.title, symbol: $0.symbol, date: $0.day, since: $0.since, yearly: $0.yearly, anchor: $0.anchor) }
 
         // Capture lists with their open items, newest first as in Capture.
         let lists = (try? ctx.fetch(FetchDescriptor<CaptureList>(sortBy: [SortDescriptor(\.order)]))) ?? []

@@ -13,6 +13,8 @@ struct MedEditView: View {
     @State private var form: MedForm = .tablet
     @State private var instructions = ""
     @State private var times: [Date] = [MedEditView.date(minutes: 9 * 60)]
+    /// One for each of `times`, so that a row stays itself when another is removed.
+    @State private var timeIDs: [UUID] = [UUID()]
     @State private var everyDay = true
     @State private var weekdays: Set<Int> = []
     @State private var hasEnd = false
@@ -65,6 +67,12 @@ struct MedEditView: View {
         )
     }
 
+    /// Where a row's time is now, if it still is.
+    private func timeIndex(_ id: UUID) -> Int? {
+        guard let k = timeIDs.firstIndex(of: id), times.indices.contains(k) else { return nil }
+        return k
+    }
+
     private var hasChanges: Bool { initial.map { currentSnapshot != $0 } ?? false }
 
     private var tint: Color { Module.meds.tint }
@@ -90,11 +98,15 @@ struct MedEditView: View {
                 }
 
                 Section("When") {
-                    ForEach(times.indices, id: \.self) { i in
+                    ForEach(timeIDs, id: \.self) { id in
                         HStack {
-                            DatePicker("Dose \(i + 1)", selection: $times[i], displayedComponents: .hourAndMinute)
+                            DatePicker("Dose \((timeIDs.firstIndex(of: id) ?? 0) + 1)", selection: Binding(
+                                get: { timeIndex(id).map { times[$0] } ?? .now },
+                                set: { if let k = timeIndex(id) { times[k] = $0 } }), displayedComponents: .hourAndMinute)
                             if times.count > 1 {
-                                Button(role: .destructive) { times.remove(at: i) } label: {
+                                Button(role: .destructive) {
+                                    if let k = timeIndex(id) { times.remove(at: k); timeIDs.remove(at: k) }
+                                } label: {
                                     Image(systemName: "minus.circle.fill")
                                 }
                                 .buttonStyle(.plain)
@@ -105,6 +117,7 @@ struct MedEditView: View {
                     Button("Add another time", systemImage: "plus.circle.fill") {
                         let next = MedLogic.nextTime(after: times.map(MedEditView.minutes(of:)), usual: usualTimes)
                         times.append(MedEditView.date(minutes: next))
+                        timeIDs.append(UUID())
                     }
                     Toggle("Every day", isOn: $everyDay)
                     if !everyDay {
@@ -207,6 +220,7 @@ struct MedEditView: View {
             form = med.form
             instructions = med.instructions
             times = med.times.map(MedEditView.date(minutes:))
+            timeIDs = times.map { _ in UUID() }
             everyDay = med.weekdays.isEmpty
             weekdays = Set(med.weekdays)
             hasEnd = med.endDate != nil
@@ -218,7 +232,7 @@ struct MedEditView: View {
             isActive = med.isActive
         } else {
             // New medicine: start on the time most of your others use.
-            if let t = usualTimes.first { times = [MedEditView.date(minutes: t)] }
+            if let t = usualTimes.first { times = [MedEditView.date(minutes: t)]; timeIDs = [UUID()] }
         }
         initial = currentSnapshot
     }

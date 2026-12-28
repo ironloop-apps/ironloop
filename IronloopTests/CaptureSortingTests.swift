@@ -50,6 +50,13 @@ final class CaptureSortingTests: XCTestCase {
     func testATitleThatDropsANumberIsNoTitle() {
         XCTAssertNil(CaptureSorting.title("Call Dr Rao", for: "Call Dr Rao 98450 12345 about the scan"))
         XCTAssertEqual(CaptureSorting.title("Call Dr Rao 98450 12345", for: "call Dr Rao 98450 12345 about the scan"), "Call Dr Rao 98450 12345")
+        // Numbers in groups, and times.
+        XCTAssertNil(CaptureSorting.title("Pay rent", for: "pay rent 1,500 today"))
+        XCTAssertNil(CaptureSorting.title("Pay", for: "pay ₹1,50,000"))
+        XCTAssertNil(CaptureSorting.title("Call Anu", for: "call Anu at 10:30"))
+        XCTAssertEqual(CaptureSorting.title("Pay rent 1500", for: "pay rent 1,500 today"), "Pay rent 1500")
+        XCTAssertEqual(CaptureSorting.title("Pay rent 1,500", for: "pay rent 1500"), "Pay rent 1,500")
+        XCTAssertEqual(CaptureSorting.numbers(in: "₹1,50,000, call 10:30. then 98450 12345."), ["150000", "1030", "98450", "12345"])
         // Short numbers are no loss.
         XCTAssertEqual(CaptureSorting.title("Buy eggs", for: "buy 12 eggs please"), "Buy eggs")
     }

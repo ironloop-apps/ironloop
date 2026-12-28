@@ -37,8 +37,28 @@ enum CaptureSorting {
         let (n, m) = (o.unicodeScalars.count, t.unicodeScalars.count)
         guard Double(n) <= max(60, 1.5 * Double(m)) else { return nil }
         // "Call Dr Rao 98450 12345 about the scan" stays whole: a title that drops the number is no title.
-        for run in o.split(whereSeparator: { !$0.isNumber }) where run.count >= 4 && !t.contains(run) { return nil }
+        let kept = Set(numbers(in: t))
+        for number in numbers(in: o) where number.count >= 4 && !kept.contains(number) { return nil }
         return t
+    }
+
+    /// The numbers in a text as digits only: "1,500", "₹1,50,000" and "10:30" are one number each, and 1,500 is
+    /// 1500 however it is written.
+    static func numbers(in text: String) -> [String] {
+        var out: [String] = [], run = ""
+        let chars = Array(text)
+        for (i, c) in chars.enumerated() {
+            if c.isNumber {
+                run.append(c)
+            } else if [",", ".", ":"].contains(c), !run.isEmpty, i + 1 < chars.count, chars[i + 1].isNumber {
+                continue
+            } else if !run.isEmpty {
+                out.append(run)
+                run = ""
+            }
+        }
+        if !run.isEmpty { out.append(run) }
+        return out
     }
 
     /// Shown under a reminder that will never ring.

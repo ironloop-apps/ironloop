@@ -7,6 +7,7 @@ enum CountdownLogic {
     }
 
     /// A yearly date that has passed moves to its next occurrence (29 Feb lands on 28 Feb).
+    /// - Parameter date: the day as it is here, see `DayZone`; compared as a day, not as a moment.
     static func nextYearly(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> Date {
         let today = calendar.startOfDay(for: now)
         var d = date

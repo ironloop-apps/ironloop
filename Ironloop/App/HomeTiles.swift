@@ -158,8 +158,8 @@ private struct CountdownsTile: View {
     var body: some View { look(status) }
 
     private var status: TileStatus {
-        if let next = countdowns.first(where: { !$0.since && CountdownLogic.days(to: $0.date) >= 0 }) {
-            let d = CountdownLogic.days(to: next.date)
+        if let next = countdowns.first(where: { !$0.since && CountdownLogic.days(to: $0.day) >= 0 }) {
+            let d = CountdownLogic.days(to: next.day)
             return d == 0 ? "\(next.title) is today" : "\(next.title) in \(d) day\(d == 1 ? "" : "s")"
         }
         return countdowns.isEmpty ? "Add something to look forward to" : "\(countdowns.count) tracked"

@@ -130,8 +130,8 @@ enum SayDoer {
             return save(context) ? .done(.countdown(c.id)) : .failed
         case let .sinceAgain(id, date):
             guard let c = countdown(id, context) else { return .failed }
-            let was = c.date
-            c.date = date
+            let was = c.day
+            c.day = date
             return save(context) ? .done(.sinceAgain(id, was: was)) : .failed
         case let .stock(id, by):
             guard let i = stock(id, context) else { return .failed }
@@ -201,7 +201,7 @@ enum SayDoer {
             return save(context)
         case let .sinceAgain(id, was):
             guard let c = countdown(id, context) else { return false }
-            c.date = was
+            c.day = was
             return save(context)
         case let .stock(id, by):
             guard let i = stock(id, context) else { return false }

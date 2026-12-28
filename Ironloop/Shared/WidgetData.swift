@@ -165,6 +165,7 @@ extension WidgetSnapshot {
             s.dues[i].due = DayZone.here(dues[i].due, from: zone, to: now)
             s.dues[i].nextDue = dues[i].nextDue.map { DayZone.here($0, from: zone, to: now) }
         }
+        for i in countdowns.indices { s.countdowns[i].date = DayZone.here(countdowns[i].date, from: zone, to: now) }
         s.zone = now.identifier
         return s
     }

@@ -77,7 +77,7 @@ enum SaySource {
         f.items = all(FetchDescriptor<CabinetItem>(sortBy: [SortDescriptor(\.name)]), context).map {
             .init(id: $0.id, name: $0.name, medical: $0.kind == .medical, quantity: $0.quantity, unit: $0.unit)
         }
-        f.countdowns = all(FetchDescriptor<Countdown>(), context).map { .init(id: $0.id, name: $0.title, date: $0.date, since: $0.since) }
+        f.countdowns = all(FetchDescriptor<Countdown>(), context).map { .init(id: $0.id, name: $0.title, date: $0.day, since: $0.since) }
 
         let from = cal.startOfDay(for: s.at).addingTimeInterval(-86_400), to = s.at.addingTimeInterval(2 * 86_400)
         let meals = all(FetchDescriptor<Meal>(predicate: #Predicate { $0.date >= from && $0.date < to }), context)

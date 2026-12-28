@@ -148,7 +148,7 @@ enum AskSource {
         }
 
         for (i, c) in all(FetchDescriptor<Countdown>()).enumerated() {
-            add("count\(i)", "countdowns", c.date, c.since ? "Since \(c.title)" : c.title)
+            add("count\(i)", "countdowns", c.day, c.since ? "Since \(c.title)" : c.title)
         }
         let progress = GoalProgress(sessions: all(FetchDescriptor<WorkoutSession>()), habits: all(FetchDescriptor<Habit>()),
                                     checks: ticks, body: all(FetchDescriptor<BodyReading>()))

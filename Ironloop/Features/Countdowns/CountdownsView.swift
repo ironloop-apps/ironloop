@@ -12,12 +12,34 @@ final class Countdown {
     var createdAt: Date = Date()
     /// Birthdays, anniversaries: moves to next year once the day has passed.
     var yearly: Bool = false
+    /// Where `date` was written, see `DayZone`. Nil from older versions.
+    var zone: String?
 
     init(title: String, date: Date, since: Bool = false, symbol: String = "star.fill") {
         self.title = title
         self.date = date
         self.since = since
         self.symbol = symbol
+        self.zone = DayZone.current
+    }
+
+    private var datesIn: String? { zone ?? DayZone.remembered(before: createdAt) }
+
+    /// An old countdown gets its zone when it is written to: the one it was made in, or home if you are there and its
+    /// date begins at midnight. Otherwise it is left open until that is known: this can be a trip.
+    private func settleZone() {
+        guard zone == nil else { return }
+        zone = datesIn ?? (DayZone.home == DayZone.current && DayZone.isMidnight(date, in: DayZone.current) ? DayZone.current : nil)
+    }
+
+    /// The day in `date`, wherever you are now. What is shown and counted, never `date` itself.
+    var day: Date {
+        get { DayZone.here(date, from: datesIn) }
+        set {
+            guard newValue != day else { return }
+            settleZone()
+            date = DayZone.day(newValue, in: zone)
+        }
     }
 }
 
@@ -30,9 +52,9 @@ struct CountdownsView: View {
     @State private var isFront = false
 
     private let tint = Module.countdowns.tint
-    private var upcoming: [Countdown] { items.filter { !$0.since && CountdownLogic.days(to: $0.date) >= 0 } }
-    private var since: [Countdown] { items.filter(\.since).sorted { $0.date > $1.date } }
-    private var past: [Countdown] { items.filter { !$0.since && CountdownLogic.days(to: $0.date) < 0 }.reversed() }
+    private var upcoming: [Countdown] { items.filter { !$0.since && CountdownLogic.days(to: $0.day) >= 0 } }
+    private var since: [Countdown] { items.filter(\.since).sorted { $0.day > $1.day } }
+    private var past: [Countdown] { items.filter { !$0.since && CountdownLogic.days(to: $0.day) < 0 }.reversed() }
 
     var body: some View {
         let _ = DayClock.shared.now
@@ -95,13 +117,13 @@ struct CountdownsView: View {
     }
 
     private func hero(_ c: Countdown) -> some View {
-        let days = CountdownLogic.days(to: c.date)
+        let days = CountdownLogic.days(to: c.day)
         return Button { editing = c } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Image(systemName: c.symbol).font(.title2)
                     Spacer()
-                    Text(c.date, format: .dateTime.day().month(.wide).year()).font(.subheadline.weight(.medium)).opacity(0.85)
+                    Text(c.day, format: .dateTime.day().month(.wide).year()).font(.subheadline.weight(.medium)).opacity(0.85)
                 }
                 Spacer(minLength: 18)
                 Text(days == 0 ? "Today" : "\(days)")
@@ -132,7 +154,7 @@ struct CountdownsView: View {
                             if c.since {
                                 // "Days since" things repeat: one press instead of editing the date.
                                 Button("Did it today", systemImage: "arrow.counterclockwise") {
-                                    c.date = Calendar.current.startOfDay(for: .now)
+                                    c.day = Calendar.current.startOfDay(for: .now)
                                     try? context.save()
                                 }
                             }
@@ -159,15 +181,15 @@ struct CountdownsView: View {
     }
 
     private func tile(_ c: Countdown) -> some View {
-        let days = CountdownLogic.days(to: c.date)
+        let days = CountdownLogic.days(to: c.day)
         let d = abs(days)
         return VStack(alignment: .leading, spacing: 8) {
             IconBadge(symbol: c.symbol, tint: tint, size: 36)
             Text(c.since ? "\(d)" : (days == 0 ? "Today" : "\(d)"))
                 .font(.system(size: 34, weight: .bold, design: .rounded))
             Text(c.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-            Text(c.since ? "day\(d == 1 ? "" : "s") since \(c.date.formatted(.dateTime.day().month(.abbreviated)))"
-                         : (days < 0 ? CountdownLogic.label(days: days, since: false) : c.date.formatted(.dateTime.day().month(.abbreviated).year())))
+            Text(c.since ? "day\(d == 1 ? "" : "s") since \(c.day.formatted(.dateTime.day().month(.abbreviated)))"
+                         : (days < 0 ? CountdownLogic.label(days: days, since: false) : c.day.formatted(.dateTime.day().month(.abbreviated).year())))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -295,7 +317,7 @@ struct CountdownEditView: View {
                 loaded = true
                 if let item {
                     title = item.title
-                    date = item.date
+                    date = item.day
                     since = item.since
                     yearly = item.yearly
                     yearlyTouched = true
@@ -321,10 +343,10 @@ struct CountdownEditView: View {
         }()
         if edits.changed(\.title) { target.title = title.trimmingCharacters(in: .whitespaces) }
         if edits.changed(\.dateDay) || edits.changed(\.since) || edits.changed(\.yearly) {
-            target.date = date
+            target.day = date
             target.since = since
             target.yearly = yearly && !since
-            if target.yearly { target.date = CountdownLogic.nextYearly(date) }
+            if target.yearly { target.day = CountdownLogic.nextYearly(date) }
         }
         if edits.changed(\.symbol) { target.symbol = symbol }
         try? context.save()
@@ -339,8 +361,8 @@ extension CountdownLogic {
         let items = (try? context.fetch(FetchDescriptor<Countdown>(predicate: #Predicate { $0.yearly && !$0.since }))) ?? []
         var changed = false
         for c in items {
-            let next = nextYearly(c.date)
-            if next != c.date { c.date = next; changed = true }
+            let next = nextYearly(c.day)
+            if next != c.day { c.day = next; changed = true }
         }
         if changed { try? context.save() }
     }

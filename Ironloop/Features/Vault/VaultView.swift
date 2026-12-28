@@ -710,7 +710,7 @@ struct VaultDetailView: View {
         switch entry.kind {
         case .card: [("number", "Card number"), ("name", "Name on card"), ("expiry", "Expiry"), ("cvv", "CVV"), ("bank", "Bank"), ("notes", "Notes")]
         case .document: [("number", "Number"), ("expiry", "Expiry"), ("notes", "Notes")]
-        case .note: [("text", "Note")]
+        case .note: [("text", "Note"), ("notes", "Notes")]
         }
     }
 
@@ -847,6 +847,8 @@ struct VaultEditView: View {
                 case .note:
                     Section {
                         TextField("Note", text: binding("text"), axis: .vertical).lineLimit(4...12)
+                    } footer: {
+                        if !showsNotes { Text(encryptedNote) }
                     }
                 }
                 if kind != .note {
@@ -876,10 +878,13 @@ struct VaultEditView: View {
                         } else if !files.isEmpty { Text("\(files.count) page\(files.count == 1 ? "" : "s") attached.") }
                     }
                 }
-                Section {
-                    TextField("Notes", text: binding("notes"), axis: .vertical)
-                } footer: {
-                    Text(tier == .hidden ? "Saved to the hidden section, encrypted with its own key." : "Encrypted on this \(Hardware.deviceWord).")
+                // A secure note has its text above: a second field only where it already has words (from before).
+                if showsNotes {
+                    Section {
+                        TextField("Notes", text: binding("notes"), axis: .vertical)
+                    } footer: {
+                        Text(encryptedNote)
+                    }
                 }
             }
             .keepsTypingPrivate()
@@ -957,6 +962,9 @@ struct VaultEditView: View {
         title != (entry?.title ?? "") || files != (entry?.files ?? [])
             || fields.filter { !$0.value.isEmpty } != (entry?.fields ?? [:]).filter { !$0.value.isEmpty }
     }
+
+    private var showsNotes: Bool { kind != .note || !(fields["notes"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var encryptedNote: String { tier == .hidden ? "Saved to the hidden section, encrypted with its own key." : "Encrypted on this \(Hardware.deviceWord)." }
 
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { fields[key] ?? "" }, set: { fields[key] = $0 })

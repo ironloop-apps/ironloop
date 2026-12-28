@@ -451,7 +451,7 @@ struct SayTaken {
 
     /// "Li" by itself, not "le li" or "kha li".
     private func isBareLi(_ k: Int) -> Bool {
-        at[k] == nil && SayWords.bareLi.contains(words[k].t) && !(joined(k - 1, k) && !words[k].comma && SayWords.helpers.contains(words[k - 1].t))
+        at[k] == nil && SayWords.bareLi.contains(words[k].t) && !(joined(k - 1, k) && !words[k].comma && SayWords.clearHelpers.contains(words[k - 1].t))
     }
 
     /// A bare "li" in a sentence that has a shopping word, or where the same "li" covers something that is not a
@@ -467,6 +467,8 @@ struct SayTaken {
     private func coversMore(_ v: Int) -> Bool {
         let verbs = SayWords.li.union(SayWords.did).union(SayWords.hindiDid).union(SayWords.helpers)
         var i = v - 1
+        // "Le li" is "got": the "le" is no verb of its own here.
+        if isIn(i, ["le", "ले"]), joined(i, v), !words[v].comma { i -= 1 }
         while i >= 0, joined(i, v), !words[i + 1].comma {
             let t = words[i].t
             if at[i] == nil, verbs.contains(t) { return false }

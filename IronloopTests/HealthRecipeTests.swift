@@ -99,7 +99,10 @@ final class RecipeLogicTests: XCTestCase {
     func testMoreUnitsSignsAndDecimalComma() {
         XCTAssertEqual(RecipeLogic.parse("2 slices bread"), RecipeIngredient(name: "bread", quantity: 2, unit: "slices", note: ""))
         XCTAssertEqual(RecipeLogic.parse("1 packet noodles").unit, "packet")
-        XCTAssertEqual(RecipeLogic.parse("1 bottle gourd").unit, "bottle")
+        // The vegetable, not a bottle of gourd; "1 bottle oil" is a bottle.
+        XCTAssertEqual(RecipeLogic.parse("1 bottle gourd"), RecipeIngredient(name: "bottle gourd", quantity: 1, unit: "", note: ""))
+        XCTAssertEqual(RecipeLogic.parse("2 bottles gourd").name, "bottles gourd")
+        XCTAssertEqual(RecipeLogic.parse("1 bottle oil").unit, "bottle")
         XCTAssertEqual(RecipeLogic.parse("4 leaves basil").unit, "leaves")
         XCTAssertEqual(RecipeLogic.parse("½ cup milk"), RecipeIngredient(name: "milk", quantity: 0.5, unit: "cup", note: ""))
         XCTAssertEqual(RecipeLogic.parse("1½ cups flour").quantity, 1.5)

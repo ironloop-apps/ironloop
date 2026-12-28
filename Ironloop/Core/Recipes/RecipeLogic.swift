@@ -159,7 +159,9 @@ extension RecipeLogic {
             }
         }
         var unit = ""
-        if qty != nil, let u = tokens.first, units.contains(u.lowercased()), tokens.count > 1 {
+        // "1 bottle gourd" is the vegetable, not a bottle of gourd.
+        let gourd = ["bottle", "bottles"].contains(tokens.first?.lowercased() ?? "") && tokens.dropFirst().first?.lowercased().hasPrefix("gourd") == true
+        if qty != nil, !gourd, let u = tokens.first, units.contains(u.lowercased()), tokens.count > 1 {
             unit = u
             tokens.removeFirst()
         }

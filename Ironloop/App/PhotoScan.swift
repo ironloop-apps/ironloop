@@ -54,6 +54,8 @@ struct PhotoScanSheet: View {
     @State private var reading = false
     @State private var task: Task<Void, Never>?
     @State private var error: String?
+    /// Chosen photos still being loaded: reading waits for them, or they would be left out.
+    @State private var loading = 0
 
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
     private var isPadMultitasking: Bool {
@@ -110,7 +112,7 @@ struct PhotoScanSheet: View {
                     Button(action: send) {
                         HStack(spacing: 10) {
                             if reading { ProgressView().tint(.white) }
-                            Text(reading ? progress ?? "Reading…" : "Read it")
+                            Text(reading ? progress ?? "Reading…" : loading > 0 ? "Loading photos…" : "Read it")
                         }
                         .font(.headline)
                         .frame(maxWidth: .infinity)
@@ -118,7 +120,7 @@ struct PhotoScanSheet: View {
                         .background(photos.isEmpty ? Color.gray.opacity(0.4) : tint, in: Capsule())
                         .foregroundStyle(.white)
                     }
-                    .disabled(photos.isEmpty || reading)
+                    .disabled(photos.isEmpty || reading || loading > 0)
                     .accessibilityIdentifier("scan.read")
 
                     if reading {
@@ -156,12 +158,16 @@ struct PhotoScanSheet: View {
                 .ignoresSafeArea()
             }
             .onChange(of: picks) { _, items in
+                guard !items.isEmpty else { return }
+                loading += items.count
                 Task {
                     for item in items {
-                        if photos.count < maxPhotos,
-                           let data = try? await item.loadTransferable(type: Data.self),
-                           let img = UIImage(data: data) {
+                        defer { loading -= 1 }
+                        guard photos.count < maxPhotos else { continue }
+                        if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
                             photos.append(img.compact(maxSide: maxSide))
+                        } else {
+                            error = "A photo couldn't be loaded. Choose it again."
                         }
                     }
                     picks = []

@@ -794,6 +794,8 @@ struct VaultEditView: View {
     @State private var loaded = false
     @State private var confirmDiscard = false
     @State private var saving = false
+    /// Chosen photos still being loaded: saving waits for them, or the pages would be left out.
+    @State private var loadingPhotos = 0
     @State private var formID = UUID()
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -869,7 +871,9 @@ struct VaultEditView: View {
                     } header: {
                         Text("Scans")
                     } footer: {
-                        if !files.isEmpty { Text("\(files.count) page\(files.count == 1 ? "" : "s") attached.") }
+                        if loadingPhotos > 0 {
+                            Text("Loading \(loadingPhotos) photo\(loadingPhotos == 1 ? "" : "s")…")
+                        } else if !files.isEmpty { Text("\(files.count) page\(files.count == 1 ? "" : "s") attached.") }
                     }
                 }
                 Section {
@@ -888,8 +892,8 @@ struct VaultEditView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .fontWeight(.semibold)
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shortcut(.save, when: !scanning && problem == nil && !confirmDiscard)
+                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || loadingPhotos > 0)
+                        .shortcut(.save, when: !scanning && problem == nil && !confirmDiscard && loadingPhotos == 0)
                 }
             }
             .alert("Not saved", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
@@ -912,6 +916,8 @@ struct VaultEditView: View {
             }
             .interactiveDismissDisabled(isChanged)
             .onChange(of: picks) { _, items in
+                guard !items.isEmpty else { return }
+                loadingPhotos += items.count
                 Task {
                     for item in items {
                         if let data = try? await item.loadTransferable(type: Data.self), let id = store.addFile(data, tier: tier) {
@@ -919,6 +925,7 @@ struct VaultEditView: View {
                         } else {
                             problem = "A photo couldn't be added. Choose it again."
                         }
+                        loadingPhotos -= 1
                     }
                     picks = []
                 }
@@ -960,7 +967,7 @@ struct VaultEditView: View {
     }
 
     private func save() {
-        guard !saving else { return }
+        guard !saving, loadingPhotos == 0 else { return }
         saving = true
         var e = entry ?? VaultEntry(kind: kind, title: title)
         e.kind = kind

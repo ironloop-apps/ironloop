@@ -368,6 +368,9 @@ struct CustomExerciseEditView: View {
     @State private var notes = ""
     @State private var photo: Data?
     @State private var pickerItem: PhotosPickerItem?
+    /// A chosen photo still loading: saving waits for it, or it would be left out.
+    @State private var loadingPhoto = 0
+    @State private var photoFailed = false
     @State private var openedID: String?
     @State private var loaded = false
     @State private var confirmDiscard = false
@@ -426,6 +429,13 @@ struct CustomExerciseEditView: View {
                     PhotosPicker(selection: $pickerItem, matching: .images) {
                         Label(photo == nil ? "Choose a photo" : "Change photo", systemImage: "photo")
                     }
+                    if loadingPhoto > 0 {
+                        HStack(spacing: 8) { ProgressView(); Text("Loading photo…").foregroundStyle(.secondary) }
+                    }
+                    if photoFailed {
+                        Text("The photo couldn't be loaded. Choose it again.").font(.footnote).foregroundStyle(.orange)
+                        Button("Dismiss") { photoFailed = false }
+                    }
                 }
             }
             .navigationTitle(existing == nil ? "New exercise" : "Edit exercise")
@@ -438,15 +448,21 @@ struct CustomExerciseEditView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .fontWeight(.semibold)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .shortcut(.save, when: !confirmDiscard)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || loadingPhoto > 0)
+                        .shortcut(.save, when: !confirmDiscard && loadingPhoto == 0)
                         .accessibilityIdentifier("custom.save")
                 }
             }
             .onChange(of: pickerItem) {
+                guard let item = pickerItem else { return }
+                loadingPhoto += 1
+                photoFailed = false
                 Task {
-                    if let data = try? await pickerItem?.loadTransferable(type: Data.self) {
-                        photo = Self.shrink(data)
+                    defer { loadingPhoto -= 1 }
+                    if let data = try? await item.loadTransferable(type: Data.self), let small = Self.shrink(data) {
+                        photo = small
+                    } else {
+                        photoFailed = true
                     }
                 }
             }
@@ -470,7 +486,7 @@ struct CustomExerciseEditView: View {
     }
 
     private func save() {
-        guard !saving else { return }
+        guard !saving, loadingPhoto == 0 else { return }
         saving = true
         let live = context.still(existing)
         // Deleted on another device, and nothing changed here: it stays deleted.

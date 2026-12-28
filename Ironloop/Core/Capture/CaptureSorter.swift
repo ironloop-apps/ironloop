@@ -44,17 +44,18 @@ enum CaptureSorter {
             if CaptureSorting.isForVault(item.text) || CaptureSorting.isForVault(text) { item.unsorted = nil; continue }
             do {
                 let sorted = try await ServerAPI.sortCapture(text, written: item.createdAt, lists: info)
+                guard item.modelContext != nil, !item.isDeleted else { continue }
+                // A secret is marked even when the note was moved, given a time or ticked off meanwhile: only its words change.
+                let marked = CaptureSorting.title(sorted.title, for: text).flatMap { CaptureSorting.isForVault($0) ? $0 : nil }
+                if let marked, item.text.trimmingCharacters(in: .whitespacesAndNewlines) == text.trimmingCharacters(in: .whitespacesAndNewlines) { item.text = marked }
                 // Moved, finished or deleted by hand while the answer was on its way: that stands.
-                guard item.modelContext != nil, !item.isDeleted, item.unsorted == text, !item.done else { continue }
+                guard item.unsorted == text, !item.done else { try? context.save(); continue }
                 item.unsorted = nil
                 let date = sorted.remind_at.flatMap(CaptureRules.parseRemindAt)
-                // Marked for the Vault first, whatever list or time the server also gave: nothing asks again.
-                let marked = CaptureSorting.title(sorted.title, for: text).flatMap { CaptureSorting.isForVault($0) ? $0 : nil }
-                if let marked { item.text = marked }
                 if keys.contains(sorted.bucket) {
                     item.bucketRaw = CaptureSorting.list(now: item.bucketRaw, read: sorted.bucket, available: keys)
                     // The title leaves a time out: only when the reminder says it instead.
-                    if marked == nil, let title = CaptureSorting.title(sorted.title, for: text, reminded: date != nil),
+                    if marked == nil, let title = CaptureSorting.title(sorted.title, for: text, remindAt: item.timePromised ? item.remindAt : date),
                        sorted.remind_at == nil || (date ?? .distantPast) > .now { item.text = title }
                 }
                 // A reminder still ahead is kept, as before.

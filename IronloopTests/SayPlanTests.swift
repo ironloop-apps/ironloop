@@ -831,6 +831,16 @@ final class SayPlanTests: XCTestCase {
         XCTAssertEqual(SayShelf.notice([logged, ask])?.body, "Iron: Which one?")
     }
 
+    func testSiriNeverReadsAHeldBackNoteAloud() {
+        let secret = SayRow(area: "lists", title: CaptureSorting.vaultPrefix + "my pin is 4821", detail: "Inbox", state: .logged)
+        let ask = SayRow(area: "lists", title: CaptureSorting.vaultPrefix + "card 1234", state: .asking, question: "Which list?")
+        for text in [SayShelf.spoken([secret]), SayShelf.spoken([ask]), SayShelf.notice([ask])?.body ?? "", SayShelf.notice([ask])?.title ?? ""] {
+            XCTAssertFalse(text.contains("4821") || text.contains("1234"), text)
+        }
+        XCTAssertEqual(SayShelf.spoken([secret]), "Logged For the Vault.")
+        XCTAssertEqual(SayShelf.notice([ask])?.body, "For the Vault: Which list?")
+    }
+
     func testAnswerFromTheServer() throws {
         let json = #"{"entries":[{"kind":"dose","said":"took my vitamin D","name":"vitamin D","match":"Vitamin D3","status":"done","time_words":"at 9","amount":1},{"kind":"teleport","said":"x","name":"x","match":"","status":"done"},{"kind":"note","said":"x","name":"x","match":"","status":"planned","list":"idea"}]}"#
         let read = try JSONDecoder().decode(SayRead.self, from: Data(json.utf8))

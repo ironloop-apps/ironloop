@@ -131,12 +131,13 @@ final class SayTakenTests: XCTestCase {
             "mall gaya, dawai li", "chemist se dawai li", "dawai kharidi aur thyronorm li", "kharida aur dawai li", "bought milk, dawai li", "shampoo aur dawai li", "batteries aur dawai li",
             // "Le li" is "got" as well.
             "doodh aur dawai le li", "market gaya aur dawai le li", "दूध और दवाई ले ली", "sabzi aur thyronorm le li", "soap aur dawai le li", "bazaar gaya, dawai le li",
+            "doodh aur dawai leli", "doodh aur dawai leliya",
             "बाजार गया और दवाई ली", "शॉपिंग की और दवाई ली", "सब्जी और दवाई ली", "साबुन और दवाई ली", "खरीदा और दवाई ली", "मार्केट गया, दवाई ली",
         ], ["Thyronorm", "Vitamin D3"])
     }
 
     func testALiThatOnlyTakesStillNeedsNoQuestion() {
-        for s in ["dawai le li", "thyronorm le li", "दवाई ले ली", "Doodh pi aur dawai kha li", "poha khaya aur dawai le li", "doodh ke saath vitamin d li", "चाय पी, दवाई ली", "dawai li", "Doodh pi, dawai li", "poha khaya aur dawai li", "nashta kiya aur dawai li",
+        for s in ["dawai le li", "thyronorm le li", "दवाई ले ली", "Doodh pi aur dawai kha li", "poha khaya aur dawai le li", "doodh ke saath vitamin d li", "चाय पी, दवाई ली", "dawai li", "dawai leli", "dawai leliya", "Doodh pi, dawai li", "poha khaya aur dawai li", "nashta kiya aur dawai li",
                   "subah dawai li", "abhi dawai li", "maine dawai li", "thyronorm li", "दवाई ली", "मैंने दवाई ली", "nashte ke baad dawai li", "chai pi aur thyronorm li", "gym gaya, dawai li"] {
             XCTAssertFalse(marked(s, [honest("my meds"), honest("thyronorm"), honest("vitamin D")], ["Thyronorm", "Vitamin D3"]).isEmpty, s)
         }

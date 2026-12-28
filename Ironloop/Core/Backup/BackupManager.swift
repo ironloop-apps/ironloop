@@ -176,7 +176,9 @@ final class BackupManager: ObservableObject {
         // a restore is waiting for the next launch: what is here now is what it replaces
         guard !FileManager.default.fileExists(atPath: pendingDir.path) else { return }
         // Backups from before the key was remembered also missed the records: make a new one right away.
-        if UserDefaults.standard.string(forKey: "backup.keyID") != nil, let last = lastBackup, Date().timeIntervalSince(last) < 20 * 3600 { return }
+        // Also when an upload ended during a restore's download: it was of this phone's data from before the restore.
+        let atOnce = UserDefaults.standard.bool(forKey: Self.dueAtOnce)
+        if !atOnce, UserDefaults.standard.string(forKey: "backup.keyID") != nil, let last = lastBackup, Date().timeIntervalSince(last) < 20 * 3600 { return }
         let work = Task {
             // A phone that never backed up may be new, with the real data still on the server.
             // Only the person can say which one counts.
@@ -268,6 +270,7 @@ final class BackupManager: ObservableObject {
             let state = BackupUploadLogic.State(file: target.lastPathComponent, keyID: Self.keyID(k), started: taken, size: size, vaultOpens: vaultOpens)
             guard let data = try? JSONEncoder().encode(state) else { throw CocoaError(.fileWriteUnknown) }
             UserDefaults.standard.set(data, forKey: Self.uploadKey)
+            UserDefaults.standard.removeObject(forKey: Self.dueAtOnce)
             uploading = true
             BackupUploader.shared.start(file: target, request: request)
             // Only now does the one it replaces go: its task, and its file.
@@ -288,6 +291,8 @@ final class BackupManager: ObservableObject {
     // MARK: The upload
 
     private static let uploadKey = "backup.upload"
+    /// Set when an upload ended during a restore's download: the next backup is due at once, and clears it when sealed.
+    private static let dueAtOnce = "backup.dueAtOnce"
     private static var uploadFolder: URL { support.appendingPathComponent("BackupUpload", isDirectory: true) }
 
     /// What is being sent now, if anything.
@@ -428,6 +433,8 @@ final class BackupManager: ObservableObject {
         }
         running = true
         defer { running = false }
+        // An upload on its way now may end before the download is done, and put this phone's older data on the server.
+        let uploadWasOn = Self.upload != nil
         do {
             var plain: Data?
             var found = false
@@ -465,6 +472,8 @@ final class BackupManager: ObservableObject {
                                                options: .completeFileProtectionUntilFirstUserAuthentication)
             // The download is whole and fits: a backup on its way is of what is here now, and its end must not count
             // after the restore. Not before: a damaged download or a full disk changes nothing.
+            // One that ended meanwhile is on the server already: the next backup must not wait for the 20 hours.
+            if uploadWasOn, Self.upload == nil { UserDefaults.standard.set(true, forKey: Self.dueAtOnce) }
             cancelUpload()
             // so that it can still be cancelled
             let first = !restoreWaiting, keyBefore = try PlainKeychain.read("backup.key")

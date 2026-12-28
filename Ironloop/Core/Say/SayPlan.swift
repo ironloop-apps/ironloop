@@ -185,7 +185,7 @@ struct SayPlan {
         let n = e.name.trimmingCharacters(in: .whitespacesAndNewlines), said = e.said.trimmingCharacters(in: .whitespacesAndNewlines)
         // Held back by the server as a secret: the whole sentence, marked for the Vault.
         if CaptureSorting.isForVault(n) { return n }
-        if n.lowercased().hasPrefix("sensitive note") { return CaptureSorting.vaultPrefix + f.sentence }
+        if CaptureSorting.isSensitiveTitle(n) { return CaptureSorting.vaultPrefix + f.sentence }
         if n.isEmpty || said.isEmpty { return named(e) }
         return CaptureSorting.title(n, for: said) ?? said
     }

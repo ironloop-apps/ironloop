@@ -51,23 +51,26 @@ enum SayShelf {
         parts.count < 2 ? parts.joined() : parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
     }
 
+    /// What a row is called outside the app: a held-back note is never read aloud or shown.
+    private static func said(_ r: SayRow) -> String { r.area == "lists" ? CaptureSorting.outside(r.title) : r.title }
+
     /// One sentence: what is logged, what was already so, and what is left to settle.
     static func spoken(_ all: [SayRow], now: Date = .now) -> String {
         let rows = all.map { $0.shown(now: now) }
         let logged = rows.filter { $0.state == .logged }.map { r in
             // A medicine is always said with its dose, a reminder with its time: so a wrong one is heard.
-            ["meds", "body", "gym", "countdowns"].contains(r.area) || r.detail.hasPrefix("Reminder ") ? "\(r.title) (\(r.detail.replacingOccurrences(of: " · ", with: ", ").lowercasedFirst))" : r.title
+            ["meds", "body", "gym", "countdowns"].contains(r.area) || r.detail.hasPrefix("Reminder ") ? "\(said(r)) (\(r.detail.replacingOccurrences(of: " · ", with: ", ").lowercasedFirst))" : said(r)
         }
-        let nothing = rows.filter { $0.state == .nothing }.map { "\($0.title): \($0.detail.lowercasedFirst)" }
+        let nothing = rows.filter { $0.state == .nothing }.map { "\(said($0)): \($0.detail.lowercasedFirst)" }
         let asks = rows.filter { $0.state == .asking }
         var parts: [String] = []
         if !logged.isEmpty { parts.append("Logged \(list(logged))") }
         if !nothing.isEmpty { parts.append(nothing.joined(separator: "; ")) }
         if rows.contains(where: { $0.state == .failed }) { parts.append("something couldn't be saved") }
         if asks.count == 1 {
-            parts.append("\(logged.isEmpty ? "Not" : "not") logged yet: \(asks[0].title), open Ironloop to settle it")
+            parts.append("\(logged.isEmpty ? "Not" : "not") logged yet: \(said(asks[0])), open Ironloop to settle it")
         } else if asks.count > 1 {
-            parts.append("\(logged.isEmpty ? "Not" : "not") logged yet: \(list(asks.map(\.title))), open Ironloop to settle them")
+            parts.append("\(logged.isEmpty ? "Not" : "not") logged yet: \(list(asks.map(said))), open Ironloop to settle them")
         }
         return parts.isEmpty ? "Nothing to log in that." : parts.joined(separator: "; ") + "."
     }
@@ -77,8 +80,8 @@ enum SayShelf {
         let rows = all.map { $0.shown(now: now) }
         let asks = rows.filter { $0.state == .asking }
         guard let first = asks.first else { return nil }
-        if asks.count == 1 { return ("Not logged yet", "\(first.title): \(first.question)") }
-        return ("Not logged yet", "\(list(asks.map(\.title))) need an answer.")
+        if asks.count == 1 { return ("Not logged yet", "\(said(first)): \(first.question)") }
+        return ("Not logged yet", "\(list(asks.map(said))) need an answer.")
     }
 }
 

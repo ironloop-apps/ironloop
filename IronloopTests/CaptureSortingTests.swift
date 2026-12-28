@@ -42,6 +42,11 @@ final class CaptureSortingTests: XCTestCase {
         XCTAssertEqual(CaptureSorting.title(p + long, for: long), p + long)
         // Not marked twice.
         XCTAssertNil(CaptureSorting.title("Sensitive note", for: p + "pin"))
+        XCTAssertEqual(CaptureSorting.title(" Sensitive note ", for: "pin 4821"), p + "pin 4821")
+        // Only the server's own words, not any title that starts with them.
+        XCTAssertEqual(CaptureSorting.title("Sensitive notes for HR", for: "prepare sensitive notes for HR"), "Sensitive notes for HR")
+        XCTAssertFalse(CaptureSorting.isSensitiveTitle("Sensitive notes for HR"))
+        XCTAssertTrue(CaptureSorting.isSensitiveTitle("sensitive note"))
         XCTAssertTrue(CaptureSorting.isForVault(p + "pin 4821"))
         XCTAssertFalse(CaptureSorting.isForVault("pin 4821"))
         XCTAssertFalse(CaptureSorting.isForVault("Note: for the vault"))
@@ -55,8 +60,15 @@ final class CaptureSortingTests: XCTestCase {
         XCTAssertNil(CaptureSorting.title("Pay", for: "pay ₹1,50,000"))
         XCTAssertNil(CaptureSorting.title("Call Anu", for: "call Anu at 10:30"))
         // The reminder says the time instead, but not the amount.
-        XCTAssertEqual(CaptureSorting.title("Call Anu", for: "call Anu at 10:30", reminded: true), "Call Anu")
-        XCTAssertNil(CaptureSorting.title("Pay rent", for: "pay rent 1,500 at 10:30", reminded: true))
+        func at(_ h: Int, _ m: Int) -> Date { Calendar.current.date(from: DateComponents(year: 2030, month: 1, day: 5, hour: h, minute: m))! }
+        XCTAssertEqual(CaptureSorting.title("Call Anu", for: "call Anu at 10:30", remindAt: at(10, 30)), "Call Anu")
+        XCTAssertEqual(CaptureSorting.title("Call Anu", for: "call Anu at 10:30", remindAt: at(22, 30)), "Call Anu")
+        XCTAssertEqual(CaptureSorting.title("Call Anu", for: "call Anu at 22:30", remindAt: at(22, 30)), "Call Anu")
+        XCTAssertEqual(CaptureSorting.title("Call Anu", for: "call Anu at 9:05", remindAt: at(9, 5)), "Call Anu")
+        // A reminder at another time doesn't say this one.
+        XCTAssertNil(CaptureSorting.title("Call Anu", for: "call Anu at 10:30", remindAt: at(11, 30)))
+        XCTAssertNil(CaptureSorting.title("Call Anu", for: "call Anu at 10:30", remindAt: at(10, 45)))
+        XCTAssertNil(CaptureSorting.title("Pay rent", for: "pay rent 1,500 at 10:30", remindAt: at(10, 30)))
         XCTAssertEqual(CaptureSorting.title("Pay rent 1500", for: "pay rent 1,500 today"), "Pay rent 1500")
         XCTAssertEqual(CaptureSorting.title("Pay rent 1,500", for: "pay rent 1500"), "Pay rent 1,500")
         XCTAssertEqual(CaptureSorting.numbers(in: "₹1,50,000, call 10:30. then 98450 12345."), ["150000", "1030", "98450", "12345"])

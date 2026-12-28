@@ -164,7 +164,7 @@ enum SayDoubt: Equatable {
         "grandma", "grandpa", "dadi", "dada", "nani", "nana", "he", "she", "him", "her", "his", "their", "them", "they", "friend", "dog", "cat", "gave", "give",
     ])
     fileprivate static let verbs: Set<String> = spelled([
-        "took", "take", "taken", "taking", "had", "have", "ate", "eaten", "popped", "swallowed", "did", "done", "finished", "drank", "li", "liya", "liye", "le", "lee", "lelo", "kha", "khaya", "khayi", "khali", "khai",
+        "took", "take", "taken", "taking", "had", "have", "ate", "eaten", "popped", "swallowed", "did", "done", "finished", "drank", "li", "liya", "liye", "le", "lee", "leli", "leliya", "lelo", "kha", "khaya", "khayi", "khali", "khai",
         "pi", "piya", "peeli", "paid", "pay", "bought", "forgot", "forget", "missed", "skipped", "skip", "bhool", "bhul", "didnt", "havent", "will", "need", "remind", "gave", "buy", "chewed", "drink", "applied", "used", "inhaled", "completed", "log", "logged", "mark", "marked",
         "gaya", "gayi", "gya", "kar", "kari", "kiya", "bhar", "bhara", "bhari", "diya", "diye", "chukaya", "chukaye", "was", "were", "got", "made", "ली", "लिया", "खाई", "खा", "ले",
     ])

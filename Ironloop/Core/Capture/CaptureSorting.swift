@@ -25,27 +25,41 @@ enum CaptureSorting {
     /// The server's short title, only when it may stand in for the note: the note is one short line, the title leaves
     /// out no good part of it (the server's own rule: longer than max(60, 1.5 x title) keeps the original) nor a
     /// number of four digits or more in it. Otherwise nil: the note stays.
-    /// `reminded`: a reminder says the time, so the title may leave "10:30" out.
+    /// `remindAt`: a reminder says the time, so the title may leave "10:30" out, but only that one time (24-hour or 12-hour form).
     /// A note the server marked for the Vault comes back as it is, whatever its length: with its prefix, also when an
     /// older server only says "Sensitive note".
-    static func title(_ title: String, for original: String, reminded: Bool = false) -> String? {
+    static func title(_ title: String, for original: String, remindAt: Date? = nil) -> String? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let o = original.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
         if isForVault(o) { return nil }
-        if isForVault(t) || t.lowercased().hasPrefix("sensitive note") { return vaultPrefix + o }
+        if isForVault(t) || isSensitiveTitle(t) { return vaultPrefix + o }
         guard !o.contains(where: \.isNewline) else { return nil }
         let (n, m) = (o.unicodeScalars.count, t.unicodeScalars.count)
         guard Double(n) <= max(60, 1.5 * Double(m)) else { return nil }
         // "Call Dr Rao 98450 12345 about the scan" stays whole: a title that drops the number is no title.
         let kept = Set(numbers(in: t))
-        for number in numbers(in: o, times: !reminded) where number.count >= 4 && !kept.contains(number) { return nil }
+        for number in numbers(in: o, letOff: timeNumbers(of: remindAt)) where number.count >= 4 && !kept.contains(number) { return nil }
         return t
     }
 
+    /// The older server's word for a secret: exactly this, with or without its "move to Vault". A title that only
+    /// starts with it ("Sensitive notes for HR") is an ordinary one.
+    static func isSensitiveTitle(_ title: String) -> Bool {
+        ["sensitive note", "sensitive note — move to vault", "sensitive note, move to vault"].contains(title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    /// How a reminder's own time can be written in a note: 22:30 and 10:30 are 2230 and 1030 (9:05 is 905).
+    static func timeNumbers(of date: Date?) -> Set<String> {
+        guard let date else { return [] }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        guard let h = c.hour, let m = c.minute else { return [] }
+        return [String(h * 100 + m), String((h % 12 == 0 ? 12 : h % 12) * 100 + m)]
+    }
+
     /// The numbers in a text as digits only: "1,500", "₹1,50,000" and "10:30" are one number each, and 1,500 is
-    /// 1500 however it is written. `times`: whether "10:30" is told too.
-    static func numbers(in text: String, times: Bool = true) -> [String] {
+    /// 1500 however it is written. `letOff`: times (as digits, "1030") that are not told.
+    static func numbers(in text: String, letOff: Set<String> = []) -> [String] {
         var out: [String] = [], run = "", isTime = false
         let chars = Array(text)
         for (i, c) in chars.enumerated() {
@@ -54,13 +68,15 @@ enum CaptureSorting {
             } else if [",", ".", ":"].contains(c), !run.isEmpty, i + 1 < chars.count, chars[i + 1].isNumber {
                 if c == ":" { isTime = true }
             } else if !run.isEmpty {
-                if times || !isTime { out.append(run) }
+                if !isTime || !letOff.contains(timeKey(run)) { out.append(run) }
                 (run, isTime) = ("", false)
             }
         }
-        if !run.isEmpty, times || !isTime { out.append(run) }
+        if !run.isEmpty, !isTime || !letOff.contains(timeKey(run)) { out.append(run) }
         return out
     }
+
+    private static func timeKey(_ run: String) -> String { String(Int(run) ?? -1) }
 
     /// Shown under a reminder that will never ring.
     static func lacksTime(list: String, remindAt: Date?) -> Bool { list == reminders && remindAt == nil }

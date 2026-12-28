@@ -45,7 +45,10 @@ final class EditAndDeleteTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         tap("med.save")
         // Opened again: the course is over, so it is paused, and Active is where it is switched on.
-        tap("meds.item.0")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Course'")).firstMatch
+        for _ in 0..<5 where !row.exists { app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "the new medicine isn't listed")
+        row.tap()
         let active = element("med.active")
         XCTAssertNotNil(active, "no Active switch")
         if active?.value as? String == "1" { active?.tap() }

@@ -54,7 +54,7 @@ enum CaptureSorter {
                 if keys.contains(sorted.bucket) {
                     item.bucketRaw = CaptureSorting.list(now: item.bucketRaw, read: sorted.bucket, available: keys)
                     // The title leaves a time out: only when the reminder says it instead.
-                    if marked == nil, let title = CaptureSorting.title(sorted.title, for: text),
+                    if marked == nil, let title = CaptureSorting.title(sorted.title, for: text, reminded: date != nil),
                        sorted.remind_at == nil || (date ?? .distantPast) > .now { item.text = title }
                 }
                 // A reminder still ahead is kept, as before.

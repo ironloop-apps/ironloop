@@ -449,7 +449,7 @@ struct SayTaken {
         return fill(claim, m, what, (left + between).filter { at[$0] == nil } + right + lead(before: i))
     }
 
-    /// "Li" by itself, not "le li" or "kha li".
+    /// "Li" by itself or "le li", not "kha li".
     private func isBareLi(_ k: Int) -> Bool {
         at[k] == nil && SayWords.bareLi.contains(words[k].t) && !(joined(k - 1, k) && !words[k].comma && SayWords.clearHelpers.contains(words[k - 1].t))
     }

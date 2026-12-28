@@ -295,11 +295,11 @@ final class BackupManager: ObservableObject {
         UserDefaults.standard.data(forKey: uploadKey).flatMap { try? JSONDecoder().decode(BackupUploadLogic.State.self, from: $0) }
     }
 
-    /// Nothing is being sent any more, or it will never end: forgets it, and removes every file but one that is
-    /// still on its way. Our own code does this, as the system leaves the file where it is.
     /// The file being sealed now: it has no state yet, and a clean-up in between must leave it.
     private static var sealing: String?
 
+    /// Nothing is being sent any more, or it will never end: forgets it, and removes every file but one that is
+    /// still on its way. Our own code does this, as the system leaves the file where it is.
     private static func tidyUploads() {
         var state = upload
         if let s = state, BackupUploadLogic.isLost(s, now: .now) {
@@ -463,10 +463,10 @@ final class BackupManager: ObservableObject {
             try await StoreCheck.check(staging.appendingPathComponent("db/default.store"))
             try Data(Self.keyID(k).utf8).write(to: staging.appendingPathComponent(RestoreSwap.keyIDPath),
                                                options: .completeFileProtectionUntilFirstUserAuthentication)
-            // so that it can still be cancelled
             // The download is whole and fits: a backup on its way is of what is here now, and its end must not count
             // after the restore. Not before: a damaged download or a full disk changes nothing.
             cancelUpload()
+            // so that it can still be cancelled
             let first = !restoreWaiting, keyBefore = try PlainKeychain.read("backup.key")
             if first {
                 try keepOwnKey()

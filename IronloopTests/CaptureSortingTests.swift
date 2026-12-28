@@ -54,6 +54,9 @@ final class CaptureSortingTests: XCTestCase {
         XCTAssertNil(CaptureSorting.title("Pay rent", for: "pay rent 1,500 today"))
         XCTAssertNil(CaptureSorting.title("Pay", for: "pay ₹1,50,000"))
         XCTAssertNil(CaptureSorting.title("Call Anu", for: "call Anu at 10:30"))
+        // The reminder says the time instead, but not the amount.
+        XCTAssertEqual(CaptureSorting.title("Call Anu", for: "call Anu at 10:30", reminded: true), "Call Anu")
+        XCTAssertNil(CaptureSorting.title("Pay rent", for: "pay rent 1,500 at 10:30", reminded: true))
         XCTAssertEqual(CaptureSorting.title("Pay rent 1500", for: "pay rent 1,500 today"), "Pay rent 1500")
         XCTAssertEqual(CaptureSorting.title("Pay rent 1,500", for: "pay rent 1500"), "Pay rent 1,500")
         XCTAssertEqual(CaptureSorting.numbers(in: "₹1,50,000, call 10:30. then 98450 12345."), ["150000", "1030", "98450", "12345"])

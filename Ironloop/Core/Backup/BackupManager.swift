@@ -443,9 +443,6 @@ final class BackupManager: ObservableObject {
                 return false
             }
             let files = try BackupArchive.unpack(plain)
-            // The code fits and the download opened: a backup on its way is of what is here now, and its end must not
-            // count after the restore.
-            cancelUpload()
             // written beside it first: a half-written restore must never be applied
             let staging = appSupport.appendingPathComponent("PendingRestore.partial", isDirectory: true)
             try? FileManager.default.removeItem(at: staging)
@@ -462,6 +459,9 @@ final class BackupManager: ObservableObject {
             try Data(Self.keyID(k).utf8).write(to: staging.appendingPathComponent(RestoreSwap.keyIDPath),
                                                options: .completeFileProtectionUntilFirstUserAuthentication)
             // so that it can still be cancelled
+            // The download is whole and fits: a backup on its way is of what is here now, and its end must not count
+            // after the restore. Not before: a damaged download or a full disk changes nothing.
+            cancelUpload()
             let first = !restoreWaiting, keyBefore = try PlainKeychain.read("backup.key")
             if first {
                 try keepOwnKey()

@@ -206,6 +206,10 @@ struct SettingsView: View {
                         Text("Never")
                     }
                 }
+                if let note = BackupUploadLogic.staleNote(last: backup.lastBackup, now: .now, automatic: ServerConfig.isConfigured) {
+                    Text(note).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("backup.stale")
+                }
                 Button {
                     Task {
                         switch await backup.wouldReplace() {
@@ -217,10 +221,10 @@ struct SettingsView: View {
                 } label: {
                     HStack {
                         Text("Back up now")
-                        if backup.running { Spacer(); ProgressView() }
+                        if backup.busy { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(!ServerConfig.isConfigured || backup.running)
+                .disabled(!ServerConfig.isConfigured || backup.busy)
                 .confirmationDialog("Replace the backup on your server?", isPresented: $confirmReplace, titleVisibility: .visible) {
                     Button("Replace it", role: .destructive) { Task { await backup.backUp() } }
                 } message: {
@@ -270,10 +274,10 @@ struct SettingsView: View {
                 } label: {
                     HStack {
                         Text("Restore from backup")
-                        if backup.running || asking { Spacer(); ProgressView() }
+                        if backup.busy || asking { Spacer(); ProgressView() }
                     }
                 }
-                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.running || asking)
+                    .disabled(restoreCode.filter(\.isLetter).count + restoreCode.filter(\.isNumber).count < 52 || !ServerConfig.isConfigured || backup.busy || asking)
                     .confirmationDialog(SyncLogic.restoreConfirmTitle(syncAvailable: CloudSync.isAvailable), isPresented: $confirmRestore, titleVisibility: .visible) {
                         Button("Restore", role: .destructive) { Task { _ = await backup.restore(code: restoreCode) } }
                     } message: {

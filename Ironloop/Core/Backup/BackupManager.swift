@@ -95,7 +95,11 @@ final class BackupManager: ObservableObject {
     static let shared = BackupManager()
 
     @Published private(set) var lastBackup: Date? = UserDefaults.standard.object(forKey: "backup.last") as? Date
+    /// Reading, packing and sealing the backup, or another job that must not meet a backup.
     @Published private(set) var running = false
+    /// A sealed backup is on its way to the server, sent by the system: it goes on without the app.
+    @Published private(set) var uploading = BackupManager.upload != nil
+    var busy: Bool { running || uploading }
     @Published var message: String? = BackupManager.finishing ? BackupManager.finishingText : UserDefaults.standard.bool(forKey: "restore.failed")
         ? "The restore couldn't be put in place. This \(Hardware.deviceWord) still has its old data, and backups are paused. Restore again to retry, or cancel it." : nil
     /// See `RestoreSwap.finishing`.
@@ -152,16 +156,18 @@ final class BackupManager: ObservableObject {
         SHA256.hash(data: k.withUnsafeBytes { Data($0) }).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func remember(_ k: SymmetricKey, at date: Date = .now) {
+    private func remember(_ k: SymmetricKey, at date: Date = .now) { remember(keyID: Self.keyID(k), at: date) }
+
+    private func remember(keyID: String, at date: Date) {
         lastBackup = date
         UserDefaults.standard.set(lastBackup, forKey: "backup.last")
-        UserDefaults.standard.set(Self.keyID(k), forKey: "backup.keyID")
+        UserDefaults.standard.set(keyID, forKey: "backup.keyID")
     }
 
     // MARK: Back up
 
     func backUpIfDue() {
-        guard ServerConfig.isConfigured, !running else { return }
+        guard ServerConfig.isConfigured, !busy else { return }
         // a restore is waiting for the next launch: what is here now is what it replaces
         guard !FileManager.default.fileExists(atPath: pendingDir.path) else { return }
         // Backups from before the key was remembered also missed the records: make a new one right away.
@@ -171,7 +177,8 @@ final class BackupManager: ObservableObject {
             // Only the person can say which one counts.
             if await wouldReplace() == false { await backUp() }
         }
-        // Out of time on a slow connection: stop, and try again the next time you leave.
+        // Out of time while it is read and sealed: stop, and try again the next time you leave. Once it is sealed the
+        // system sends it, and this is over.
         let hold = BackgroundHold("Backup") { work.cancel() }
         Task {
             await work.value
@@ -216,45 +223,113 @@ final class BackupManager: ObservableObject {
             return
         }
         // One at a time: a restore beside it would change the key under it.
-        guard !running else { return }
+        guard !busy else { return }
         guard var req = ServerConfig.request("v1/backup/\(Self.slot)", method: "PUT") else {
             message = "Set the server address first."
             return
         }
         running = true
         defer { running = false }
+        var file: URL?
         do {
             let k = try key()
             let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-\(UUID().uuidString).sqlite")
             defer { try? FileManager.default.removeItem(at: snapshot) }
             // The records and what belongs to them in one go, so that they fit; what takes long comes after.
             try snapshotDatabase(to: snapshot)
-            let sealed = try await Self.sealed(snapshot, with: try collect(), key: k)
-            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            let (_, resp) = try await URLSession.shared.upload(for: req, from: sealed)
-            guard (resp as? HTTPURLResponse)?.statusCode == 201 else { throw URLError(.badServerResponse) }
-            remember(k)
-            message = "Backed up \(ByteCountFormatter.string(fromByteCount: Int64(sealed.count), countStyle: .file))."
+            Self.tidyUploads()
+            let folder = Self.uploadFolder
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let target = folder.appendingPathComponent("backup-\(UUID().uuidString).bin")
+            file = target
+            let size = try await Self.seal(snapshot, with: try collect(), key: k, to: target)
             // after a restore the vault's own key is still wrapped with the old backup key until it's opened
-            if let w = try? Data(contentsOf: appSupport.appendingPathComponent("Vault/normal/key.wrapped")),
-               (try? VaultCrypto.open(w, key: k)) == nil {
-                message = "Backed up, but the vault can't be opened from this backup yet. Open the vault once, then back up again."
+            var vaultOpens = true
+            if let w = try? Data(contentsOf: appSupport.appendingPathComponent("Vault/normal/key.wrapped")), (try? VaultCrypto.open(w, key: k)) == nil {
+                vaultOpens = false
             }
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            // Written down before it starts: whoever hears of the end must know what it was.
+            let state = BackupUploadLogic.State(file: target.lastPathComponent, keyID: Self.keyID(k), started: .now, size: size, vaultOpens: vaultOpens)
+            guard let data = try? JSONEncoder().encode(state) else { throw CocoaError(.fileWriteUnknown) }
+            UserDefaults.standard.set(data, forKey: Self.uploadKey)
+            uploading = true
+            BackupUploader.shared.start(file: target, request: req)
+            message = "Sending \(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)). It goes on if you leave the app."
         } catch is StoreCheck.Damaged {
             message = "Nothing was sent: some of the records on this \(Hardware.deviceWord) can't be read, and the good backup on your server would be replaced by that. Restore it below."
         } catch {
+            if let file { try? FileManager.default.removeItem(at: file) }
             message = "Backup failed. It retries next time you leave the app."
         }
     }
 
-    /// The whole backup, ready to send, or nothing: a damaged copy of the records, or running out of time, throws.
-    /// Not on the main thread.
-    private nonisolated static func sealed(_ snapshot: URL, with rest: [(path: String, data: Data)], key: SymmetricKey) async throws -> Data {
+    // MARK: The upload
+
+    private static let uploadKey = "backup.upload"
+    private static var uploadFolder: URL { support.appendingPathComponent("BackupUpload", isDirectory: true) }
+
+    /// What is being sent now, if anything.
+    private static var upload: BackupUploadLogic.State? {
+        UserDefaults.standard.data(forKey: uploadKey).flatMap { try? JSONDecoder().decode(BackupUploadLogic.State.self, from: $0) }
+    }
+
+    /// Nothing is being sent any more, or it will never end: forgets it, and removes every file but one that is
+    /// still on its way. Our own code does this, as the system leaves the file where it is.
+    private static func tidyUploads() {
+        var state = upload
+        if let s = state, BackupUploadLogic.isLost(s, now: .now) {
+            UserDefaults.standard.removeObject(forKey: uploadKey)
+            state = nil
+        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: uploadFolder.path)) ?? []
+        for name in BackupUploadLogic.leftOver(names, keeping: state) { try? FileManager.default.removeItem(at: uploadFolder.appendingPathComponent(name)) }
+    }
+
+    /// At launch, also when the system started the app for the upload alone: joins what the system went on with, so
+    /// that its end is heard here.
+    func resumeUpload() {
+        Self.tidyUploads()
+        uploading = Self.upload != nil
+        guard uploading else { return }
+        Task {
+            // Asking brings the upload's session back.
+            guard await BackupUploader.shared.pending().isEmpty else { return }
+            // Nothing is on its way, yet nothing has been heard: swiping the app away stops an upload. Whatever
+            // the system has to say about one that ended comes in the first moments.
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard Self.upload != nil, await BackupUploader.shared.pending().isEmpty else { return }
+            UserDefaults.standard.removeObject(forKey: Self.uploadKey)
+            Self.tidyUploads()
+            uploading = false
+        }
+    }
+
+    /// The system tells that the upload ended. Only now, and only when the server said yes, is it backed up.
+    func uploadEnded(file: String?, status: Int?) {
+        guard let state = Self.upload, state.file == file else { return }
+        UserDefaults.standard.removeObject(forKey: Self.uploadKey)
+        Self.tidyUploads()
+        uploading = false
+        let outcome = BackupUploadLogic.outcome(status: status)
+        if outcome == .done { remember(keyID: state.keyID, at: .now) }
+        message = BackupUploadLogic.message(outcome, size: state.size, vaultOpens: state.vaultOpens)
+    }
+
+    /// The whole backup, sealed into `file`, or nothing: a damaged copy of the records, or running out of time, throws.
+    /// Not on the main thread. Written so that it can be read while the phone is locked: it is encrypted already.
+    /// - Returns: its size.
+    private nonisolated static func seal(_ snapshot: URL, with rest: [(path: String, data: Data)], key: SymmetricKey, to file: URL) async throws -> Int {
         try await StoreCheck.check(snapshot)
         let records = (path: "db/default.store", data: try Data(contentsOf: snapshot))
         let sealed = try VaultCrypto.seal(BackupArchive.pack([records] + rest), key: key)
         try Task.checkCancellation()
-        return sealed
+        try sealed.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var excluded = URLResourceValues()
+        excluded.isExcludedFromBackup = true
+        var url = file
+        try? url.setResourceValues(excluded)
+        return sealed.count
     }
 
     /// All but the records.
@@ -312,7 +387,7 @@ final class BackupManager: ObservableObject {
             message = Self.halfwayText
             return false
         }
-        guard !running else {
+        guard !busy else {
             message = "A backup is just being made. Try again in a moment."
             return false
         }

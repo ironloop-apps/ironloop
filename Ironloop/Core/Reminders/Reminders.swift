@@ -276,6 +276,10 @@ final class ReminderDelegate: NSObject, UNUserNotificationCenterDelegate, UIAppl
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
-        AnswerBackgroundSession.shared.handleEvents(identifier: identifier, completionHandler: completionHandler)
+        if identifier == BackupUploader.sessionIdentifier {
+            BackupUploader.shared.handleEvents(identifier: identifier, completionHandler: completionHandler)
+        } else {
+            AnswerBackgroundSession.shared.handleEvents(identifier: identifier, completionHandler: completionHandler)
+        }
     }
 }

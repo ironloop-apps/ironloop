@@ -22,6 +22,8 @@ struct IronloopApp: App {
         if !testing {
             BackupManager.applyPendingRestore()
             _ = AnswerCenter.shared
+            // After the restore above: a backup the system went on sending without the app.
+            BackupManager.shared.resumeUpload()
         }
         container = testing ? AppStore.makeContainer(uiTesting: true) : IntentStore.container
         TapToCloseKeyboard.shared.start()

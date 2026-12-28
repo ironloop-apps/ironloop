@@ -111,6 +111,7 @@ struct MedEditView: View {
                         WeekdayPicker(selection: $weekdays, tint: tint)
                     }
                     Toggle("Ends on a date", isOn: $hasEnd)
+                        .accessibilityIdentifier("med.hasEnd")
                     if hasEnd {
                         DatePicker("Last day", selection: $endDate, displayedComponents: .date)
                     }
@@ -149,6 +150,12 @@ struct MedEditView: View {
                 if med != nil {
                     Section {
                         Toggle("Active", isOn: $isActive)
+                            .accessibilityIdentifier("med.active")
+                            // A course whose last day is past would be paused again at the next refresh: the end
+                            // goes, in plain sight, and "Ends on a date" can be switched on again with a new day.
+                            .onChange(of: isActive) { _, on in
+                                if on, hasEnd, MedLogic.courseEnded(end: endDate, now: .now) { hasEnd = false }
+                            }
                         Button("Delete medicine", role: .destructive) { confirmDelete = true }
                             .confirmationDialog("Delete \(name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
                                 Button("Delete", role: .destructive) { delete() }

@@ -153,11 +153,7 @@ struct MealView: View {
                 Button("Delete meal", role: .destructive) { deleting = true }
                     .accessibilityIdentifier("meal.delete")
                     .confirmationDialog("Delete this meal?", isPresented: $deleting, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive) {
-                            dismiss()
-                            context.delete(meal)
-                            try? context.save()
-                        }
+                        Button("Delete", role: .destructive) { close() }
                     }
             }
         }
@@ -166,6 +162,17 @@ struct MealView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $written) { RecipeView(recipe: $0, cookingFor: max(1, meal.servings)) }
         .onDisappear { try? context.save() }
+    }
+
+    /// Deleted only after this screen is gone: reading a deleted meal crashes.
+    private func close() {
+        let context = self.context, meal = self.meal
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            context.delete(meal)
+            try? context.save()
+        }
     }
 
     /// Saved to Recipes and linked here, so shopping and cook mode work for this meal.

@@ -77,7 +77,7 @@ struct MealHistoryView: View {
         .navigationTitle("Meal history")
         .navigationBarTitleDisplayMode(.inline)
         .tint(tint)
-        .navigationDestination(item: $opened) { MealView(meal: $0) }
+        .navigationDestination(item: $opened) { StillThere(model: $0) { MealView(meal: $0) } }
         .onAppear { isFront = true }
         .onDisappear { isFront = false }
         .focusedSceneValue(

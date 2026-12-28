@@ -89,7 +89,7 @@ struct MealsView: View {
             viewState.seen = cal.startOfDay(for: .now)
             viewState.reset()
         }
-        .navigationDestination(item: $opened) { MealView(meal: $0) }
+        .navigationDestination(item: $opened) { StillThere(model: $0) { MealView(meal: $0) } }
         .navigationDestination(for: Meal.self) { StillThere(model: $0) { MealView(meal: $0) } }
         .navigationDestination(for: MealsRoute.self) { _ in MealHistoryView() }
         .sheet(item: $adding) { MealAddSheet(place: $0) }

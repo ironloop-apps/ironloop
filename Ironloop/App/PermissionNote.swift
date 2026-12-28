@@ -139,7 +139,7 @@ struct RemindersOffNote: View {
                 Button { withAnimation { read = true } } label: {
                     Image(systemName: "xmark")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }

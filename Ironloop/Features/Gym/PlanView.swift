@@ -206,8 +206,8 @@ struct DayEditView: View {
                         Button { editing = slot } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(ex?.name ?? "Deleted exercise").foregroundStyle(.primary)
-                                    Text(slotLine(slot, ex)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                                    Text(ex?.name ?? "Deleted exercise").foregroundStyle(Color.primary) // plain .primary is the tint in a borderless button
+                                    Text(slotLine(slot, ex)).font(.footnote.monospacedDigit()).foregroundStyle(Color.secondary)
                                 }
                                 Spacer(minLength: 0)
                             }

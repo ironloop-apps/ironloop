@@ -8,7 +8,9 @@ struct DuesView: View {
     @State private var adding: DueKind?
     @State private var editing: DueItem?
     @State private var importing: DueImport?
+    @State private var inboxBill: InboxItem?
     @State private var isFront = false
+    private var inbox: HomeInbox { .shared }
     /// Just marked paid: one tap puts it back.
     @State private var paid: DuePayment?
     @State private var askAmount = false
@@ -98,6 +100,11 @@ struct DuesView: View {
         let _ = DayClock.shared.now
         return ScrollView {
             VStack(spacing: 18) {
+                if !inbox.dues.isEmpty {
+                    InboxRows(items: inbox.dues, tint: tint, onTap: { inboxBill = $0 }, onRemove: { item in
+                        Task { await inbox.remove(item) }
+                    })
+                }
                 if items.isEmpty {
                     emptyState
                 } else {
@@ -134,9 +141,12 @@ struct DuesView: View {
                 .accessibilityIdentifier("dues.add")
             }
         }
+        .refreshable { await inbox.refresh(context: context, force: true) }
+        .task { await inbox.refresh(context: context) }
         .sheet(item: $adding) { DueEditView(kind: $0, item: nil) }
         .sheet(item: $editing) { DueEditView(kind: $0.kind, item: $0) }
         .sheet(item: $importing) { DueImportView(drafts: $0.drafts) }
+        .sheet(item: $inboxBill) { DueEditView(kind: .bill, item: nil, inboxItem: $0) }
         .onChange(of: DeepLink.shared.dueImport, initial: true) { _, drafts in
             guard let drafts else { return }
             DeepLink.shared.dueImport = nil
@@ -146,7 +156,7 @@ struct DuesView: View {
         .onDisappear { isFront = false }
         .focusedSceneValue(
             \.newItemAction,
-            isFront && adding == nil && editing == nil && importing == nil && !askAmount
+            isFront && adding == nil && editing == nil && importing == nil && inboxBill == nil && !askAmount
                 ? CommandAction(title: "New bill") { adding = .bill }
                 : nil
         )
@@ -165,7 +175,7 @@ struct DuesView: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
         }
-        .padding(.top, 60)
+        .padding(.top, inbox.dues.isEmpty ? 60 : 24)
     }
 
     private var summary: some View {

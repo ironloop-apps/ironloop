@@ -819,6 +819,37 @@ final class ScreenshotTests: XCTestCase {
         snap("70-recipe-add")
     }
 
+    /// Waiting items shared to the server inbox appear at the top of Recipes and Dues, open straight
+    /// into reading, and clear once added or saved.
+    func testInboxTour() {
+        app.terminate()
+        app.launchArguments += ["-uiInbox"]
+        app.launch()
+
+        tap("home.recipes")
+        let waitingRecipe = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.row.'")).firstMatch
+        XCTAssertTrue(waitingRecipe.waitForExistence(timeout: 5), "waiting recipe row missing")
+        snap("71-recipes-inbox")
+        waitingRecipe.tap()
+        // AddRecipeSheet reads the URL and opens the saved recipe.
+        XCTAssertNotNil(element("recipe.cook", timeout: 6), "shared recipe was not read")
+        snap("71b-recipe-from-inbox")
+        back()
+        XCTAssertTrue(waitingRecipe.waitForNonExistence(timeout: 3), "waiting recipe stayed after adding")
+        back()
+
+        tap("home.dues")
+        let waitingBill = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.row.'")).firstMatch
+        XCTAssertTrue(waitingBill.waitForExistence(timeout: 5), "waiting bill row missing")
+        snap("47-dues-inbox")
+        waitingBill.tap()
+        XCTAssertTrue(app.staticTexts["Filled in from your photo. Check it before saving."].waitForExistence(timeout: 6), "bill form was not filled")
+        snap("47b-due-from-inbox")
+        tap("due.save")
+        XCTAssertTrue(app.staticTexts["HDFC Millennia"].waitForExistence(timeout: 5), "saved bill missing")
+        XCTAssertTrue(waitingBill.waitForNonExistence(timeout: 3), "waiting bill stayed after saving")
+    }
+
     func testMealsTour() {
         tap("home.meals")
         snap("90-meals")

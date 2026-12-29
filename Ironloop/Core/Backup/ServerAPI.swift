@@ -169,6 +169,10 @@ enum ServerAPI {
     }
 
     static func scanDue(jpegs: [Data], kind: String) async throws -> DueScan {
+        if testing {
+            try await Task.sleep(nanoseconds: 700_000_000)
+            return MealSamples.due(kind)
+        }
         let today = AskStamp.day(.now)
         return try await post("v1/scan/due", [
             "images": jpegs.prefix(3).map { $0.base64EncodedString() },
@@ -244,11 +248,19 @@ enum ServerAPI {
     }
 
     static func recipe(url: String) async throws -> RecipeScan {
-        try await post("v1/recipe", ["url": url] as [String: Any], timeout: 120, kind: .recipe)
+        if testing {
+            try await Task.sleep(nanoseconds: 700_000_000)
+            return MealSamples.recipe
+        }
+        return try await post("v1/recipe", ["url": url] as [String: Any], timeout: 120, kind: .recipe)
     }
 
     static func recipe(jpegs: [Data]) async throws -> RecipeScan {
-        try await post("v1/recipe", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 120, kind: .recipe)
+        if testing {
+            try await Task.sleep(nanoseconds: 700_000_000)
+            return MealSamples.recipe
+        }
+        return try await post("v1/recipe", ["images": jpegs.prefix(3).map { $0.base64EncodedString() }] as [String: Any], timeout: 120, kind: .recipe)
     }
 
     // MARK: Meals

@@ -49,4 +49,8 @@ enum MealSamples {
         let bills = entries.filter { $0.area == "dues" }.prefix(2)
         return .init(answer: "Two things are due next. Both are listed below with their dates.", used: bills.map(\.id))
     }
+
+    static func due(_ kind: String) -> ServerAPI.DueScan {
+        .init(kind: kind, name: "HDFC Millennia", due_day: 12, date: nil, repeat: "monthly", amount: 14280, notes: "Statement total", unreadable: false)
+    }
 }

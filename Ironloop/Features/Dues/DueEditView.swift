@@ -6,6 +6,7 @@ struct DueEditView: View {
     @Environment(\.modelContext) private var context
     let kind: DueKind
     let item: DueItem?
+    var inboxItem: InboxItem? = nil
 
     @State private var name = ""
     @State private var dueDay = 5
@@ -21,6 +22,9 @@ struct DueEditView: View {
     @State private var scanned = false
     @State private var loaded = false
     @State private var initial: Snapshot?
+    @State private var inboxReading = false
+    @State private var inboxError: String?
+    @State private var inboxTask: Task<Void, Never>?
 
     private struct Snapshot: Equatable {
         let name: String
@@ -52,9 +56,38 @@ struct DueEditView: View {
         NavigationStack {
             Form {
                 Section {
-                    ScanPackRow(tint: tint, title: scanTitle, subtitle: "Claude fills in the name, date and amount") { scanning = true }
+                    if inboxReading {
+                        HStack(spacing: 14) {
+                            ProgressView()
+                                .tint(tint)
+                                .frame(width: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Reading statement…")
+                                    .font(.headline)
+                                Text("Claude is filling in the name, date and amount")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("due.inboxReading")
+                    } else {
+                        if let inboxError {
+                            Label(inboxError, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .accessibilityIdentifier("due.inboxError")
+                        }
+                        ScanPackRow(tint: tint, title: scanTitle, subtitle: "Claude fills in the name, date and amount") { scanning = true }
+                    }
                 } footer: {
-                    if scanned { ScannedNote() }
+                    if inboxReading {
+                        CarryOnNote()
+                    } else if scanned {
+                        ScannedNote()
+                    }
                 }
                 Section {
                     TextField(placeholder, text: $name)
@@ -137,6 +170,7 @@ struct DueEditView: View {
                 }
             }
             .onAppear(perform: load)
+            .onDisappear { inboxTask?.cancel() }
         }
         .unsavedFormGuard(hasChanges, canAsk: !scanning && !confirmDelete && !confirmDiscard) { dismiss() }
     }
@@ -159,6 +193,7 @@ struct DueEditView: View {
 
     /// Fills the form from a scan. Blank scan fields leave what you typed alone.
     private func apply(_ r: ServerAPI.DueScan) {
+        inboxError = nil
         if !r.name.isEmpty { name = r.name }
         if kind == .bill, let d = r.due_day, (1...31).contains(d) { dueDay = d }
         if let s = r.date, let d = Self.isoDay(s) { date = d }
@@ -231,6 +266,35 @@ struct DueEditView: View {
             if kind == .bill { repeatRule = .monthly }
         }
         initial = currentSnapshot
+        if let inboxItem, item == nil, inboxTask == nil {
+            inboxTask = Task { await readInbox(inboxItem) }
+        }
+    }
+
+    private func readInbox(_ inboxItem: InboxItem) async {
+        inboxError = nil
+        inboxReading = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            inboxReading = false
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        do {
+            let maxSide: CGFloat = inboxItem.isPDF ? 2000 : MedScanLogic.maxPhotoSide
+            let jpegs = try await HomeInbox.shared.jpegs(for: inboxItem, maxSide: maxSide)
+            try Task.checkCancellation()
+            let r = try await ServerAPI.scanDue(jpegs: jpegs, kind: kind.rawValue)
+            try Task.checkCancellation()
+            guard !r.unreadable, !r.name.isEmpty else {
+                inboxError = "Couldn't read that statement. You can still type the details below."
+                return
+            }
+            apply(r)
+        } catch is CancellationError {
+            return
+        } catch {
+            inboxError = error.localizedDescription
+        }
     }
 
     private func save() {
@@ -259,6 +323,9 @@ struct DueEditView: View {
         if edits.changed(\.notes) { target.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines) }
         try? context.save()
         Task { await DueCalendar.sync(context: context) }
+        if let inboxItem {
+            Task { await HomeInbox.shared.remove(inboxItem) }
+        }
         dismiss()
     }
 

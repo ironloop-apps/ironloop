@@ -47,6 +47,8 @@ struct IronloopApp: App {
             Reminders.refreshAll(context: container.mainContext)
             // Notes that never got their list: written offline, through Siri, or just before leaving.
             Task { await CaptureSorter.run(context: container.mainContext) }
+            // Anything shared to the server's inbox while the app was away.
+            Task { await HomeInbox.shared.refresh(context: container.mainContext) }
             // What was said offline, or just before iOS closed the app.
             Task { await SayEngine.shared.sendWaiting() }
             // Meals whose estimate never came, for the same reasons.

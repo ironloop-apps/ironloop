@@ -114,7 +114,9 @@ struct RecipesView: View {
     @Query private var cabinet: [CabinetItem]
 
     @State private var adding = false
+    @State private var inboxRecipe: InboxItem?
     @Bindable private var viewState = RecipesViewState.shared
+    private var inbox: HomeInbox { .shared }
     private var search: String {
         get { viewState.search }
         nonmutating set { viewState.search = newValue }
@@ -140,6 +142,11 @@ struct RecipesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if search.trimmingCharacters(in: .whitespaces).isEmpty, !inbox.recipes.isEmpty {
+                    InboxRows(items: inbox.recipes, tint: tint, onTap: { inboxRecipe = $0 }, onRemove: { item in
+                        Task { await inbox.remove(item) }
+                    })
+                }
                 if recipes.isEmpty {
                     emptyState
                 } else if shown.isEmpty {
@@ -173,8 +180,13 @@ struct RecipesView: View {
                     .accessibilityIdentifier("recipes.add")
             }
         }
+        .refreshable { await inbox.refresh(context: context, force: true) }
+        .task { await inbox.refresh(context: context) }
         .sheet(isPresented: $adding) {
             AddRecipeSheet { recipe in opened = recipe }
+        }
+        .sheet(item: $inboxRecipe) { item in
+            AddRecipeSheet(inboxItem: item) { recipe in opened = recipe }
         }
         .navigationDestination(item: $opened) { r in RecipeView(recipe: r) }
         .navigationDestination(for: Recipe.self) { StillThere(model: $0) { RecipeView(recipe: $0) } }
@@ -182,13 +194,13 @@ struct RecipesView: View {
         .onDisappear { isFront = false }
         .focusedSceneValue(
             \.newItemAction,
-            isFront && !adding && opened == nil
+            isFront && !adding && inboxRecipe == nil && opened == nil
                 ? CommandAction(title: "New recipe") { adding = true }
                 : nil
         )
         .focusedSceneValue(
             \.findAction,
-            isFront && !adding && opened == nil
+            isFront && !adding && inboxRecipe == nil && opened == nil
                 ? CommandAction(title: "Search recipes") { SearchFocus.focus(isPresented: $searching) }
                 : nil
         )
@@ -208,7 +220,7 @@ struct RecipesView: View {
             .buttonBorderShape(.capsule)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 60)
+        .padding(.top, inbox.recipes.isEmpty ? 60 : 24)
     }
 
     private func list(_ title: String, _ rows: [Recipe]) -> some View {
@@ -255,6 +267,7 @@ struct RecipesView: View {
 struct AddRecipeSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    var inboxItem: InboxItem? = nil
     let onAdded: (Recipe) -> Void
 
     @State private var link = ""
@@ -263,12 +276,33 @@ struct AddRecipeSheet: View {
     @State private var error: String?
     @State private var scanning = false
     @State private var typing = false
+    @State private var startedInbox = false
 
     private let tint = Module.recipes.tint
+
+    private var readingLink: Bool { reading && (inboxItem?.isLink ?? true) }
 
     var body: some View {
         NavigationStack {
             Form {
+                if let inboxItem, !inboxItem.isLink {
+                    Section {
+                        if reading {
+                            HStack(spacing: 12) {
+                                ProgressView().tint(tint)
+                                Text("Reading \(InboxLogic.rowTitle(for: inboxItem))…")
+                            }
+                            .accessibilityIdentifier("recipes.inboxReading")
+                        } else if let error {
+                            Text(error).font(.footnote).foregroundStyle(.orange)
+                            Button("Try again") {
+                                task = Task { await readInboxFile(inboxItem) }
+                            }
+                        }
+                    } footer: {
+                        if reading { CarryOnNote() }
+                    }
+                }
                 Section {
                     TextField("https://…", text: $link)
                         .keyboardType(.URL)
@@ -284,18 +318,18 @@ struct AddRecipeSheet: View {
                         Button {
                             task = Task { await readLink() }
                         } label: {
-                            if reading { ProgressView() } else { Text("Get recipe").fontWeight(.semibold) }
+                            if readingLink { ProgressView() } else { Text("Get recipe").fontWeight(.semibold) }
                         }
                         .disabled(!RecipeLogic.isLink(link) || reading)
                         .accessibilityIdentifier("recipes.fetch")
                     }
-                    if let error {
+                    if let error, inboxItem?.isLink ?? true {
                         Text(error).font(.footnote).foregroundStyle(.orange)
                     }
                 } header: {
                     Text("From a link")
                 } footer: {
-                    if reading {
+                    if readingLink {
                         CarryOnNote()
                     } else {
                         Text("Your server opens the page and keeps only the recipe.")
@@ -319,6 +353,17 @@ struct AddRecipeSheet: View {
                 }
             }
             .interactiveDismissDisabled(reading)
+            .onAppear {
+                guard !startedInbox, let inboxItem else { return }
+                startedInbox = true
+                if inboxItem.isLink {
+                    link = inboxItem.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                    task = Task { await readLink() }
+                } else {
+                    task = Task { await readInboxFile(inboxItem) }
+                }
+            }
+            .onDisappear { task?.cancel() }
             .sheet(isPresented: $scanning) {
                 PhotoScanSheet(
                     title: "Scan a recipe",
@@ -335,10 +380,16 @@ struct AddRecipeSheet: View {
             .sheet(isPresented: $typing) {
                 RecipeEditView(recipe: nil) { r in
                     dismiss()
-                    onAdded(r)
+                    added(r)
                 }
             }
         }
+    }
+
+    /// Whichever way the recipe came in at last, what was shared has done its work.
+    private func added(_ recipe: Recipe) {
+        if let inboxItem { Task { await HomeInbox.shared.remove(inboxItem) } }
+        onAdded(recipe)
     }
 
     private func readLink() async {
@@ -353,6 +404,32 @@ struct AddRecipeSheet: View {
                 return
             }
             finish(r, source: page)
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func readInboxFile(_ item: InboxItem) async {
+        error = nil
+        reading = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            reading = false
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        do {
+            let jpegs = try await HomeInbox.shared.jpegs(for: item, maxSide: 2000)
+            try Task.checkCancellation()
+            let r = try await ServerAPI.recipe(jpegs: jpegs)
+            guard !r.unreadable, !r.title.isEmpty else {
+                error = "Couldn't make out a recipe from that file."
+                return
+            }
+            finish(r, source: "")
+        } catch is CancellationError {
+            return
         } catch {
             self.error = error.localizedDescription
         }
@@ -366,7 +443,7 @@ struct AddRecipeSheet: View {
         context.insert(recipe)
         try? context.save()
         dismiss()
-        onAdded(recipe)
+        added(recipe)
     }
 }
 

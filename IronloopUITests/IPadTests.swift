@@ -175,6 +175,29 @@ final class IPadTests: XCTestCase {
         snap("ipad-33-recipe-time")
     }
 
+    /// Things shared to the inbox at home, above the recipes and the bills, both ways up.
+    func testInbox() {
+        app.terminate()
+        app.launchArguments += ["-uiInbox"]
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.row.'")).firstMatch
+        sidebar("sidebar.recipes")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no waiting recipe")
+        snap("ipad-60-recipes-inbox")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-61-recipes-inbox-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sidebar("sidebar.dues")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no waiting bill")
+        snap("ipad-62-dues-inbox")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Filled in from your photo. Check it before saving."].waitForExistence(timeout: 8), "the bill was not filled in")
+        snap("ipad-63-due-from-inbox")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-64-due-from-inbox-portrait")
+        app.buttons["Cancel"].firstMatch.tap()
+    }
+
     /// A bill marked paid, a scan from the vault and a lab page, in the wide window.
     func testPaidBarAndPages() {
         sidebar("sidebar.dues")

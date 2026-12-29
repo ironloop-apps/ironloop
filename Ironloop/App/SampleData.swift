@@ -282,8 +282,10 @@ enum SampleData {
         let cal = Calendar.current
         let dayNum = cal.component(.day, from: today)
         let card1 = DueItem(kind: .bill, name: "Card A")
-        // Over the month's end too: held at the 28th, a bill due "in three days" was overdue from the 29th on.
-        func day(in days: Int) -> Int { min(28, cal.component(.day, from: cal.date(byAdding: .day, value: days, to: today)!)) }
+        // Still in this month, or else today: a monthly bill on the 1st is already overdue on the 29th, as last
+        // month's, and once paid it moves on to the next one instead of standing as "Paid".
+        let lastDay = cal.range(of: .day, in: .month, for: today)!.count
+        func day(in days: Int) -> Int { dayNum + days <= lastDay ? dayNum + days : dayNum }
         card1.dueDay = day(in: 3)
         card1.amount = 18450
         let card2 = DueItem(kind: .bill, name: "Card B")

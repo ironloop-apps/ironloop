@@ -282,13 +282,15 @@ enum SampleData {
         let cal = Calendar.current
         let dayNum = cal.component(.day, from: today)
         let card1 = DueItem(kind: .bill, name: "Card A")
-        card1.dueDay = min(28, dayNum + 3)
+        // Over the month's end too: held at the 28th, a bill due "in three days" was overdue from the 29th on.
+        func day(in days: Int) -> Int { min(28, cal.component(.day, from: cal.date(byAdding: .day, value: days, to: today)!)) }
+        card1.dueDay = day(in: 3)
         card1.amount = 18450
         let card2 = DueItem(kind: .bill, name: "Card B")
         card2.dueDay = max(1, dayNum - 2)
         card2.amount = 6200
         let card3 = DueItem(kind: .bill, name: "Card C")
-        card3.dueDay = min(28, dayNum + 12)
+        card3.dueDay = day(in: 12)
         let insurance = DueItem(kind: .renewal, name: "Bike insurance")
         insurance.date = cal.date(byAdding: .day, value: 40, to: today)!
         insurance.repeatRule = .yearly

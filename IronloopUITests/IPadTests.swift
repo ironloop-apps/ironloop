@@ -196,6 +196,11 @@ final class IPadTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         snap("ipad-64-due-from-inbox-portrait")
         app.buttons["Cancel"].firstMatch.tap()
+        // It was filled in, so leaving asks first.
+        let discard = app.buttons["Discard Changes"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 3), "left a filled form without asking")
+        discard.tap()
+        XCTAssertTrue(discard.waitForNonExistence(timeout: 3))
         removeWaiting(row, picture: "ipad-65-inbox-remove")
     }
 

@@ -819,6 +819,17 @@ final class ScreenshotTests: XCTestCase {
         snap("70-recipe-add")
     }
 
+    /// The cross on a waiting row asks first.
+    func testInboxRemoveAsks() {
+        app.terminate()
+        app.launchArguments += ["-uiInbox"]
+        app.launch()
+        tap("home.dues")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.row.'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "waiting bill row missing")
+        removeWaiting(row, picture: "47c-inbox-remove")
+    }
+
     /// Waiting items shared to the server inbox appear at the top of Recipes and Dues, open straight
     /// into reading, and clear once added or saved.
     func testInboxTour() {
@@ -1181,6 +1192,19 @@ final class ScreenshotTests: XCTestCase {
         } else {
             app.swipeRight()  // edge-swipe fallback
         }
+    }
+
+    /// The cross on a waiting row asks before anything shared is thrown away.
+    private func removeWaiting(_ row: XCUIElement, picture: String) {
+        let cross = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.remove.'")).firstMatch
+        XCTAssertTrue(cross.waitForExistence(timeout: 5), "no way to remove a waiting row")
+        cross.tap()
+        let sure = app.buttons["Remove"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: 3), "removed without asking")
+        XCTAssertTrue(row.exists, "gone before it was confirmed")
+        snap(picture)
+        sure.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 3), "the row stayed after Remove")
     }
 
     private func snap(_ name: String) {

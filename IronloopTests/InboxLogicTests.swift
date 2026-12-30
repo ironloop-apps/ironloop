@@ -139,6 +139,40 @@ final class InboxLogicTests: XCTestCase {
         XCTAssertTrue(InboxLogic.hasFiled("abc", defaults: defaults))
     }
 
+    func testOnlyTheDeviceThatTookANoteFilesIt() {
+        XCTAssertEqual(InboxLogic.removal(status: 204), .removed)
+        XCTAssertEqual(InboxLogic.removal(status: 404), .gone)
+        for status in [0, 401, 500, 503] { XCTAssertEqual(InboxLogic.removal(status: status), .unknown) }
+
+        XCTAssertEqual(InboxLogic.claim(.removed, askedBefore: false), .file)
+        XCTAssertEqual(InboxLogic.claim(.removed, askedBefore: true), .file)
+        XCTAssertEqual(InboxLogic.claim(.gone, askedBefore: false), .leave)
+        // Asked, and the answer or the app was lost on the way: filed rather than lost.
+        XCTAssertEqual(InboxLogic.claim(.gone, askedBefore: true), .file)
+        XCTAssertEqual(InboxLogic.claim(.unknown, askedBefore: false), .later)
+        XCTAssertEqual(InboxLogic.claim(.unknown, askedBefore: true), .later)
+    }
+
+    func testPendingNotesSurviveUntilDropped() {
+        let suite = "InboxLogicTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let said = Date(timeIntervalSince1970: 1_000_000)
+
+        XCTAssertEqual(InboxLogic.pendingNotes(defaults: defaults), [])
+        InboxLogic.keepPending("a", text: "Call the bank", said: said, defaults: defaults)
+        InboxLogic.keepPending("b", text: "Milk", said: said, defaults: defaults)
+        InboxLogic.markTried("a", defaults: defaults)
+        // Fetched again: neither doubled nor forgotten that it was asked about.
+        InboxLogic.keepPending("a", text: "Call the bank", said: said, defaults: defaults)
+        XCTAssertEqual(InboxLogic.pendingNotes(defaults: defaults), [
+            .init(id: "a", text: "Call the bank", said: said, tried: true),
+            .init(id: "b", text: "Milk", said: said),
+        ])
+        InboxLogic.dropPending("a", defaults: defaults)
+        XCTAssertEqual(InboxLogic.pendingNotes(defaults: defaults).map(\.id), ["b"])
+    }
+
     func testRowTitle() {
         XCTAssertEqual(
             InboxLogic.rowTitle(for: InboxItem(id: "1", kind: .recipe, url: "https://www.seriouseats.com/pasta")),

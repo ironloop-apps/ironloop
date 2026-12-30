@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import PDFKit
 import SwiftData
@@ -127,16 +128,30 @@ final class HomeInbox {
 
         var filedAny = false
         for note in decoded where note.kind == .note {
-            if !InboxLogic.hasFiled(note.id) {
-                let text = InboxLogic.noteText(text: note.text, url: note.url)
-                if !text.isEmpty {
-                    CaptureFiling.file(text, said: note.createdAt ?? .now, context: context)
+            if InboxLogic.hasFiled(note.id) {
+                await deleteOnServer(id: note.id)
+                continue
+            }
+            // Kept here before the DELETE, so leaving the app between the two can't lose it.
+            InboxLogic.keepPending(note.id, text: InboxLogic.noteText(text: note.text, url: note.url), said: note.createdAt ?? .now)
+        }
+        // Notes sync over iCloud: only the device that took one off the server files it.
+        for pending in InboxLogic.pendingNotes() {
+            // Remembered before asking: the app may be gone by the time the answer comes.
+            InboxLogic.markTried(pending.id)
+            switch InboxLogic.claim(await deleteOnServer(id: pending.id), askedBefore: pending.tried) {
+            case .later:
+                continue
+            case .file:
+                if !pending.text.isEmpty {
+                    CaptureFiling.file(pending.text, said: pending.said, context: context)
                     filedAny = true
                 }
-                // Remember on this device right after saving so a failed DELETE never files twice.
-                InboxLogic.markFiled(note.id)
+                InboxLogic.markFiled(pending.id)
+            case .leave:
+                break
             }
-            await deleteOnServer(id: note.id)
+            InboxLogic.dropPending(pending.id)
         }
 
         let waiting = decoded.filter { $0.kind == .recipe || $0.kind == .due }
@@ -146,14 +161,17 @@ final class HomeInbox {
 
         if filedAny {
             CaptureNotifier.reschedule(context: context)
-            await CaptureSorter.run(context: context)
+            // Not awaited: pulling down on Recipes or Dues must not wait for notes being sorted.
+            Task { await CaptureSorter.run(context: context) }
         }
     }
 
-    private func deleteOnServer(id: String) async {
-        guard var req = ServerConfig.request("v1/inbox/\(id)", method: "DELETE") else { return }
+    @discardableResult
+    private func deleteOnServer(id: String) async -> InboxLogic.Removal {
+        guard var req = ServerConfig.request("v1/inbox/\(id)", method: "DELETE") else { return .unknown }
         req.timeoutInterval = 20
-        _ = try? await URLSession.shared.data(for: req)
+        guard let (_, resp) = try? await URLSession.shared.data(for: req) else { return .unknown }
+        return InboxLogic.removal(status: (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
     nonisolated private static func convertToJPEGs(data: Data, isPDF: Bool, maxSide: CGFloat) -> [Data] {
@@ -184,8 +202,15 @@ final class HomeInbox {
             return out
         } else {
             return autoreleasepool {
-                guard let image = UIImage(data: data),
-                      let jpeg = image.shrunk(maxSide: maxSide).jpegData(compressionQuality: 0.75) else {
+                // Scaled while it is decoded: a huge picture never stands in memory at full size.
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: Int(maxSide),
+                ]
+                guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+                      let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                      let jpeg = UIImage(cgImage: small).jpegData(compressionQuality: 0.75) else {
                     return []
                 }
                 return [jpeg]

@@ -21,6 +21,7 @@ private struct InboxRow: View {
     let tint: Color
     let onTap: () -> Void
     let onRemove: () -> Void
+    @State private var confirming = false
 
     private var title: String { InboxLogic.rowTitle(for: item) }
     private var subtitle: String { InboxLogic.rowSubtitle(for: item) }
@@ -55,7 +56,7 @@ private struct InboxRow: View {
             .accessibilityLabel("\(title). \(subtitle)")
             .accessibilityIdentifier("inbox.row.\(item.id)")
             // These pages scroll freely, where a row can't be swiped: the way out is in sight instead.
-            Button(action: onRemove) {
+            Button { confirming = true } label: {
                 Image(systemName: "xmark")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -66,11 +67,16 @@ private struct InboxRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(title)")
             .accessibilityIdentifier("inbox.remove.\(item.id)")
+            .confirmationDialog("Remove \(title)?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Remove", role: .destructive, action: onRemove)
+            } message: {
+                Text("What you shared hasn't been saved yet.")
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contextMenu {
-            Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
+            Button("Remove", systemImage: "trash", role: .destructive) { confirming = true }
         }
     }
 }

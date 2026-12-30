@@ -131,6 +131,66 @@ enum InboxLogic {
         defaults.set(recordFiled(id, in: current), forKey: filedIDsKey)
     }
 
+    /// What the server said when asked to remove an item.
+    enum Removal { case removed, gone, unknown }
+    enum Claim { case file, leave, later }
+
+    static func removal(status: Int) -> Removal {
+        switch status {
+        case 200..<300: .removed
+        case 404: .gone
+        default: .unknown
+        }
+    }
+
+    /// Whether this device files a note it asked the server to remove. One already gone was taken by
+    /// another device, unless this one had asked before and never heard back: then it was most likely
+    /// its own doing, and a note twice is better than a note lost.
+    static func claim(_ removal: Removal, askedBefore: Bool) -> Claim {
+        switch removal {
+        case .removed: .file
+        case .gone: askedBefore ? .file : .leave
+        case .unknown: .later
+        }
+    }
+
+    static let pendingKey = "inbox.pendingNotes"
+
+    /// A note from the server's inbox, not filed yet. `tried`: the server was asked to remove it.
+    struct PendingNote: Codable, Equatable {
+        let id: String
+        let text: String
+        let said: Date
+        var tried = false
+    }
+
+    static func pendingNotes(defaults: UserDefaults = .standard) -> [PendingNote] {
+        guard let data = defaults.data(forKey: pendingKey) else { return [] }
+        return (try? JSONDecoder().decode([PendingNote].self, from: data)) ?? []
+    }
+
+    static func keepPending(_ id: String, text: String, said: Date, defaults: UserDefaults = .standard) {
+        var all = pendingNotes(defaults: defaults)
+        guard !all.contains(where: { $0.id == id }) else { return }
+        all.append(PendingNote(id: id, text: text, said: said))
+        savePending(all, defaults)
+    }
+
+    static func markTried(_ id: String, defaults: UserDefaults = .standard) {
+        var all = pendingNotes(defaults: defaults)
+        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
+        all[i].tried = true
+        savePending(all, defaults)
+    }
+
+    static func dropPending(_ id: String, defaults: UserDefaults = .standard) {
+        savePending(pendingNotes(defaults: defaults).filter { $0.id != id }, defaults)
+    }
+
+    private static func savePending(_ all: [PendingNote], _ defaults: UserDefaults) {
+        defaults.set(try? JSONEncoder().encode(all), forKey: pendingKey)
+    }
+
     /// Display title for a waiting inbox row: URL host without `www.`, filename, or a kind fallback.
     static func rowTitle(for item: InboxItem) -> String {
         let trimmedURL = item.url.trimmingCharacters(in: .whitespacesAndNewlines)

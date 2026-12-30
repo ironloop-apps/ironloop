@@ -277,30 +277,33 @@ struct AddRecipeSheet: View {
     @State private var scanning = false
     @State private var typing = false
     @State private var startedInbox = false
+    @State private var readingFile = false
+    @State private var fileError: String?
 
     private let tint = Module.recipes.tint
 
-    private var readingLink: Bool { reading && (inboxItem?.isLink ?? true) }
+    private var readingLink: Bool { reading && !readingFile }
 
     var body: some View {
         NavigationStack {
             Form {
                 if let inboxItem, !inboxItem.isLink {
                     Section {
-                        if reading {
+                        if readingFile {
                             HStack(spacing: 12) {
                                 ProgressView().tint(tint)
                                 Text("Reading \(InboxLogic.rowTitle(for: inboxItem))…")
                             }
                             .accessibilityIdentifier("recipes.inboxReading")
-                        } else if let error {
-                            Text(error).font(.footnote).foregroundStyle(.orange)
+                        } else if let fileError {
+                            Text(fileError).font(.footnote).foregroundStyle(.orange)
                             Button("Try again") {
                                 task = Task { await readInboxFile(inboxItem) }
                             }
+                            .disabled(reading)
                         }
                     } footer: {
-                        if reading { CarryOnNote() }
+                        if readingFile { CarryOnNote() }
                     }
                 }
                 Section {
@@ -323,7 +326,7 @@ struct AddRecipeSheet: View {
                         .disabled(!RecipeLogic.isLink(link) || reading)
                         .accessibilityIdentifier("recipes.fetch")
                     }
-                    if let error, inboxItem?.isLink ?? true {
+                    if let error {
                         Text(error).font(.footnote).foregroundStyle(.orange)
                     }
                 } header: {
@@ -412,11 +415,13 @@ struct AddRecipeSheet: View {
     }
 
     private func readInboxFile(_ item: InboxItem) async {
-        error = nil
+        fileError = nil
         reading = true
+        readingFile = true
         UIApplication.shared.isIdleTimerDisabled = true
         defer {
             reading = false
+            readingFile = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
         do {
@@ -424,14 +429,14 @@ struct AddRecipeSheet: View {
             try Task.checkCancellation()
             let r = try await ServerAPI.recipe(jpegs: jpegs)
             guard !r.unreadable, !r.title.isEmpty else {
-                error = "Couldn't make out a recipe from that file."
+                fileError = "Couldn't make out a recipe from that file."
                 return
             }
             finish(r, source: "")
         } catch is CancellationError {
             return
         } catch {
-            self.error = error.localizedDescription
+            fileError = error.localizedDescription
         }
     }
 

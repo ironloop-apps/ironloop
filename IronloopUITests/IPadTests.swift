@@ -196,6 +196,7 @@ final class IPadTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         snap("ipad-64-due-from-inbox-portrait")
         app.buttons["Cancel"].firstMatch.tap()
+        removeWaiting(row, picture: "ipad-65-inbox-remove")
     }
 
     /// A bill marked paid, a scan from the vault and a lab page, in the wide window.
@@ -282,6 +283,19 @@ final class IPadTests: XCTestCase {
     private func element(_ id: String, timeout: TimeInterval = 3) -> XCUIElement? {
         let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
         return e.waitForExistence(timeout: timeout) ? e : nil
+    }
+
+    /// The cross on a waiting row asks before anything shared is thrown away.
+    private func removeWaiting(_ row: XCUIElement, picture: String) {
+        let cross = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.remove.'")).firstMatch
+        XCTAssertTrue(cross.waitForExistence(timeout: 5), "no way to remove a waiting row")
+        cross.tap()
+        let sure = app.buttons["Remove"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: 3), "removed without asking")
+        XCTAssertTrue(row.exists, "gone before it was confirmed")
+        snap(picture)
+        sure.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 3), "the row stayed after Remove")
     }
 
     private func snap(_ name: String) {

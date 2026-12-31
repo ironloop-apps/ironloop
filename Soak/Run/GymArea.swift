@@ -284,7 +284,9 @@ final class GymArea: Area {
         }
         let ids = sessions(d).flatMap { $0.sets.map(\.id) }
         stage.check("gym.twice", Set(ids).count == ids.count, "No set is there twice", expected: "once", got: "twice")
-        // What this device ticked itself is there.
+        // What this device ticked itself is there. With only half of the news in, a workout put away elsewhere is out of
+        // sight until the rest is in.
+        guard !d.halfway else { return }
         for (id, t) in truth where !t.discarded && !t.unsure && t.by == [d.isPad] {
             guard let s = sessions(d).first(where: { $0.id == id }) else {
                 rule(id, "gym.lost", t.ticked.isEmpty, "A workout with ticked sets is never lost", expected: "\(t.ticked.count) sets", got: "the workout is gone")

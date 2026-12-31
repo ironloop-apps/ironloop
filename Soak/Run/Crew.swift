@@ -161,11 +161,11 @@ struct Crew {
     /// ends soon after the run would; then the shortest one so far is told.
     private func crash(_ found: UInt64, stuck: Bool, until: Double) -> Suspect? {
         let errors = work.appendingPathComponent("try.err"), lines = work.appendingPathComponent("try.out")
-        func ends(_ s: Situation) -> Bool {
+        func ends(_ s: Situation, within: Double? = nil) -> Bool {
             guard let text = (try? JSONEncoder().encode(s)).map({ String(decoding: $0, as: UTF8.self) }),
                   let p = try? Self.start([Worker.tryCommand, "--situation", text, "--out", work.appendingPathComponent("try.files").path], errors: errors, output: lines) else { return false }
             // One that hangs shows it within seconds.
-            let limit = Self.clock() + (stuck ? 5 : 20)
+            let limit = Self.clock() + (within ?? (stuck ? 5 : 20))
             while p.isRunning, Self.clock() < limit { usleep(5000) }
             if p.isRunning { kill(p.processIdentifier, SIGKILL) }
             p.waitUntilExit()
@@ -185,6 +185,9 @@ struct Crew {
             if size == 1 { break }
             size /= 2
         }
+        // In 5 s it may only have been slow: what is told must hang for as long as the worker that found it.
+        let original = Search.situation(found)
+        if stuck, best.steps.count < original.steps.count, !ends(best, within: 60) { best = original }
         _ = ends(best)
         let why = (try? String(contentsOf: errors, encoding: .utf8))?.split(separator: "\n").first { $0.contains("Fatal error") }.map(String.init)
         let area = Search.areas[best.area], needs = Search.needs(best)

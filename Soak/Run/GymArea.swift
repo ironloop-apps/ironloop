@@ -299,6 +299,12 @@ final class GymArea: Area {
 
     func checkEnd() -> [String: String] {
         var out: [String: String] = [:]
+        // Always, also where it isn't sure any more which ticks came through.
+        for d in stage.devices {
+            let hidden = d.context.rows(WorkoutSession.self).filter { $0.putAwayAt != nil && $0.sets.contains(where: \.done) }
+            stage.check("gym.hidden", hidden.isEmpty, "Once both devices have synced, no workout with ticked sets is out of sight",
+                        expected: "none", got: "\(hidden.count) on the \(d.isPad ? "iPad" : "iPhone")")
+        }
         for (id, t) in truth.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             let a = sessions(stage.phone).filter { $0.id == id }, b = sessions(stage.pad).filter { $0.id == id }
             rule(id, "gym.same", a.count == b.count && a.first.map(ticked) == b.first.map(ticked) && a.first?.finishedAt == b.first?.finishedAt, "Once both devices have synced they have the same workouts",

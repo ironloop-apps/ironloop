@@ -1,7 +1,7 @@
 import XCTest
 
-/// Two things that went wrong behind the screen: an ended course switched back on, and a meal deleted while its
-/// page was still showing. Same sample data as the tours.
+/// Things that went wrong behind the screen: an ended course switched back on, and a meal or an exercise deleted
+/// while its page was still showing. Same sample data as the tours.
 final class EditAndDeleteTests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -62,5 +62,34 @@ final class EditAndDeleteTests: XCTestCase {
         app.buttons["Delete"].firstMatch.tap()
         XCTAssertTrue(app.buttons["meals.add"].waitForExistence(timeout: 5), "the page did not go away")
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "meal.item.Masala dosa and coffee").firstMatch.waitForExistence(timeout: 3), "the meal is still listed")
+    }
+
+    /// Your own exercise deleted from its guide while the sheet with its sets is open behind it: the sheet goes too.
+    func testDeletingAnExerciseClosesTheSheetWithItsSets() {
+        tap("home.gym")
+        tap("gym.plan")
+        tap("plan.day.0")
+        tap("day.add")
+        tap("library.new")
+        guard let name = element("custom.name") else { return XCTFail("no form for a new exercise") }
+        name.tap()
+        name.typeText("Test carry")
+        tap("custom.save")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'day.slot.' AND label CONTAINS 'Test carry'")).firstMatch
+        for _ in 0..<5 where !row.exists { _ = row.waitForExistence(timeout: 2); if !row.exists { app.swipeUp() } }
+        XCTAssertTrue(row.exists, "the new exercise isn't in the day")
+        row.tap()
+        tap("slot.photo")
+        let delete = app.buttons["Delete exercise"]
+        for _ in 0..<5 where !(delete.exists && delete.isHittable) { app.swipeUp() }
+        delete.tap()
+        let sure = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: 4), "no question before deleting")
+        sure.tap()
+        XCTAssertTrue(element("slot.sets", timeout: 1) == nil || app.descendants(matching: .any).matching(identifier: "slot.sets").firstMatch.waitForNonExistence(timeout: 5),
+                      "the sheet of a deleted exercise stayed open")
+        XCTAssertTrue(app.textFields["day.name"].waitForExistence(timeout: 5) || element("day.add") != nil, "not back on the day")
+        XCTAssertFalse(row.exists, "the deleted exercise is still in the day")
+        XCTAssertEqual(app.state, .runningForeground)
     }
 }

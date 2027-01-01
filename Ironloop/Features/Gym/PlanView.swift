@@ -306,62 +306,76 @@ struct SlotEditSheet: View {
     private var ex: Exercise? { ExerciseLibrary.exercise(slot.exerciseID) }
     private var unit: String { ex?.measure.unit ?? "reps" }
     private var step: Int { ex?.measure == .seconds ? 5 : 1 }
-    @State private var showGuide = false
+    @State private var guide: Exercise?
     @State private var saving = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                if let ex {
-                    // The movement itself, big enough to recognise; tap for the full form guide.
-                    Section {
-                        Button { showGuide = true } label: {
-                            ExerciseMotion(exercise: ex)
+            Group {
+                if context.still(slot) != nil {
+                    form
+                } else {
+                    Color.clear
+                        .onAppear {
+                            if guide == nil { dismiss() }
                         }
-                        .buttonStyle(.plain)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                        .accessibilityIdentifier("slot.photo")
-                    }
-                }
-                Section {
-                    Stepper("Sets: \(slot.sets)", value: $slot.sets, in: 1...10)
-                        .accessibilityIdentifier("slot.sets")
-                    Stepper("From \(slot.low) \(unit)", value: Binding(get: { slot.low }, set: { slot.low = $0; if slot.high < $0 { slot.high = $0 } }),
-                            in: 1...600, step: step)
-                    Stepper("Up to \(slot.high) \(unit)", value: Binding(get: { slot.high }, set: { slot.high = max($0, slot.low) }),
-                            in: 1...600, step: step)
-                } footer: {
-                    Text(ex?.measure == .weightReps
-                         ? "Ironloop adds \(unit) inside this range first, then raises the weight once you hit the top on every set."
-                         : "Ironloop adds \(unit) inside this range as you get stronger.")
-                }
-                Section {
-                    Picker("Rest after each set", selection: $slot.restSeconds) {
-                        ForEach(RestFormat.choices, id: \.self) { Text(RestFormat.short($0)).tag($0) }
-                    }
                 }
             }
-            .navigationTitle(ex?.name ?? "Exercise")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(isPresented: $showGuide) {
-                if let ex { ExerciseDetailView(exercise: ex) }
+            .navigationDestination(item: $guide) { ExerciseDetailView(exercise: $0) }
+        }
+        .tint(Module.gym.tint)
+        .onChange(of: guide) {
+            if guide == nil, context.still(slot) == nil { dismiss() }
+        }
+    }
+
+    private var form: some View {
+        Form {
+            if let ex {
+                // The movement itself, big enough to recognise; tap for the full form guide.
+                Section {
+                    Button { guide = ex } label: {
+                        ExerciseMotion(exercise: ex)
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .accessibilityIdentifier("slot.photo")
+                }
             }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { save() }
-                        .fontWeight(.semibold)
-                        .shortcut(.save, when: !showGuide)
+            Section {
+                Stepper("Sets: \(slot.sets)", value: $slot.sets, in: 1...10)
+                    .accessibilityIdentifier("slot.sets")
+                Stepper("From \(slot.low) \(unit)", value: Binding(get: { slot.low }, set: { slot.low = $0; if slot.high < $0 { slot.high = $0 } }),
+                        in: 1...600, step: step)
+                Stepper("Up to \(slot.high) \(unit)", value: Binding(get: { slot.high }, set: { slot.high = max($0, slot.low) }),
+                        in: 1...600, step: step)
+            } footer: {
+                Text(ex?.measure == .weightReps
+                     ? "Ironloop adds \(unit) inside this range first, then raises the weight once you hit the top on every set."
+                     : "Ironloop adds \(unit) inside this range as you get stronger.")
+            }
+            Section {
+                Picker("Rest after each set", selection: $slot.restSeconds) {
+                    ForEach(RestFormat.choices, id: \.self) { Text(RestFormat.short($0)).tag($0) }
                 }
             }
         }
-        .tint(Module.gym.tint)
+        .navigationTitle(ex?.name ?? "Exercise")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { save() }
+                    .fontWeight(.semibold)
+                    .shortcut(.save, when: guide == nil)
+            }
+        }
     }
 
     private func save() {
         guard !saving else { return }
         saving = true
-        try? context.save()
+        if context.still(slot) != nil { try? context.save() }
         dismiss()
     }
 }

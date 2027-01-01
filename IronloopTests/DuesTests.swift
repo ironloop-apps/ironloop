@@ -249,3 +249,23 @@ final class DuesTests: XCTestCase {
         }
     }
 }
+
+extension DuesTests {
+    func testNewMonthlyBillAfterDueDayStartsNextMonth() {
+        let cal = Calendar(identifier: .gregorian)
+        func day(_ y: Int, _ m: Int, _ d: Int) -> Date { cal.date(from: DateComponents(year: y, month: m, day: d))! }
+
+        let bill = DueRule(kind: .bill, dueDay: 5, date: day(2026, 3, 10), repeatRule: .monthly, since: day(2026, 3, 10))
+        let added = bill.current(now: day(2026, 3, 10), paidFor: nil, calendar: cal)
+        XCTAssertEqual(added.due, day(2026, 4, 5))
+        XCTAssertEqual(added.status, .later(days: 26))
+
+        let nextMonth = bill.current(now: day(2026, 4, 1), paidFor: nil, calendar: cal)
+        XCTAssertEqual(nextMonth.due, day(2026, 4, 5))
+        XCTAssertEqual(nextMonth.status, .dueSoon(days: 4))
+
+        let afterFirstDue = bill.current(now: day(2026, 4, 8), paidFor: nil, calendar: cal)
+        XCTAssertEqual(afterFirstDue.due, day(2026, 4, 5))
+        XCTAssertEqual(afterFirstDue.status, .overdue(days: 3))
+    }
+}

@@ -90,7 +90,9 @@ struct DueRule: Hashable {
                 let tracked = paid != nil || occurrence(before: last, calendar: calendar) < added
                 if last >= added, tracked, !isPaid(last, by: paid, calendar: calendar) { return last }
             }
-            if thisMonth >= today || !isPaid(thisMonth, by: paid, calendar: calendar) { return thisMonth }
+            // A bill added after this month's day starts with next month's: nobody was asked to pay this one.
+            let counts = since.map { thisMonth >= calendar.startOfDay(for: $0) } ?? true
+            if thisMonth >= today || (counts && !isPaid(thisMonth, by: paid, calendar: calendar)) { return thisMonth }
             let next = calendar.date(byAdding: .month, value: 1, to: today)!
             return Self.day(dueDay, inMonthOf: next, calendar: calendar)
         case .warranty:

@@ -112,8 +112,8 @@ final class IPadTests: XCTestCase {
 
     /// The magazine: turning the iPad keeps the paragraph, also the one it is reopened at.
     func testMagazine() {
-        XCTAssertNotNil(element("sidebar.magazine", timeout: 8), "no magazine in the sidebar")
-        element("sidebar.magazine")?.tap()
+        XCTAssertNotNil(element("sidebar.gym", timeout: 8), "no sidebar on iPad")
+        sidebar("sidebar.magazine")
         XCTAssertNotNil(element("magazine.current", timeout: 5))
         snap("ipad-m1-shelf-landscape")
         XCUIDevice.shared.orientation = .portrait

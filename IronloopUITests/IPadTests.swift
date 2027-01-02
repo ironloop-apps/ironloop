@@ -137,6 +137,19 @@ final class IPadTests: XCTestCase {
         snap("ipad-m6-shelf-started")
     }
 
+    func testFollow() {
+        XCTAssertNotNil(element("sidebar.gym", timeout: 8), "no sidebar on iPad")
+        sidebar("sidebar.follow")
+        XCTAssertNotNil(element("follow.ferry", timeout: 5))
+        snap("ipad-fo1-list-landscape")
+        element("follow.ferry")?.tap()
+        XCTAssertNotNil(element("follow.read", timeout: 5))
+        snap("ipad-fo2-subject-landscape")
+        app.buttons.matching(identifier: "follow.line").firstMatch.tap()
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-fo3-subject-portrait")
+    }
+
     private func topParagraph() -> Int {
         let screen = app.windows.firstMatch.frame
         for t in app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Paragraph '")).allElementsBoundByIndex

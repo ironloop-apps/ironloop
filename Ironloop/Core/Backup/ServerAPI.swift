@@ -108,6 +108,21 @@ enum ServerAPI {
         _ = try await plain("v1/magazine/\(id)/place", method: "PUT", body: JSONEncoder().encode(p))
     }
 
+    static func followed() async throws -> [FollowedSubject] {
+        struct Body: Decodable { let subjects: [FollowedSubject]? }
+        return try JSONDecoder().decode(Body.self, from: try await plain("v1/follow")).subjects ?? []
+    }
+
+    static func follow(_ name: String) async throws -> FollowedSubject {
+        try JSONDecoder().decode(FollowedSubject.self, from: try await plain("v1/follow", method: "POST", body: JSONEncoder().encode(["name": name])))
+    }
+
+    static func unfollow(_ id: String) async throws { _ = try await plain("v1/follow/\(id)", method: "DELETE") }
+
+    static func followRead(_ id: String, upTo: String) async throws {
+        _ = try await plain("v1/follow/\(id)/read", method: "POST", body: JSONEncoder().encode(["upTo": upTo]))
+    }
+
     /// A question the server answers by itself, without an AI.
     private static func plain(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
         guard var req = ServerConfig.request(path, method: method) else { throw Failure.notConfigured }

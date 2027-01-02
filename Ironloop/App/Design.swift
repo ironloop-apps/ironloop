@@ -3,7 +3,7 @@ import UIKit
 
 /// Every module the app can show on Home. Only `isLive` modules appear.
 enum Module: String, CaseIterable, Identifiable, Hashable {
-    case gym, body, habits, meds, health, medCabinet, emergency, dues, meals, recipes, homeCabinet, magazine, week, vault, countdowns, goals, air
+    case gym, body, habits, meds, health, medCabinet, emergency, dues, meals, recipes, homeCabinet, magazine, follow, week, vault, countdowns, goals, air
 
     var id: String { rawValue }
 
@@ -26,6 +26,7 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .meals: "Meals"
         case .week: "Check-in"
         case .magazine: "Magazine"
+        case .follow: "Follow"
         }
     }
 
@@ -35,7 +36,7 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .gym, .body, .habits: .fitness
         case .dues: .money
         case .homeCabinet, .recipes, .meals: .home
-        case .magazine: .reading
+        case .magazine, .follow: .reading
         case .week, .vault, .countdowns, .goals, .air: .personal
         }
     }
@@ -59,6 +60,7 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .meals: "fork.knife"
         case .week: "calendar.badge.checkmark"
         case .magazine: "magazine.fill"
+        case .follow: "newspaper.fill"
         }
     }
 
@@ -81,11 +83,12 @@ enum Module: String, CaseIterable, Identifiable, Hashable {
         case .meals: Color(red: 0.36, green: 0.62, blue: 0.2)
         case .week: Color(red: 0.5, green: 0.42, blue: 0.74)
         case .magazine: Color(red: 0.72, green: 0.24, blue: 0.32)
+        case .follow: Color(red: 0.14, green: 0.45, blue: 0.5)
         }
     }
 
     /// Modules that are built. Others stay hidden so Home never shows placeholders.
-    var isLive: Bool { [.gym, .body, .habits, .meds, .health, .medCabinet, .homeCabinet, .meals, .recipes, .dues, .countdowns, .emergency, .goals, .air, .vault, .week, .magazine].contains(self) }
+    var isLive: Bool { [.gym, .body, .habits, .meds, .health, .medCabinet, .homeCabinet, .meals, .recipes, .dues, .countdowns, .emergency, .goals, .air, .vault, .week, .magazine, .follow].contains(self) }
 
     static var live: [Module] { allCases.filter(\.isLive) }
 

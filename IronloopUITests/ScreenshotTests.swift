@@ -536,6 +536,40 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// Follow: what is new, where a line is from, read and quiet again, a new subject, and leaving one.
+    func testFollowTour() {
+        tap("home.follow")
+        XCTAssertNotNil(element("follow.ferry", timeout: 5), "no followed subject")
+        snap("fo1-list")
+        tap("follow.ferry")
+        XCTAssertNotNil(element("follow.read", timeout: 5), "what is new isn't shown as new")
+        snap("fo2-subject")
+        app.buttons.matching(identifier: "follow.line").firstMatch.tap()
+        XCTAssertNotNil(element("follow.source", timeout: 3), "no source under the line")
+        snap("fo3-source")
+        tap("follow.read")
+        XCTAssertTrue(app.buttons["follow.read"].waitForNonExistence(timeout: 3))
+        for _ in 0..<4 { app.swipeUp() }
+        snap("fo4-read-end")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap("follow.add")
+        XCTAssertNotNil(element("follow.name", timeout: 3))
+        XCTAssertFalse(app.buttons["follow.save"].isEnabled)
+        app.typeText("The bridge over the river")
+        snap("fo5-add")
+        tap("follow.save")
+        XCTAssertNotNil(element("follow.new", timeout: 4), "the new subject isn't in the list")
+        snap("fo6-list-after")
+        tap("follow.new")
+        tap("follow.more")
+        app.buttons["Stop following"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3), "gone without asking")
+        snap("fo7-stop")
+        app.alerts.buttons["Stop following"].tap()
+        XCTAssertNotNil(element("follow.clock", timeout: 4))
+        XCTAssertNil(element("follow.new", timeout: 1), "it is still followed")
+    }
+
     func testMagazineTour() {
         tap("home.magazine")
         XCTAssertNotNil(element("magazine.current", timeout: 5), "no issue on the shelf")

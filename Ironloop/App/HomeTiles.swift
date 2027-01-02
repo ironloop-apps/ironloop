@@ -33,6 +33,7 @@ struct HomeTile: View {
         case .meals: MealsTile(look: look, seen: seen)
         case .week: WeekTile(look: look, seen: seen)
         case .magazine: MagazineTile(look: look, seen: seen)
+        case .follow: FollowTile(look: look, seen: seen)
         case .recipes: RecipesTile(look: look)
         }
     }
@@ -174,6 +175,17 @@ private struct MagazineTile: View {
 
     var body: some View {
         look(TileStatus(stringLiteral: MagazineShelf.status(store.issues, now: seen)))
+            .task(id: seen) { await store.refreshIfOld() }
+    }
+}
+
+private struct FollowTile: View {
+    let look: HomeTile.Look
+    let seen: Date
+    @ObservedObject private var store = FollowStore.shared
+
+    var body: some View {
+        look(TileStatus(stringLiteral: FollowLogic.status(store.subjects)))
             .task(id: seen) { await store.refreshIfOld() }
     }
 }

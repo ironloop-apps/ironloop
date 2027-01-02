@@ -60,7 +60,7 @@ struct MagazineView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 20) {
-                cover.frame(maxWidth: 420).frame(maxWidth: .infinity)
+                cover.frame(maxWidth: 420)
                 about(issue)
             }
         }

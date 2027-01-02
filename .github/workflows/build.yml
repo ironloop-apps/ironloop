@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -20,6 +21,20 @@ jobs:
     timeout-minutes: 120  # the gym tour sometimes stalls and takes 45 minutes instead of 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # A release is pushed from a test branch where this very code passed: it isn't tested all over again.
+      - name: Tested already?
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed() { [ "$(gh run list -R "$GITHUB_REPOSITORY" -w build.yml --commit "$1" -s success --json headBranch --jq '[.[] | select(.headBranch | startswith("test/"))] | length')" -gt 0 ]; }
+          before=$(git rev-parse HEAD^)
+          if passed "$GITHUB_SHA"; then echo "TESTED=$GITHUB_SHA" >> "$GITHUB_ENV"
+          elif [ -z "$(git diff --name-only HEAD^ HEAD | grep -v '^\.github/')" ] && passed "$before"; then echo "TESTED=$before" >> "$GITHUB_ENV"
+          fi
 
       # Build numbers count releases, not CI runs: failed or cancelled runs never use one up.
       - name: Next build number
@@ -48,6 +63,7 @@ jobs:
           echo "ipad=$(scripts/pick-sim.sh ipad)" >> "$GITHUB_OUTPUT"
 
       - name: Test (unit + UI screenshots)
+        if: env.TESTED == ''
         run: |
           set -o pipefail
           mkdir -p build
@@ -61,6 +77,7 @@ jobs:
           grep -E "Executed|passed|failed" build/test.log | tail -n 30
 
       - name: Test iPad layout
+        if: env.TESTED == ''
         run: |
           # One simulator at a time: free the iPhone, then let the iPad finish booting first.
           xcrun simctl shutdown "${{ steps.sim.outputs.udid }}" || true
@@ -85,13 +102,13 @@ jobs:
           exit 1
 
       - name: Export screenshots
-        if: always()
+        if: always() && env.TESTED == ''
         run: |
           scripts/export-shots.sh build/Test.xcresult build/shots
           scripts/export-shots.sh build/TestPad.xcresult build/shots-ipad
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.TESTED == ''
         with:
           name: screenshots-${{ github.run_number }}
           path: |

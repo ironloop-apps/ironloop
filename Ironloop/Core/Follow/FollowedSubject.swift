@@ -14,6 +14,8 @@ struct FollowedSubject: Codable, Identifiable, Equatable {
         var when: String?
         var quote: String
         var source: Source
+        /// The same fact in a list that changed.
+        var key: String { text + "\n" + quote }
     }
 
     struct Update: Codable, Equatable {

@@ -166,10 +166,13 @@ final class MagazinePager: NSObject, ObservableObject, WKNavigationDelegate {
         return .cancel
     }
 
+    /// How much of the page the camera and the clock lie over: what is under them isn't where one reads.
+    private var covered: Double { Double(web.safeAreaInsets.top) }
+
     private func go(to place: String) async {
         let p = place.split(separator: ":").compactMap { Double($0) }
-        let js = Self.parts + "await document.fonts.ready; const e=all[n]; if(e){const r=e.getBoundingClientRect(); window.scrollTo(0,r.top+window.scrollY+f*r.height)}"
-        _ = try? await web.callAsyncJavaScript(p.count == 2 ? js : "await document.fonts.ready", arguments: ["n": p.first ?? 0, "f": p.last ?? 0], contentWorld: .defaultClient)
+        let js = Self.parts + "await document.fonts.ready; const e=all[n]; if(e){const r=e.getBoundingClientRect(); window.scrollTo(0,r.top+window.scrollY+f*r.height-t)}"
+        _ = try? await web.callAsyncJavaScript(p.count == 2 ? js : "await document.fonts.ready", arguments: ["n": p.first ?? 0, "f": p.last ?? 0, "t": covered], contentWorld: .defaultClient)
     }
 
     private func turned() {
@@ -203,8 +206,9 @@ final class MagazinePager: NSObject, ObservableObject, WKNavigationDelegate {
         }
         if bars ? y < lastY || y > lastY + 12 : y > lastY || y < lastY - 30 { lastY = y }
         later?.cancel()
+        // Soon, as the iPad may be turned right after: then the place has to be known.
         later = Task {
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
             await note()
         }
@@ -224,8 +228,8 @@ final class MagazinePager: NSObject, ObservableObject, WKNavigationDelegate {
             keep("", false)
             return
         }
-        let js = Self.parts + "const n=all.findIndex(e=>e.getBoundingClientRect().bottom>1); if(n<0)return ''; const r=all[n].getBoundingClientRect(); return n+':'+Math.max(0,-r.top/Math.max(1,r.height)).toFixed(3)"
-        guard let at = try? await web.callAsyncJavaScript(js, arguments: [:], contentWorld: .defaultClient) as? String, !at.isEmpty else { return }
+        let js = Self.parts + "const n=all.findIndex(e=>e.getBoundingClientRect().bottom>t+1); if(n<0)return ''; const r=all[n].getBoundingClientRect(); return n+':'+Math.max(0,(t-r.top)/Math.max(1,r.height)).toFixed(3)"
+        guard let at = try? await web.callAsyncJavaScript(js, arguments: ["t": covered], contentWorld: .defaultClient) as? String, !at.isEmpty else { return }
         place = at
         keep(at, false)
     }

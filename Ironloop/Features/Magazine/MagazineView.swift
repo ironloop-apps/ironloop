@@ -44,7 +44,7 @@ struct MagazineView: View {
         .navigationTitle("Magazine")
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await store.refresh() }
-        .task { await store.refreshIfOld() }
+        .task(id: DayClock.shared.now) { await store.refreshIfOld() }
         .fullScreenCover(item: $open) { MagazineReader(issue: $0) }
     }
 
@@ -68,7 +68,7 @@ struct MagazineView: View {
 
     private func about(_ issue: MagazineIssue) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if wide {
+            if wide || typeSize.isAccessibilitySize {
                 Text(issue.title).font(.system(.largeTitle, design: .serif, weight: .semibold))
                 Text(issue.deck).font(.system(.title3, design: .serif)).foregroundStyle(.secondary)
             }
@@ -155,7 +155,7 @@ struct MagazineCover: View {
             .clipShape(RoundedRectangle(cornerRadius: large ? 14 : 9, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: large ? 14 : 6, y: large ? 8 : 3)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("No. \(issue.number), \(issue.title)")
+            .accessibilityLabel("No. \(issue.number), \(issue.title)" + (large ? ". \(issue.deck)" : ""))
     }
 }
 

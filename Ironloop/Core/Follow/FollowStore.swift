@@ -19,6 +19,7 @@ final class FollowStore: ObservableObject {
     private var kept = Kept()
     /// A change made here makes every list asked for before it out of date.
     private var change = 0
+    private var running: Task<Void, Never>?
     private let file = URL.applicationSupportDirectory.appending(path: "follow.json")
     private let testing = ProcessInfo.processInfo.arguments.contains("-uiTesting")
 
@@ -43,25 +44,40 @@ final class FollowStore: ObservableObject {
     var busy: Bool { subjects.contains { $0.checking || $0.starting } }
 
     func refreshIfOld() async {
-        guard Date.now.timeIntervalSince(kept.fetched ?? .distantPast) > 20 * 60 else { return }
+        guard Date.now.timeIntervalSince(kept.fetched ?? .distantPast) > 20 * 60 else {
+            // Read without a connection: told as soon as there is one.
+            if !kept.read.isEmpty, !testing { await send() }
+            return
+        }
         await refresh()
     }
 
+    /// It goes on when the page that asked is left, and whoever asks meanwhile waits for the same answer.
     func refresh() async {
-        guard !testing, !loading else { return }
+        if let running { return await running.value }
+        let task = Task { await load() }
+        running = task
+        await task.value
+        running = nil
+    }
+
+    private func load() async {
+        guard !testing else { return }
         loading = true
         defer { loading = false }
         await send()
-        let asked = change
         do {
-            let list = try await ServerAPI.followed()
-            guard asked == change else { return }
+            var asked = change, list = try await ServerAPI.followed()
+            if asked != change {
+                asked = change
+                list = try await ServerAPI.followed()
+                guard asked == change else { return }
+            }
             kept.subjects = list
             kept.fetched = .now
             problem = nil
             show()
             save()
-        } catch is CancellationError {
         } catch {
             problem = error.localizedDescription
         }
@@ -70,6 +86,7 @@ final class FollowStore: ObservableObject {
     private func send() async {
         for (id, at) in kept.read {
             do { try await ServerAPI.followRead(id, upTo: at) } catch ServerAPI.Failure.notThere {} catch { return }
+            change += 1
             if let n = kept.subjects.firstIndex(where: { $0.id == id }) { kept.subjects[n].read = at }
             if kept.read[id] == at { kept.read[id] = nil }
             save()

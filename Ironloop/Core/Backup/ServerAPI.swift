@@ -130,7 +130,11 @@ enum ServerAPI {
         req.httpBody = body
         if body != nil { req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let data: Data, resp: URLResponse
-        do { (data, resp) = try await URLSession.shared.data(for: req) } catch { throw Failure.unreachable }
+        do { (data, resp) = try await URLSession.shared.data(for: req) } catch {
+            // Leaving the page isn't a lost connection.
+            try Task.checkCancellation()
+            throw Failure.unreachable
+        }
         switch (resp as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200..<300: return data
         case 401, 429: throw Failure.badToken

@@ -37,7 +37,7 @@ struct FollowView: View {
             }
         }
         .refreshable { await store.refresh() }
-        .task { await store.refreshIfOld() }
+        .task(id: DayClock.shared.now) { await store.refreshIfOld() }
         // A new subject is ready after a few minutes: shown then without a pull.
         .task(id: store.busy) {
             while !Task.isCancelled, store.busy {
@@ -141,6 +141,7 @@ struct FollowSubjectView: View {
             }
         }
         .refreshable { await store.refresh() }
+        .task(id: DayClock.shared.now) { await store.refreshIfOld() }
         .stopFollowing($leaving, refused: $refused) { dismiss() }
         .sheet(item: $page) { p in SafariPage(url: p.url).ignoresSafeArea() }
     }
@@ -199,7 +200,7 @@ struct FollowSubjectView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(title).font(.headline).foregroundStyle(accent ? Module.follow.tint : .primary)
                 VStack(spacing: 0) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                    ForEach(Array(lines.enumerated()), id: \.element.key) { i, line in
                         FollowLineView(line: line) { page = $0 }
                         if i < lines.count - 1 { Divider().padding(.leading, 18) }
                     }
@@ -222,7 +223,7 @@ private struct FollowLineView: View {
     @State private var shown = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.snappy) { shown.toggle() } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -233,24 +234,28 @@ private struct FollowLineView: View {
                     Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(shown ? 180 : 0)).accessibilityHidden(true)
                 }
+                .padding(18)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityHint(shown ? "Hides where this is from" : "Shows where this is from")
             .accessibilityIdentifier("follow.line")
             if shown {
-                Text("“\(line.quote)”").font(.system(.callout, design: .serif)).italic().foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                if let url = URL(string: line.source.url), ["http", "https"].contains(url.scheme?.lowercased()) {
-                    Button { open(FollowPage(url: url)) } label: {
-                        Label(where_, systemImage: "safari").font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("“\(line.quote)”").font(.system(.callout, design: .serif)).italic().foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    if let url = URL(string: line.source.url), ["http", "https"].contains(url.scheme?.lowercased()) {
+                        Button { open(FollowPage(url: url)) } label: {
+                            Label(where_, systemImage: "safari").font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                        }
+                        .tint(Module.follow.tint)
+                        .accessibilityIdentifier("follow.source")
                     }
-                    .tint(Module.follow.tint)
-                    .accessibilityIdentifier("follow.source")
                 }
+                .padding([.horizontal, .bottom], 18)
+                .padding(.top, -8)
             }
         }
-        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -286,7 +291,7 @@ private struct FollowAddSheet: View {
             .navigationTitle("Follow a subject")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
                         Button("Follow") { add() }.disabled(words.count < 3).accessibilityIdentifier("follow.save")

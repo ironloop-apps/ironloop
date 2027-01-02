@@ -19,6 +19,9 @@ final class MagazineStore: ObservableObject {
     }
 
     private var kept = Kept()
+    /// A place the server was told of makes every list asked for before it out of date.
+    private var told = 0
+    private var running: Task<Void, Never>?
     private let folder: URL
     private let testing = ProcessInfo.processInfo.arguments.contains("-uiTesting")
 
@@ -49,17 +52,35 @@ final class MagazineStore: ObservableObject {
     }
 
     func refreshIfOld() async {
-        guard Date.now.timeIntervalSince(kept.fetched ?? .distantPast) > 30 * 60 else { return }
+        guard Date.now.timeIntervalSince(kept.fetched ?? .distantPast) > 30 * 60 else {
+            // Read without a connection: told as soon as there is one.
+            if !kept.waiting.isEmpty { await send() }
+            return
+        }
         await refresh()
     }
 
+    /// It goes on when the page that asked is left, and whoever asks meanwhile waits for the same answer.
     func refresh() async {
-        guard !testing, !loading else { return }
+        if let running { return await running.value }
+        let task = Task { await load() }
+        running = task
+        await task.value
+        running = nil
+    }
+
+    private func load() async {
+        guard !testing else { return }
         loading = true
         defer { loading = false }
         await send()
         do {
-            let list = try await ServerAPI.magazine()
+            var asked = told, list = try await ServerAPI.magazine()
+            if asked != told {
+                asked = told
+                list = try await ServerAPI.magazine()
+                guard asked == told else { return }
+            }
             kept.issues = list
             kept.fetched = .now
             issues = MagazineShelf.merge(list, waiting: kept.waiting)
@@ -111,7 +132,9 @@ final class MagazineStore: ObservableObject {
     func send() async {
         guard !testing else { return }
         for (id, p) in kept.waiting {
-            guard (try? await ServerAPI.keepMagazine(id, p)) != nil else { return }
+            // An issue taken off the shelf must not hold up the others.
+            do { try await ServerAPI.keepMagazine(id, p) } catch ServerAPI.Failure.notThere {} catch { return }
+            told += 1
             // Read on meanwhile: that is still to be told.
             if kept.waiting[id] == p { kept.waiting[id] = nil }
             if let n = kept.issues.firstIndex(where: { $0.id == id }) {

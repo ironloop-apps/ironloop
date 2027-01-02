@@ -323,6 +323,10 @@ struct ExerciseDetailView: View {
         if let slots = try? context.fetch(FetchDescriptor<DaySlot>(predicate: #Predicate { $0.exerciseID == id })) {
             slots.forEach(context.delete)
         }
+        // A workout still going would keep its sets to do, under a card it no longer shows.
+        if let open = try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.finishedAt == nil })) {
+            for session in open { session.sets(for: id).filter { !$0.done }.forEach(context.delete) }
+        }
         context.delete(own)
         try? context.save()
         dismiss()

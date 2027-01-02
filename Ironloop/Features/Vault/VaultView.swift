@@ -787,6 +787,8 @@ struct VaultEditView: View {
     @State private var kind: VaultEntry.Kind = .document
     @State private var title = ""
     @State private var fields: [String: String] = [:]
+    /// A card's is typed as MM/YY, a document's picked as a day: each type has its own, there again when it is gone back to.
+    @State private var expiries: [VaultEntry.Kind: String] = [:]
     @State private var files: [UUID] = []
     @State private var picks: [PhotosPickerItem] = []
     @State private var scanning = false
@@ -920,6 +922,11 @@ struct VaultEditView: View {
                 .modifier(CoveredWhileAway())
             }
             .interactiveDismissDisabled(isChanged)
+            .onChange(of: kind) { was, now in
+                guard entry == nil else { return }
+                expiries[was] = fields["expiry"]
+                fields["expiry"] = expiries[now]
+            }
             .onChange(of: picks) { _, items in
                 guard !items.isEmpty else { return }
                 loadingPhotos += items.count
@@ -980,7 +987,8 @@ struct VaultEditView: View {
         var e = entry ?? VaultEntry(kind: kind, title: title)
         e.kind = kind
         e.title = title.trimmingCharacters(in: .whitespaces)
-        e.fields = fields.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        // Of a new one, only what its form shows: typed for a card and then made a note, a security code isn't kept unseen.
+        e.fields = fields.filter { (entry != nil || kind.fields.contains($0.key)) && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
         e.files = files
         guard store.save(e, tier: tier) else {
             saving = false

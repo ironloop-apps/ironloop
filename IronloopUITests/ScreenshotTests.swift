@@ -542,6 +542,37 @@ final class ScreenshotTests: XCTestCase {
         snap("90-air")
     }
 
+    /// Another type chosen halfway: a card's expiry and security code aren't kept with what is saved.
+    func testVaultTypeSwitched() {
+        tap("home.vault")
+        tap("vault.unlock")
+        tap("vault.add")
+        if !app.segmentedControls.buttons["Card"].waitForExistence(timeout: 2) { press("Add to vault") }
+        app.segmentedControls.buttons["Card"].tap()
+        let typed = ["Expiry (MM/YY)": "12/27", "CVV (optional)": "999"]
+        for (name, text) in typed {
+            app.textFields[name].tap()
+            app.textFields[name].typeText(text)
+        }
+        app.segmentedControls.buttons["Document"].tap()
+        let toggle = app.switches["Has an expiry date"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 3))
+        XCTAssertEqual(toggle.value as? String, "0", "a document has no expiry until one is picked")
+        snap("97b-vault-switched")
+        // Gone back to, what was typed is still there.
+        app.segmentedControls.buttons["Card"].tap()
+        XCTAssertEqual(app.textFields["Expiry (MM/YY)"].value as? String, "12/27")
+        app.segmentedControls.buttons["Secure note"].tap()
+        app.textFields["vault.title"].tap()
+        app.textFields["vault.title"].typeText("Gate code")
+        press("Save")
+        XCTAssertTrue(app.staticTexts["Gate code"].firstMatch.waitForExistence(timeout: 5))
+        app.staticTexts["Gate code"].firstMatch.tap()
+        sleep(1)
+        snap("97c-vault-note")
+        XCTAssertFalse(app.staticTexts["CVV"].exists || app.staticTexts["Expiry"].exists, "a card's details were kept with a note")
+    }
+
     func testVaultTour() {
         tap("home.vault")
         snap("95-vault-locked")

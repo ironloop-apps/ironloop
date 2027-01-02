@@ -334,3 +334,34 @@ final class SayDoerTests: XCTestCase {
         XCTAssertEqual(SayPlan.rows(SayRead(entries: entries), SaySource.facts(saying, context: c))[0].state, .nothing)
     }
 }
+
+extension SayDoerTests {
+    /// Either row of "squats and 20 minutes on the treadmill" taken back: the other is as if said alone.
+    func testUndoingOneOfTwoRestoresStartAndName() throws {
+        for first in [true, false] {
+            let schema = Schema(AppStore.models)
+            let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+            let c = container.mainContext, end = Date()
+            let squats = SayWorkout(exerciseID: "goblet-squat", reps: 10, sets: 3, weight: 16, end: end, duration: 450)
+            let walk = SayWorkout(exerciseID: "db.Walking_Treadmill", reps: 20, km: 1.9, end: end, duration: 1200)
+            guard case .done(let a) = SayDoer.perform(.workout(squats), said: end, context: c),
+                  case .done(let b) = SayDoer.perform(.workout(walk), said: end, beside: [a], context: c) else { return XCTFail() }
+            let s = try XCTUnwrap(try c.fetch(FetchDescriptor<WorkoutSession>()).first)
+            XCTAssertEqual(s.startedAt.timeIntervalSince(end), -1650, accuracy: 0.01)
+            XCTAssertTrue(SayDoer.undo(first ? a : b, context: c))
+            XCTAssertEqual(s.startedAt.timeIntervalSince(end), first ? -1200 : -450, accuracy: 0.01)
+            XCTAssertEqual(s.title, ExerciseLibrary.exercise(first ? "db.Walking_Treadmill" : "goblet-squat")?.name)
+            XCTAssertTrue(s.sets.allSatisfy { ($0.loggedAt ?? .distantPast) >= s.startedAt && ($0.loggedAt ?? .distantFuture) <= end }, "its sets lie within it")
+            // Taken back twice, nothing more moves.
+            _ = SayDoer.undo(first ? a : b, context: c)
+            XCTAssertEqual(s.startedAt.timeIntervalSince(end), first ? -1200 : -450, accuracy: 0.01)
+        }
+    }
+
+    /// A card on file from before `took` is read all the same.
+    func testAnOlderWorkoutRefIsRead() throws {
+        let id = UUID(), set = UUID()
+        let old = #"{"workout":{"_0":"\#(id.uuidString)","exercise":"goblet-squat","sets":["\#(set.uuidString)"]}}"#
+        XCTAssertEqual(try JSONDecoder().decode(SayRef.self, from: Data(old.utf8)), .workout(id, exercise: "goblet-squat", sets: [set], took: nil))
+    }
+}

@@ -171,8 +171,8 @@ enum SayDoer {
                 MedActions.apply(wasSkipped ? .skip : .undo, med: med, scheduled: time, context: context)
             }
             return true
-        case let .workout(id, exercise, sets):
-            return undoWorkout(id, exercise, sets, context)
+        case let .workout(id, exercise, sets, took):
+            return undoWorkout(id, exercise, sets, took, context)
         case let .body(id):
             guard let r = reading(id, context) else { return false }
             context.delete(r)
@@ -230,7 +230,7 @@ enum SayDoer {
             case .skip: return mark?.takenAt == nil && mark?.skipped == true
             case .undo: return mark?.takenAt == nil
             }
-        case let .workout(id, exercise, _): return session(id, context)?.sets.contains { $0.exerciseID == exercise } == true
+        case let .workout(id, exercise, _, _): return session(id, context)?.sets.contains { $0.exerciseID == exercise } == true
         case let .body(id): return reading(id, context) != nil
         case let .habit(id, day): return isTicked(id, day, context)
         case let .bill(id, due):
@@ -286,9 +286,9 @@ enum SayDoer {
         let ids = (0..<max(1, w.sets)).map { nth(record, $0) }
         let since = w.end.addingTimeInterval(-2 * 86_400)
         let near = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.startedAt >= since }))) ?? []
-        if let made = near.first(where: { $0.sets.contains { $0.id == ids[0] } }) { return .done(.workout(made.id, exercise: w.exerciseID, sets: ids)) }
+        if let made = near.first(where: { $0.sets.contains { $0.id == ids[0] } }) { return .done(.workout(made.id, exercise: w.exerciseID, sets: ids, took: w.intoOpen ? nil : w.duration)) }
         let mates = beside.compactMap { ref -> WorkoutSession? in
-            if case let .workout(id, _, _) = ref { return Self.session(id, context) } else { return nil }
+            if case let .workout(id, _, _, _) = ref { return Self.session(id, context) } else { return nil }
         }
         let session: WorkoutSession
         var isNew = false
@@ -334,7 +334,7 @@ enum SayDoer {
         if session.isFinished, let item = HealthWorkouts.item(for: session, days: plan(context), context: context) {
             if isNew { HealthWorkouts.save(item) } else if item != old { HealthWorkouts.replace(item) }
         }
-        return .done(.workout(session.id, exercise: w.exerciseID, sets: added.map(\.id)))
+        return .done(.workout(session.id, exercise: w.exerciseID, sets: added.map(\.id), took: w.intoOpen ? nil : w.duration))
     }
 
     /// The ids of an exercise's sets follow from the row's own.
@@ -356,7 +356,7 @@ enum SayDoer {
         }
     }
 
-    private static func undoWorkout(_ id: UUID, _ exercise: String, _ sets: [UUID], _ context: ModelContext) -> Bool {
+    private static func undoWorkout(_ id: UUID, _ exercise: String, _ sets: [UUID], _ took: TimeInterval?, _ context: ModelContext) -> Bool {
         guard let session = Self.session(id, context) else { return false }
         let gone = Set(sets), left = session.sets.filter { !gone.contains($0.id) }
         // The last of it: the workout goes, out of Apple Health too. An open one stays open.
@@ -366,9 +366,17 @@ enum SayDoer {
             context.delete(session)
             return save(context)
         }
+        let wasThere = left.count < session.sets.count
         for set in session.sets where gone.contains(set.id) { context.delete(set) }
         session.sets = left
         if !left.contains(where: { $0.exerciseID == exercise }) { session.order.removeAll { $0 == exercise } }
+        // Said with others, it had made the visit that much longer, and given it a name for all of them.
+        if let took, wasThere, let end = session.finishedAt, session.startedAt.addingTimeInterval(took) < end {
+            session.startedAt = session.startedAt.addingTimeInterval(took)
+            let rest = session.exerciseIDs
+            if session.title == "Workout", rest.count == 1, let name = ExerciseLibrary.exercise(rest[0])?.name { session.title = name }
+            spread(session)
+        }
         guard save(context) else { return false }
         if session.isFinished, let item = HealthWorkouts.item(for: session, days: plan(context), context: context) { HealthWorkouts.replace(item) }
         return true

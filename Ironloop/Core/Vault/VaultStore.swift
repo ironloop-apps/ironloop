@@ -8,6 +8,15 @@ struct VaultEntry: Codable, Identifiable, Hashable {
     enum Kind: String, Codable, CaseIterable {
         case document, card, note
 
+        /// What its form asks for.
+        var fields: Set<String> {
+            switch self {
+            case .document: ["number", "expiry", "notes"]
+            case .card: ["number", "name", "expiry", "cvv", "bank", "notes"]
+            case .note: ["text", "notes"]
+            }
+        }
+
         var title: String {
             switch self {
             case .document: "Document"

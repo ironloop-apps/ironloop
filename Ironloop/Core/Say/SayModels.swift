@@ -132,7 +132,8 @@ enum SayRef: Codable, Equatable {
     case mealEaten(UUID, was: Date)
     /// With how it was before, so that Undo brings that back and not just an open dose.
     case dose(med: UUID, time: Date, SayAction.Dose, wasTaken: Date?, wasSkipped: Bool)
-    case workout(UUID, exercise: String, sets: [UUID])
+    /// `took`: how much earlier it made the workout start; nil in an open one, and from before Build 103.
+    case workout(UUID, exercise: String, sets: [UUID], took: TimeInterval?)
     case body(UUID)
     case habit(UUID, day: Date)
     case bill(UUID, due: Date)

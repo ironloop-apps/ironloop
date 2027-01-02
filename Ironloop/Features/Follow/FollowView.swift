@@ -290,7 +290,7 @@ private struct FollowAddSheet: View {
             .navigationTitle("Follow a subject")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
                         Button("Follow") { add() }.disabled(words.count < 3).accessibilityIdentifier("follow.save")

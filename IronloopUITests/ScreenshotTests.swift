@@ -536,6 +536,45 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    func testMagazineTour() {
+        tap("home.magazine")
+        XCTAssertNotNil(element("magazine.current", timeout: 5), "no issue on the shelf")
+        snap("m1-shelf")
+        tap("magazine.read")
+        let text = app.webViews.firstMatch
+        XCTAssertTrue(text.staticTexts["The lighthouse that moved"].firstMatch.waitForExistence(timeout: 10), "the issue doesn't open")
+        snap("m2-cover")
+        for _ in 0..<3 { text.swipeUp() }
+        XCTAssertNil(element("magazine.close", timeout: 1), "the close button stays over the text")
+        snap("m3-reading")
+        let before = topParagraph(text)
+        text.swipeDown()
+        tap("magazine.close")
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 4), "the place isn't kept")
+        snap("m4-shelf-started")
+        tap("magazine.read")
+        XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertGreaterThan(topParagraph(app.webViews.firstMatch), 0, "it opens at the cover again")
+        XCTAssertLessThanOrEqual(topParagraph(app.webViews.firstMatch), before)
+        snap("m5-continued")
+        for _ in 0..<14 where !app.webViews.links.firstMatch.isHittable { app.webViews.firstMatch.swipeUp(velocity: .fast) }
+        for _ in 0..<2 { app.webViews.firstMatch.swipeUp(velocity: .fast) }
+        snap("m6-end")
+        tap("magazine.close")
+        XCTAssertTrue(app.buttons["Read again"].waitForExistence(timeout: 4), "read to its end, but not counted as read")
+    }
+
+    /// The number of the first paragraph that is on screen.
+    private func topParagraph(_ web: XCUIElement) -> Int {
+        let screen = app.windows.firstMatch.frame
+        for t in web.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Paragraph '")).allElementsBoundByIndex
+        where t.frame.maxY > screen.minY + 1 && t.frame.minY < screen.maxY {
+            return Int(t.label.dropFirst(10).prefix { $0.isNumber }) ?? 0
+        }
+        return 0
+    }
+
     func testAirTour() {
         tap("home.air")
         _ = app.otherElements["air.hero"].waitForExistence(timeout: 5)

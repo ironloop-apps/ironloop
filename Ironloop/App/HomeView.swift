@@ -317,6 +317,7 @@ struct ModuleScreen: View {
         case .recipes: RecipesView()
         case .meals: MealsView()
         case .week: WeekView()
+        case .magazine: MagazineView()
         }
     }
 }

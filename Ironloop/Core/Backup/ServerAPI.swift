@@ -97,6 +97,33 @@ enum ServerAPI {
         let distance_km: Double
     }
 
+    static func magazine() async throws -> [MagazineIssue] {
+        struct Body: Decodable { let issues: [MagazineIssue] }
+        return try JSONDecoder().decode(Body.self, from: try await plain("v1/magazine")).issues
+    }
+
+    static func magazinePage(_ id: String) async throws -> Data { try await plain("v1/magazine/\(id)") }
+
+    static func keepMagazine(_ id: String, _ p: MagazinePlace) async throws {
+        _ = try await plain("v1/magazine/\(id)/place", method: "PUT", body: JSONEncoder().encode(p))
+    }
+
+    /// A question the server answers by itself, without an AI.
+    private static func plain(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
+        guard var req = ServerConfig.request(path, method: method) else { throw Failure.notConfigured }
+        req.timeoutInterval = 30
+        req.httpBody = body
+        if body != nil { req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.data(for: req) } catch { throw Failure.unreachable }
+        switch (resp as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 200..<300: return data
+        case 401, 429: throw Failure.badToken
+        case 404: throw Failure.notThere
+        default: throw Failure.oddAnswer
+        }
+    }
+
     /// Nearest CPCB stations with a current AQI, read on the server from CPCB's real-time feed.
     static func airStations(lat: Double, lon: Double) async throws -> [AirStation] {
         guard var req = ServerConfig.request("v1/air"), let url = req.url,

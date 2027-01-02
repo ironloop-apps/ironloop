@@ -110,6 +110,42 @@ final class IPadTests: XCTestCase {
         XCTAssertNotNil(element("plan.day.0", timeout: 5), "the page is gone the second time")
     }
 
+    /// The magazine: turning the iPad keeps the paragraph, also the one it is reopened at.
+    func testMagazine() {
+        XCTAssertNotNil(element("sidebar.magazine", timeout: 8), "no magazine in the sidebar")
+        element("sidebar.magazine")?.tap()
+        XCTAssertNotNil(element("magazine.current", timeout: 5))
+        snap("ipad-m1-shelf-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        snap("ipad-m2-shelf-portrait")
+        element("magazine.read")?.tap()
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.staticTexts["The lighthouse that moved"].firstMatch.waitForExistence(timeout: 10), "the issue doesn't open")
+        snap("ipad-m3-cover")
+        for _ in 0..<2 { page.swipeUp() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let upright = topParagraph()
+        XCTAssertGreaterThan(upright, 0)
+        snap("ipad-m4-reading-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(topParagraph(), upright, "turning the iPad lost the place")
+        snap("ipad-m5-reading-landscape")
+        page.swipeDown()
+        element("magazine.close", timeout: 3)?.tap()
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 4), "the place isn't kept")
+        snap("ipad-m6-shelf-started")
+    }
+
+    private func topParagraph() -> Int {
+        let screen = app.windows.firstMatch.frame
+        for t in app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Paragraph '")).allElementsBoundByIndex
+        where t.frame.maxY > screen.minY + 1 && t.frame.minY < screen.maxY {
+            return Int(t.label.dropFirst(10).prefix { $0.isNumber }) ?? 0
+        }
+        return 0
+    }
+
     func testCheckIn() {
         sidebar("sidebar.week")
         XCTAssertNotNil(element("week.line.gym", timeout: 8), "no numbers for the week")

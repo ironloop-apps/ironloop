@@ -32,6 +32,7 @@ struct HomeTile: View {
         case .body: BodyTile(look: look)
         case .meals: MealsTile(look: look, seen: seen)
         case .week: WeekTile(look: look, seen: seen)
+        case .magazine: MagazineTile(look: look, seen: seen)
         case .recipes: RecipesTile(look: look)
         }
     }
@@ -163,6 +164,17 @@ private struct CountdownsTile: View {
             return d == 0 ? "\(next.title) is today" : "\(next.title) in \(d) day\(d == 1 ? "" : "s")"
         }
         return countdowns.isEmpty ? "Add something to look forward to" : "\(countdowns.count) tracked"
+    }
+}
+
+private struct MagazineTile: View {
+    let look: HomeTile.Look
+    let seen: Date
+    @ObservedObject private var store = MagazineStore.shared
+
+    var body: some View {
+        look(TileStatus(stringLiteral: MagazineShelf.status(store.issues, now: seen)))
+            .task(id: seen) { await store.refreshIfOld() }
     }
 }
 

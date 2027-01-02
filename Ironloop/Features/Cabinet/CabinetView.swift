@@ -93,10 +93,12 @@ struct CabinetView: View {
             } else {
                 if kind == .home, search.isEmpty, let done = GroceryShelf.shared.recent() { Card { GroceriesUndoRow(receipt: done) } }
                 if search.isEmpty && !attention.isEmpty { attentionCard }
-                ForEach(categories, id: \.self) { category in
-                    section(category, filtered.filter { $0.category == category })
+                SideBySide {
+                    ForEach(categories, id: \.self) { category in
+                        section(category, filtered.filter { $0.category == category })
+                    }
+                    if search.isEmpty && !scheduledStock.isEmpty { scheduledSection }
                 }
-                if search.isEmpty && !scheduledStock.isEmpty { scheduledSection }
                 if !search.isEmpty && filtered.isEmpty {
                     Text("Nothing matches “\(search)”.").foregroundStyle(.secondary).padding(.top, 40)
                 }

@@ -157,35 +157,41 @@ struct GymView: View {
             VStack(spacing: 18) {
                 hero
                 week
-                if let unfinished {
-                    if !unfinished.exerciseIDs.isEmpty { progressList(unfinished) }
-                } else {
-                    if let todayDay, !todayDay.slots.isEmpty { exerciseList(todayDay) }
-                    let shown = tips
-                    if !shown.isEmpty { forYou(shown) }
+                SideBySide {
+                    if let unfinished {
+                        if !unfinished.exerciseIDs.isEmpty { progressList(unfinished) }
+                    } else {
+                        if let todayDay, !todayDay.slots.isEmpty { exerciseList(todayDay) }
+                    }
+                    VStack(spacing: 18) {
+                        if unfinished == nil {
+                            let shown = tips
+                            if !shown.isEmpty { forYou(shown) }
+                        }
+                        HStack(spacing: 14) {
+                            NavigationLink(value: GymRoute.plan) {
+                                MiniTile(symbol: "list.bullet.rectangle.fill", title: "Plan", subtitle: planLine)
+                            }
+                            .accessibilityIdentifier("gym.plan")
+                            NavigationLink(value: GymRoute.library) {
+                                MiniTile(symbol: "book.fill", title: "Exercises", subtitle: "\(ExerciseLibrary.guided.count) guided · \(ExerciseLibrary.all.count) total")
+                            }
+                            .accessibilityIdentifier("gym.library")
+                        }
+                        .buttonStyle(.plain)
+                        HStack(spacing: 14) {
+                            NavigationLink(value: GymRoute.progress) {
+                                MiniTile(symbol: "chart.line.uptrend.xyaxis", title: "Progress", subtitle: progressLine)
+                            }
+                            .accessibilityIdentifier("gym.progress")
+                            NavigationLink(value: GymRoute.coach) {
+                                MiniTile(symbol: "sparkles", title: "Ask the coach", subtitle: "Advice from your log")
+                            }
+                            .accessibilityIdentifier("gym.coach")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                HStack(spacing: 14) {
-                    NavigationLink(value: GymRoute.plan) {
-                        MiniTile(symbol: "list.bullet.rectangle.fill", title: "Plan", subtitle: planLine)
-                    }
-                    .accessibilityIdentifier("gym.plan")
-                    NavigationLink(value: GymRoute.library) {
-                        MiniTile(symbol: "book.fill", title: "Exercises", subtitle: "\(ExerciseLibrary.guided.count) guided · \(ExerciseLibrary.all.count) total")
-                    }
-                    .accessibilityIdentifier("gym.library")
-                }
-                .buttonStyle(.plain)
-                HStack(spacing: 14) {
-                    NavigationLink(value: GymRoute.progress) {
-                        MiniTile(symbol: "chart.line.uptrend.xyaxis", title: "Progress", subtitle: progressLine)
-                    }
-                    .accessibilityIdentifier("gym.progress")
-                    NavigationLink(value: GymRoute.coach) {
-                        MiniTile(symbol: "sparkles", title: "Ask the coach", subtitle: "Advice from your log")
-                    }
-                    .accessibilityIdentifier("gym.coach")
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)

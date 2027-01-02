@@ -88,12 +88,14 @@ struct BodyView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                ForEach(kindsWithData) { kind in
-                    NavigationLink(value: kind) {
-                        BodyCard(kind: kind, readings: readings.filter { $0.kind == kind })
+                SideBySide {
+                    ForEach(kindsWithData) { kind in
+                        NavigationLink(value: kind) {
+                            BodyCard(kind: kind, readings: readings.filter { $0.kind == kind })
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("body.kind.\(kind.rawValue)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("body.kind.\(kind.rawValue)")
                 }
             }
             .padding(.horizontal, 20)

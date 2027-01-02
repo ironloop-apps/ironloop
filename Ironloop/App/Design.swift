@@ -125,6 +125,52 @@ struct Card<Content: View>: View {
     }
 }
 
+/// Cards below each other on a phone and beside each other where there is room, each under the
+/// shorter column. The largest letters keep the whole width.
+struct SideBySide<Content: View>: View {
+    var spacing: CGFloat = 18
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var letters
+
+    var body: some View {
+        ColumnsLayout(spacing: spacing, most: letters.isAccessibilitySize ? 1 : 2) { content }
+            .frame(maxWidth: .infinity)
+    }
+}
+
+private struct ColumnsLayout: Layout {
+    let spacing: CGFloat
+    let most: Int
+    /// A column is never narrower than a card on a phone.
+    private let least: CGFloat = 320
+
+    private func places(_ width: CGFloat, _ subviews: Subviews) -> (rects: [CGRect], height: CGFloat) {
+        let count = max(1, min(most, subviews.count, Int((width + spacing) / (least + spacing))))
+        let column = max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
+        var bottoms = [CGFloat](repeating: 0, count: count)
+        let rects = subviews.map { view in
+            let height = view.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
+            // The first of equal ones, so that two cards of a kind stay in reading order.
+            let at = bottoms.indices.min { bottoms[$0] < bottoms[$1] - 1 } ?? 0
+            let top = bottoms[at] == 0 ? 0 : bottoms[at] + spacing
+            bottoms[at] = top + height
+            return CGRect(x: CGFloat(at) * (column + spacing), y: top, width: column, height: height)
+        }
+        return (rects, bottoms.max() ?? 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? least
+        return CGSize(width: width, height: places(width, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, rect) in zip(subviews, places(bounds.width, subviews).rects) {
+            view.place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY), proposal: ProposedViewSize(rect.size))
+        }
+    }
+}
+
 /// Small rounded icon tile tinted with a module colour.
 struct IconBadge: View {
     let symbol: String

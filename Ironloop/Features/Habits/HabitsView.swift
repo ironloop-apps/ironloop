@@ -30,7 +30,7 @@ struct HabitsView: View {
                 } else {
                     if habits.contains(where: { $0.reminder != nil }) { PermissionNote(kind: .notifications) }
                     summary
-                    VStack(spacing: 12) {
+                    SideBySide(spacing: 12) {
                         let ordered = HabitLogic.ordered(habits, weekdays: \.weekdays, isDoneToday: { done($0).contains(today) }, today: today)
                         ForEach(ordered) { habit in
                             HabitCard(habit: habit, done: done(habit), today: today, tint: tint,

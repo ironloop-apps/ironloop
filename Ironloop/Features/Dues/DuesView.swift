@@ -114,12 +114,14 @@ struct DuesView: View {
                     } else {
                         BreakdownButton(make: { dueBreakdown }, tint: tint, id: "dues.breakdown") { summary }
                     }
-                    ForEach(DueKind.allCases) { kind in
-                        let list = rows.filter { $0.item.kind == kind && !Self.isFinished($0.item, $0.status) }
-                        if !list.isEmpty { section(kind, list) }
+                    SideBySide {
+                        ForEach(DueKind.allCases) { kind in
+                            let list = rows.filter { $0.item.kind == kind && !Self.isFinished($0.item, $0.status) }
+                            if !list.isEmpty { section(kind, list) }
+                        }
+                        let finished = rows.filter { Self.isFinished($0.item, $0.status) }
+                        if !finished.isEmpty { finishedList(finished) }
                     }
-                    let finished = rows.filter { Self.isFinished($0.item, $0.status) }
-                    if !finished.isEmpty { finishedList(finished) }
                 }
             }
             .padding(.horizontal, 20)

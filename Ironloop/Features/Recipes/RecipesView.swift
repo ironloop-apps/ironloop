@@ -153,13 +153,15 @@ struct RecipesView: View {
                     ContentUnavailableView.search(text: search)
                 } else {
                     let ready = search.isEmpty ? shown.filter { !$0.ingredients.isEmpty && RecipeLogic.coverage($0.ingredients, have: stock) >= 0.8 } : []
-                    if !ready.isEmpty { list("You can make", ready) }
-                    let favs = search.isEmpty ? shown.filter { $0.favourite && !ready.contains($0) } : []
-                    if !favs.isEmpty { list("Favourites", favs) }
-                    // Each recipe shows once: the rest go under "Other recipes".
-                    let rest = shown.filter { !ready.contains($0) && !favs.contains($0) }
-                    if !rest.isEmpty {
-                        list(!search.isEmpty ? "Results" : (ready.isEmpty && favs.isEmpty ? "All recipes" : "Other recipes"), rest)
+                    SideBySide {
+                        if !ready.isEmpty { list("You can make", ready) }
+                        let favs = search.isEmpty ? shown.filter { $0.favourite && !ready.contains($0) } : []
+                        if !favs.isEmpty { list("Favourites", favs) }
+                        // Each recipe shows once: the rest go under "Other recipes".
+                        let rest = shown.filter { !ready.contains($0) && !favs.contains($0) }
+                        if !rest.isEmpty {
+                            list(!search.isEmpty ? "Results" : (ready.isEmpty && favs.isEmpty ? "All recipes" : "Other recipes"), rest)
+                        }
                     }
                 }
             }

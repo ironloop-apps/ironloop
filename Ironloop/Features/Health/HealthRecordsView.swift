@@ -120,12 +120,12 @@ struct HealthRecordsView: View {
             }
         } else {
             let flagged = latest.filter { $0.flag == .high || $0.flag == .low }
-            if !flagged.isEmpty {
-                section("Outside the range", rows: flagged)
-            }
             let normal = latest.filter { $0.flag != .high && $0.flag != .low }
-            if !normal.isEmpty { section("All tests", rows: normal) }
-            reportList(reports)
+            SideBySide {
+                if !flagged.isEmpty { section("Outside the range", rows: flagged) }
+                if !normal.isEmpty { section("All tests", rows: normal) }
+                reportList(reports)
+            }
         }
     }
 

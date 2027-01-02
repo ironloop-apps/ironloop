@@ -53,9 +53,13 @@ struct MealsView: View {
                 week
                 buttons
                 if !today.isEmpty { MealDaySummary(meals: today, profile: profiles.first) }
-                ForEach(MealSlot.allCases) { slot in
-                    let rows = today.filter { $0.slot == slot }
-                    if !rows.isEmpty { slotCard(slot, rows) }
+                if !today.isEmpty {
+                    SideBySide {
+                        ForEach(MealSlot.allCases) { slot in
+                            let rows = today.filter { $0.slot == slot }
+                            if !rows.isEmpty { slotCard(slot, rows) }
+                        }
+                    }
                 }
                 let emptySlots = MealSlot.allCases.filter { slot in !today.contains { $0.slot == slot } }
                 if !emptySlots.isEmpty { emptySlotPills(emptySlots) }

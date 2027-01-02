@@ -232,14 +232,18 @@ struct GoalsView: View {
                 if goals.isEmpty {
                     emptyState
                 } else {
-                    ForEach(active) { g in
-                        let value = progress.value(g)
-                        GoalCard(goal: g, value: value, fraction: progress.fraction(g, value: value),
-                                 breakdown: progress.hasBreakdown(g) ? { progress.breakdown(g) } : nil,
-                                 onAdd: g.kind == .manual ? { amount = ""; addingTo = g } : nil)
-                            .contentShape(Rectangle())
-                            .onTapGesture { editing = g }
-                            .accessibilityAddTraits(.isButton)
+                    if !active.isEmpty {
+                        SideBySide(spacing: 14) {
+                            ForEach(active) { g in
+                                let value = progress.value(g)
+                                GoalCard(goal: g, value: value, fraction: progress.fraction(g, value: value),
+                                         breakdown: progress.hasBreakdown(g) ? { progress.breakdown(g) } : nil,
+                                         onAdd: g.kind == .manual ? { amount = ""; addingTo = g } : nil)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { editing = g }
+                                    .accessibilityAddTraits(.isButton)
+                            }
+                        }
                     }
                     if !done.isEmpty { doneList }
                 }

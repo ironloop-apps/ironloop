@@ -414,7 +414,7 @@ struct CaptureView: View {
         case .countdown(let id)?, .sinceAgain(let id, _)?: form = SayDoer.countdown(id, context).map { SayForm(kind: .countdown($0)) }
         case .stock(let id, _)?: form = SayDoer.stock(id, context).map { SayForm(kind: .stock($0, $0.kind)) }
         case .refill(let id, _)?: form = SayDoer.med(id, context).map { SayForm(kind: .med($0)) }
-        case .workout(let id, _, _)?:
+        case .workout(let id, _, _, _)?:
             // One still going on opens where it is: in Gym.
             if let session = SayDoer.session(id, context), session.isFinished { workout = session } else { pushPane(.module(.gym)) }
         case .item(let id)?:

@@ -56,7 +56,7 @@ struct MagazineReader: View {
         .onChange(of: phase) { _, now in
             if now == .background { Task { await pager.note(); await store.send() } }
         }
-        .sheet(item: $link) { MagazineSource(url: $0.url).ignoresSafeArea() }
+        .sheet(item: $link) { SafariPage(url: $0.url).ignoresSafeArea() }
     }
 
     private func load() async {
@@ -80,7 +80,8 @@ private struct MagazineLink: Identifiable {
     var id: String { url.absoluteString }
 }
 
-private struct MagazineSource: UIViewControllerRepresentable {
+/// A page on the web, over the app.
+struct SafariPage: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
     func updateUIViewController(_ c: SFSafariViewController, context: Context) {}
@@ -90,6 +91,19 @@ private struct MagazinePage: UIViewRepresentable {
     let pager: MagazinePager
     func makeUIView(context: Context) -> WKWebView { pager.web }
     func updateUIView(_ v: WKWebView, context: Context) {}
+}
+
+/// Tells when it got another width. Its bounds can't be observed reliably.
+private final class TurningWebView: WKWebView {
+    var turned: () -> Void = {}
+    private var width: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let was = width
+        width = bounds.width
+        if was > 0, width > 0, was != width { turned() }
+    }
 }
 
 /// The page and where the reader is on it. The place is a paragraph and how far into it, so it
@@ -117,7 +131,8 @@ final class MagazinePager: NSObject, ObservableObject, WKNavigationDelegate {
         // An issue has no scripts. The app's own, below, run apart from the page.
         c.defaultWebpagePreferences.allowsContentJavaScript = false
         c.dataDetectorTypes = []
-        web = WKWebView(frame: .zero, configuration: c)
+        let view = TurningWebView(frame: .zero, configuration: c)
+        web = view
         super.init()
         web.isOpaque = false
         web.backgroundColor = .clear
@@ -127,11 +142,8 @@ final class MagazinePager: NSObject, ObservableObject, WKNavigationDelegate {
         web.navigationDelegate = self
         watches = [
             web.scrollView.observe(\.contentOffset) { [weak self] _, _ in MainActor.assumeIsolated { self?.moved() } },
-            web.observe(\.bounds, options: [.old, .new]) { [weak self] _, change in
-                guard let old = change.oldValue, let new = change.newValue, old.width != new.width, old.width > 0 else { return }
-                MainActor.assumeIsolated { self?.turned() }
-            },
         ]
+        view.turned = { [weak self] in self?.turned() }
     }
 
     func show(_ html: String, at: String) {
@@ -166,10 +178,15 @@ final class MagazinePager: NSObject, ObservableObject, WKNavigationDelegate {
         turning = true
         let at = place
         later = Task {
-            // The page is laid out for the new width first.
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            await go(to: at)
+            // The page is laid out for the new width first, and the system moves it once more at the end.
+            for wait in [120, 300, 500] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !Task.isCancelled else { return }
+                // A finger on the page knows better.
+                if web.scrollView.isTracking || web.scrollView.isDecelerating { break }
+                if !at.isEmpty { await go(to: at) }
+                guard !Task.isCancelled else { return }
+            }
             lastY = web.scrollView.contentOffset.y
             turning = false
         }

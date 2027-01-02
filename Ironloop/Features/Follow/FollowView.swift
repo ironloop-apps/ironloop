@@ -158,7 +158,7 @@ struct FollowSubjectView: View {
             if !s.fresh.isEmpty {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(s.fresh, id: \.at) { u in
-                        part(FollowTime.date(u.at).map { "New, " + FollowTime.day($0).lowercased(firstOnly: true) } ?? "New", u.lines, accent: true)
+                        part(FollowTime.date(u.at).map { "New, " + FollowTime.dayWithin($0) } ?? "New", u.lines, accent: true)
                     }
                     Button { withAnimation { store.markRead(s.id) } } label: { Text("I've read this").frame(minWidth: 140) }
                         .buttonStyle(.borderedProminent)
@@ -190,7 +190,7 @@ struct FollowSubjectView: View {
         if s.checking || s.starting { return "Looking now. It takes a few minutes." }
         if let e = s.error, !e.isEmpty { return e }
         guard let at = FollowTime.date(s.checked) else { return "Not looked at yet" }
-        return "Looked \(FollowTime.day(at).lowercased(firstOnly: true)), \(at.formatted(date: .omitted, time: .shortened))" + (s.fresh.isEmpty ? ". Nothing new." : "")
+        return "Looked \(FollowTime.dayWithin(at)), \(at.formatted(date: .omitted, time: .shortened))" + (s.fresh.isEmpty ? ". Nothing new." : "")
     }
 
     @ViewBuilder
@@ -259,10 +259,6 @@ private struct FollowLineView: View {
         guard let d = FollowTime.date(line.source.published) else { return name }
         return name + ", " + d.formatted(.dateTime.day().month().year())
     }
-}
-
-private extension String {
-    func lowercased(firstOnly: Bool) -> String { firstOnly ? prefix(1).lowercased() + dropFirst() : lowercased() }
 }
 
 private struct FollowAddSheet: View {

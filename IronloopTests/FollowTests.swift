@@ -44,7 +44,10 @@ final class FollowTests: XCTestCase {
         XCTAssertEqual(FollowLogic.status([old, new]), "2 subjects have news")
         XCTAssertEqual(FollowLogic.status([]), "Name a subject to follow")
         XCTAssertEqual(FollowLogic.line(new, now: now), "y")
-        XCTAssertTrue(FollowLogic.line(quiet, now: now).hasPrefix("Nothing new since 28"), FollowLogic.line(quiet, now: now))
+        XCTAssertTrue(FollowLogic.line(quiet, now: now).hasPrefix("Nothing new since "), FollowLogic.line(quiet, now: now))
+        XCTAssertTrue(FollowLogic.line(quiet, now: now).contains("December"), "a month keeps its capital: \(FollowLogic.line(quiet, now: now))")
+        XCTAssertEqual(FollowTime.dayWithin(now, now: now), "today")
+        XCTAssertEqual(FollowLogic.line(subject("t", read: "2027-01-02T10:00:00Z", [("2027-01-02T10:00:00Z", "b")]), now: now), "You're up to date")
         XCTAssertTrue(FollowLogic.line(FollowedSubject(id: "n", name: "n", added: "", checking: true), now: now).hasPrefix("Being looked into"))
     }
 

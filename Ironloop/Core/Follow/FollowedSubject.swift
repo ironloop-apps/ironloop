@@ -70,6 +70,12 @@ enum FollowTime {
         return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? .dateTime.day().month(.wide) : .dateTime.day().month(.wide).year())
     }
 
+    /// The same inside a sentence: "today", but a month keeps its capital.
+    static func dayWithin(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        let d = day(date, now: now, calendar: calendar)
+        return d == "Today" || d == "Yesterday" ? d.lowercased() : d
+    }
+
     static func host(_ url: String) -> String {
         let h = URL(string: url)?.host() ?? ""
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
@@ -97,7 +103,9 @@ enum FollowLogic {
         if s.starting { return "Being looked into. It takes a few minutes." }
         if let e = s.error, !e.isEmpty, s.checked == nil { return e }
         guard let last = s.updates?.first.flatMap({ FollowTime.date($0.at) }) else { return "Nothing new so far" }
-        return "Nothing new since " + FollowTime.day(last, now: now).lowercasedFirst
+        // "Nothing new since today" says nothing to the one who just read it.
+        if Calendar.current.isDate(last, inSameDayAs: now) { return "You're up to date" }
+        return "Nothing new since " + FollowTime.dayWithin(last, now: now)
     }
 
     /// Read here while the server didn't know yet.
@@ -109,9 +117,4 @@ enum FollowLogic {
             return s
         }
     }
-}
-
-private extension String {
-    /// "Yesterday" inside a sentence; "3 January" stays.
-    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }
